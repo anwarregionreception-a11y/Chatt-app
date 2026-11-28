@@ -20,6 +20,9 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import com.example.data.remote.Supervisor
+import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -169,6 +172,7 @@ fun OnlineGroupScreen(
     var showMembers by remember { mutableStateOf(false) }
     var showSwitcher by remember { mutableStateOf(false) }
     var selected by remember { mutableStateOf<Pair<String, String>?>(null) }
+    val supervisors = rememberLive(groupId) { viewModel.moderation.observeSupervisors(groupId) }.data.orEmpty()
     val online = rememberLoad(groupId) { viewModel.store.onlineIn(groupId) }.data
 
     // Remember the visit, for the "Last visited" list
@@ -237,6 +241,7 @@ fun OnlineGroupScreen(
                     memberName = member?.name,
                     isStaff = isAppOwner || isModerator,
                     canDelete = manages || isModerator,
+                    supervisors = supervisors,
                     onOpenProfile = { uid, name ->
                         viewModel.rememberPerson(uid, name)
                         selected = uid to name
@@ -282,7 +287,7 @@ fun OnlineGroupScreen(
             name = name,
             friendRelations = friendRelations,
             onDismiss = { selected = null },
-            group = GroupContext(groupId, canRemove = manages && uid != group?.ownerUid && uid != myUid),
+            group = GroupContext(groupId, group, supervisors),
             onChat = {
                 selected = null
                 onOpenChat(uid)
@@ -295,6 +300,22 @@ fun OnlineGroupScreen(
 private fun JoinPanel(group: CloudGroup, myUid: String) {
     val viewModel = LocalAppViewModel.current
     val request = rememberLive(group.id, myUid) { viewModel.groups.observeOwnRequest(group.id, myUid) }.data
+    val blackUntil = rememberLive(group.id, myUid) {
+        viewModel.moderation.observeOwnBlacklist(group.id, myUid)
+    }.data ?: 0L
+    val waitUntil = rememberLive(group.id, myUid) {
+        viewModel.moderation.observeOwnRemoval(group.id, myUid)
+    }.data ?: 0L
+    val whitelisted = rememberLive(group.id, myUid) {
+        viewModel.moderation.observeOwnWhitelist(group.id, myUid)
+    }.data == true
+    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(15_000L)
+            now = System.currentTimeMillis()
+        }
+    }
     Column(
         modifier = Modifier.fillMaxSize().padding(24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -304,7 +325,15 @@ private fun JoinPanel(group: CloudGroup, myUid: String) {
         if (group.description.isNotBlank()) Text(group.description)
         Text("Group banane wala: ${group.ownerName}", style = MaterialTheme.typography.bodySmall)
         when {
-            group.isPublic -> Button(onClick = {
+            blackUntil > now -> Text(
+                "Aap is group ki blacklist mein hain. ${formatDateTime(blackUntil)} tak andar nahi aa sakte.",
+                color = MaterialTheme.colorScheme.error
+            )
+            !whitelisted && waitUntil > now -> Text(
+                "Aap ko group se kick kiya gaya hai. ${formatDateTime(waitUntil)} ke baad dobara aa sakte hain.",
+                color = MaterialTheme.colorScheme.error
+            )
+            group.isPublic || whitelisted -> Button(onClick = {
                 viewModel.runAction("Aap group mein shamil ho gaye") { me -> viewModel.groups.join(group.id, me) }
             }) { Text("Join Group") }
             request?.value != null -> Text("Request bhej di gayi. Group banane wale ke approve ka intezar karein.")
@@ -323,6 +352,7 @@ private fun GroupMessages(
     memberName: String?,
     isStaff: Boolean,
     canDelete: Boolean,
+    supervisors: List<Supervisor>,
     onOpenProfile: (String, String) -> Unit
 ) {
     val viewModel = LocalAppViewModel.current
@@ -361,6 +391,7 @@ private fun GroupMessages(
     val me = myUid.orEmpty()
     val place = remember(group.id, me) { StagePlace(context, me, group.id) }
     if (memberName != null && me.isNotEmpty()) StagePresence(group.id, me, memberName, place)
+    var actionFor by remember { mutableStateOf<Pair<String, String>?>(null) }
     // The keyboard needs the room, so the stage hides while typing
     val typing = WindowInsets.ime.getBottom(LocalDensity.current) > 0
 
@@ -374,13 +405,19 @@ private fun GroupMessages(
             liveStatus(messages, "Abhi koi message nahi")
             items(messages.data.orEmpty(), key = { it.id }) { message ->
                 val mine = message.senderId == myUid
+                val forMe = !mine && message.toId.isNotBlank() && message.toId == myUid
                 Box(
                     modifier = Modifier.fillMaxWidth(),
                     contentAlignment = if (mine) Alignment.CenterEnd else Alignment.CenterStart
                 ) {
                     Surface(
                         shape = RoundedCornerShape(16.dp),
-                        color = if (mine) ChatSentBubble else MaterialTheme.colorScheme.surface,
+                        color = when {
+                            forMe -> MaterialTheme.colorScheme.primaryContainer
+                            mine -> ChatSentBubble
+                            else -> MaterialTheme.colorScheme.surface
+                        },
+                        border = if (forMe) BorderStroke(2.dp, Color(0xFFFFD76A)) else null,
                         tonalElevation = 1.dp,
                         modifier = Modifier.widthIn(max = 300.dp)
                     ) {
@@ -395,7 +432,20 @@ private fun GroupMessages(
                                     }
                                 )
                             }
-                            Text(message.text, color = MaterialTheme.colorScheme.onSurface)
+                            if (forMe) {
+                                Text(
+                                    "\u2728 Aap ke liye",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Color(0xFFFFD76A)
+                                )
+                                Text(
+                                    message.text,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                                )
+                            } else {
+                                Text(message.text, color = MaterialTheme.colorScheme.onSurface)
+                            }
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text(
                                     formatTime(message.sentAt),
@@ -430,7 +480,8 @@ private fun GroupMessages(
                 myUid = me,
                 myName = memberName,
                 place = place,
-                onOpenProfile = onOpenProfile,
+                supervisors = supervisors,
+                onAvatarClick = { uid, name -> actionFor = uid to name },
                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
             )
         }
@@ -471,6 +522,26 @@ private fun GroupMessages(
                 ) { Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "Send") }
             }
         }
+    }
+
+    actionFor?.let { (uid, name) ->
+        AvatarActions(
+            group = group,
+            supervisors = supervisors,
+            myUid = me,
+            myName = memberName,
+            targetUid = uid,
+            targetName = name,
+            onProfile = {
+                actionFor = null
+                onOpenProfile(uid, name)
+            },
+            onMove = {
+                actionFor = null
+                place.moving = true
+            },
+            onDismiss = { actionFor = null }
+        )
     }
 
     // Join button for staff who are only visiting

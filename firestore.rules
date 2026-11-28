@@ -415,15 +415,105 @@ service cloud.firestore {
         allow create, update: if isSelf(userId)
           && isMember(groupId)
           && !isKicked(groupId)
-          && request.resource.data.keys().hasOnly(['name', 'x', 'at'])
+          && request.resource.data.keys().hasOnly(['name', 'x', 'at', 'since'])
           && request.resource.data.name
              == get(/databases/$(database)/documents/groups/$(groupId)/members/$(userId)).data.name
           && request.resource.data.x is number
-          && request.resource.data.x >= 0
-          && request.resource.data.x <= 1
-          && request.resource.data.at == request.time;
+          && request.resource.data.x >= -100
+          && request.resource.data.x <= 5
+          && request.resource.data.at == request.time
+          // "since" is when the user took this place: set on arriving and on moving.
+          && (request.resource.data.since == request.time
+              || (resource != null && request.resource.data.since == resource.data.get('since', null)));
         allow delete: if signedIn()
-          && (request.auth.uid == userId || isOwner() || managesGroup(groupId));
+          && (request.auth.uid == userId || isOwner() || managesGroup(groupId)
+              || supervisorMay(groupId, 'kick'));
+      }
+
+      // Supervisors of the group and what each of them may do. Set by the group owner.
+      match /supervisors/{userId} {
+        allow read: if signedIn();
+        allow create, update: if signedIn()
+          && (isOwner() || managesGroup(groupId))
+          && request.resource.data.keys().hasOnly(['name', 'kick', 'black', 'white'])
+          && request.resource.data.name is string
+          && request.resource.data.name.size() <= 50
+          && request.resource.data.kick is bool
+          && request.resource.data.black is bool
+          && request.resource.data.white is bool
+          && existsAfter(/databases/$(database)/documents/groups/$(groupId)/members/$(userId));
+        allow delete: if signedIn()
+          && (isOwner() || managesGroup(groupId) || request.auth.uid == userId);
+      }
+
+      // Blacklisted users cannot enter the group for up to 15 days.
+      match /blacklist/{userId} {
+        allow read: if signedIn()
+          && (isOwner() || managesGroup(groupId) || isSupervisor(groupId) || request.auth.uid == userId);
+        allow create, update: if signedIn()
+          && request.resource.data.keys().hasOnly(['name', 'until', 'by', 'at'])
+          && request.resource.data.name is string
+          && request.resource.data.name.size() <= 50
+          && request.resource.data.by == request.auth.uid
+          && request.resource.data.at == request.time
+          && request.resource.data.until > request.time
+          && request.resource.data.until <= request.time + duration.value(15, 'd') + duration.value(15, 'm')
+          && userId != 'AT0ZQHRqVIaSMHP2a8PYfU8MT7A2'
+          && userId != get(/databases/$(database)/documents/groups/$(groupId)).data.ownerUid
+          && (isOwner() || managesGroup(groupId)
+              // A supervisor cannot touch another supervisor or a whitelisted user ...
+              || (supervisorMay(groupId, 'black')
+                  && !isSupervisorUser(groupId, userId)
+                  && !exists(/databases/$(database)/documents/groups/$(groupId)/whitelist/$(userId)))
+              // ... except that the third kick moves a whitelisted user here.
+              || (supervisorMay(groupId, 'kick')
+                  && !isSupervisorUser(groupId, userId)
+                  && get(/databases/$(database)/documents/groups/$(groupId)/whitelist/$(userId)).data.kicks >= 2
+                  && !existsAfter(/databases/$(database)/documents/groups/$(groupId)/whitelist/$(userId))
+                  && !existsAfter(/databases/$(database)/documents/groups/$(groupId)/members/$(userId))));
+        allow delete: if signedIn()
+          && (isOwner() || managesGroup(groupId) || supervisorMay(groupId, 'black'));
+      }
+
+      // Whitelisted users may come back after a kick. kicks counts kicks by supervisors.
+      match /whitelist/{userId} {
+        allow read: if signedIn()
+          && (isOwner() || managesGroup(groupId) || isSupervisor(groupId) || request.auth.uid == userId);
+        allow create: if signedIn()
+          && (isOwner() || managesGroup(groupId) || supervisorMay(groupId, 'white'))
+          && request.resource.data.keys().hasOnly(['name', 'kicks', 'by', 'at'])
+          && request.resource.data.name is string
+          && request.resource.data.name.size() <= 50
+          && request.resource.data.kicks == 0
+          && request.resource.data.by == request.auth.uid
+          && request.resource.data.at == request.time
+          && !blacklistedAfter(groupId, userId);
+        allow update: if signedIn()
+          && supervisorMay(groupId, 'kick')
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['kicks'])
+          && request.resource.data.kicks == resource.data.kicks + 1
+          && request.resource.data.kicks < 3
+          && !existsAfter(/databases/$(database)/documents/groups/$(groupId)/members/$(userId));
+        allow delete: if signedIn()
+          && (isOwner() || managesGroup(groupId) || supervisorMay(groupId, 'white')
+              || (supervisorMay(groupId, 'kick') && resource.data.kicks >= 2
+                  && blacklistedAfter(groupId, userId)));
+      }
+
+      // A kicked user who is not whitelisted waits one hour before joining again.
+      match /removed/{userId} {
+        allow read: if signedIn()
+          && (isOwner() || managesGroup(groupId) || isSupervisor(groupId) || request.auth.uid == userId);
+        allow create, update: if signedIn()
+          && (isOwner() || managesGroup(groupId)
+              || (supervisorMay(groupId, 'kick') && !isSupervisorUser(groupId, userId)))
+          && request.resource.data.keys().hasOnly(['until', 'by'])
+          && request.resource.data.by == request.auth.uid
+          && request.resource.data.until <= request.time + duration.value(75, 'm')
+          && !existsAfter(/databases/$(database)/documents/groups/$(groupId)/members/$(userId));
+        allow delete: if signedIn()
+          && (isOwner() || managesGroup(groupId)
+              || supervisorMay(groupId, 'black') || supervisorMay(groupId, 'white'));
       }
 
       match /members/{memberId} {
@@ -436,17 +526,31 @@ service cloud.firestore {
              == get(/databases/$(database)/documents/users/$(memberId)).data.name
           && request.resource.data.joinedAt == request.time
           && counterMoves(groupId, memberId, 1)
-          && mayAdd(groupId, memberId);
+          && mayAdd(groupId, memberId)
+          && mayEnter(groupId, memberId);
         allow delete: if signedIn()
           && memberId != get(/databases/$(database)/documents/groups/$(groupId)).data.ownerUid
           && (request.auth.uid == memberId || isOwner() || managesGroup(groupId))
           && counterMoves(groupId, memberId, -1);
+        // A supervisor kicks an ordinary member, never the owner or another supervisor.
+        allow delete: if signedIn()
+          && supervisorMay(groupId, 'kick')
+          && ordinaryMember(groupId, memberId)
+          && counterMoves(groupId, memberId, -1)
+          && kickRecorded(groupId, memberId);
+        // A supervisor removes a member while putting them on the blacklist.
+        allow delete: if signedIn()
+          && supervisorMay(groupId, 'black')
+          && ordinaryMember(groupId, memberId)
+          && counterMoves(groupId, memberId, -1)
+          && blacklistedAfter(groupId, memberId);
       }
 
       match /requests/{memberId} {
         allow read: if signedIn()
           && (managesGroup(groupId) || isOwner() || request.auth.uid == memberId);
         allow create, update: if isSelf(memberId)
+          && !blacklisted(groupId, memberId)
           && request.resource.data.keys().hasOnly(['name', 'at'])
           && request.resource.data.name is string
           && request.resource.data.name.size() <= 50;
@@ -459,7 +563,7 @@ service cloud.firestore {
           && (isOwner() || hasStaffRole('MODERATOR')
               || (isMember(groupId) && !isKicked(groupId)));
         allow create: if signedIn()
-          && request.resource.data.keys().hasOnly(['senderId', 'senderName', 'text', 'sentAt'])
+          && request.resource.data.keys().hasOnly(['senderId', 'senderName', 'text', 'sentAt', 'toId'])
           && request.resource.data.senderId == request.auth.uid
           && request.resource.data.senderName
              == get(/databases/$(database)/documents/groups/$(groupId)/members/$(request.auth.uid)).data.name
@@ -468,6 +572,9 @@ service cloud.firestore {
           && request.resource.data.text.size() <= 2000
           && noLinks(request.resource.data.text)
           && request.resource.data.sentAt == request.time
+          // The user a greeting or action is meant for.
+          && request.resource.data.get('toId', '') is string
+          && request.resource.data.get('toId', '').size() <= 128
           && !isKicked(groupId)
           && !groupBanned();
         allow delete: if signedIn()
@@ -519,7 +626,68 @@ service cloud.firestore {
             && ((memberId == request.auth.uid
                  && get(/databases/$(database)/documents/groups/$(groupId)).data.isPublic == true)
                 || (managesGroup(groupId)
-                    && exists(/databases/$(database)/documents/groups/$(groupId)/requests/$(memberId)))));
+                    && exists(/databases/$(database)/documents/groups/$(groupId)/requests/$(memberId)))
+                // Whitelisted users enter even a private group.
+                || (memberId == request.auth.uid
+                    && exists(/databases/$(database)/documents/groups/$(groupId)/whitelist/$(memberId)))));
+    }
+
+    // Never while blacklisted; not by oneself within an hour of a kick, unless whitelisted.
+    function mayEnter(groupId, memberId) {
+      return !exists(/databases/$(database)/documents/groups/$(groupId))
+        || (!blacklisted(groupId, memberId)
+            && (memberId != request.auth.uid || isOwner()
+                || !recentlyRemoved(groupId, memberId)
+                || exists(/databases/$(database)/documents/groups/$(groupId)/whitelist/$(memberId))));
+    }
+
+    function blacklisted(groupId, userId) {
+      return exists(/databases/$(database)/documents/groups/$(groupId)/blacklist/$(userId))
+        && get(/databases/$(database)/documents/groups/$(groupId)/blacklist/$(userId)).data.until
+           > request.time;
+    }
+
+    function blacklistedAfter(groupId, userId) {
+      return existsAfter(/databases/$(database)/documents/groups/$(groupId)/blacklist/$(userId))
+        && getAfter(/databases/$(database)/documents/groups/$(groupId)/blacklist/$(userId)).data.until
+           > request.time;
+    }
+
+    function recentlyRemoved(groupId, userId) {
+      return exists(/databases/$(database)/documents/groups/$(groupId)/removed/$(userId))
+        && get(/databases/$(database)/documents/groups/$(groupId)/removed/$(userId)).data.until
+           > request.time;
+    }
+
+    function isSupervisorUser(groupId, userId) {
+      return exists(/databases/$(database)/documents/groups/$(groupId)/supervisors/$(userId));
+    }
+
+    function isSupervisor(groupId) {
+      return isSupervisorUser(groupId, request.auth.uid) && isMember(groupId);
+    }
+
+    function supervisorMay(groupId, permission) {
+      return isSupervisor(groupId)
+        && get(/databases/$(database)/documents/groups/$(groupId)/supervisors/$(request.auth.uid))
+             .data.get(permission, false) == true;
+    }
+
+    function ordinaryMember(groupId, userId) {
+      return userId != 'AT0ZQHRqVIaSMHP2a8PYfU8MT7A2'
+        && userId != get(/databases/$(database)/documents/groups/$(groupId)).data.ownerUid
+        && !isSupervisorUser(groupId, userId);
+    }
+
+    // A supervisor's kick of a whitelisted user must be counted; the third one blacklists.
+    function kickRecorded(groupId, userId) {
+      return !exists(/databases/$(database)/documents/groups/$(groupId)/whitelist/$(userId))
+        || (existsAfter(/databases/$(database)/documents/groups/$(groupId)/whitelist/$(userId))
+            && getAfter(/databases/$(database)/documents/groups/$(groupId)/whitelist/$(userId)).data.kicks
+               == get(/databases/$(database)/documents/groups/$(groupId)/whitelist/$(userId)).data.kicks + 1)
+        || (!existsAfter(/databases/$(database)/documents/groups/$(groupId)/whitelist/$(userId))
+            && get(/databases/$(database)/documents/groups/$(groupId)/whitelist/$(userId)).data.kicks >= 2
+            && blacklistedAfter(groupId, userId));
     }
 
     function counterMoves(groupId, memberId, step) {

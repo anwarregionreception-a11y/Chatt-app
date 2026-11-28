@@ -34,7 +34,9 @@ data class GroupChatMessage(
     val senderId: String,
     val senderName: String,
     val text: String,
-    val sentAt: Long
+    val sentAt: Long,
+    /** The user a greeting or action is meant for; it is highlighted for them. */
+    val toId: String = ""
 )
 
 /** Wraps a record that may not exist, so that "missing" differs from "still loading". */
@@ -98,7 +100,8 @@ class CloudGroupService {
                     val text = doc.getString("text")
                     if (sender == null || text == null) null
                     else GroupChatMessage(
-                        doc.id, sender, doc.getString("senderName").orEmpty(), text, doc.timeOf("sentAt")
+                        doc.id, sender, doc.getString("senderName").orEmpty(), text, doc.timeOf("sentAt"),
+                        doc.getString("toId").orEmpty()
                     )
                 }
             }
@@ -190,27 +193,34 @@ class CloudGroupService {
         }
     }
 
-    /** Leaving a group, or the group owner removing a member. */
+    /** Leaving a group. Kicks are in [CloudModerationService]. */
     suspend fun removeMember(groupId: String, uid: String): Result<Unit> = cloudCall {
         withTimeout(CLOUD_TIMEOUT_MS) {
             db.runBatch { batch ->
                 batch.delete(member(groupId, uid))
                 batch.update(group(groupId), counter(uid, -1))
+                batch.delete(group(groupId).collection("supervisors").document(uid))
             }.await()
             Unit
         }
     }
 
-    suspend fun sendMessage(groupId: String, uid: String, senderName: String, text: String): Result<Unit> =
+    suspend fun sendMessage(
+        groupId: String,
+        uid: String,
+        senderName: String,
+        text: String,
+        toId: String = ""
+    ): Result<Unit> =
         cloudCall {
-            val write = group(groupId).collection("messages").document().set(
-                mapOf(
-                    "senderId" to uid,
-                    "senderName" to senderName,
-                    "text" to text,
-                    "sentAt" to FieldValue.serverTimestamp()
-                )
+            val data = mutableMapOf<String, Any>(
+                "senderId" to uid,
+                "senderName" to senderName,
+                "text" to text,
+                "sentAt" to FieldValue.serverTimestamp()
             )
+            if (toId.isNotBlank()) data["toId"] = toId
+            val write = group(groupId).collection("messages").document().set(data)
             // Without internet the write stays queued, so a timeout is not an error.
             withTimeoutOrNull(CLOUD_TIMEOUT_MS) { write.await() }
             Unit

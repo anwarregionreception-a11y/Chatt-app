@@ -21,7 +21,12 @@ private val WeatherChoices = listOf("simple" to "Simple", "snow" to "Snow", "rai
 
 /** Group details and settings. Everyone can favourite; the group owner can customise. */
 @Composable
-fun GroupInfoScreen(groupId: String, onBack: () -> Unit, onOpenShop: (String) -> Unit) {
+fun GroupInfoScreen(
+    groupId: String,
+    onBack: () -> Unit,
+    onOpenShop: (String) -> Unit,
+    onOpenSettings: (String) -> Unit
+) {
     val viewModel = LocalAppViewModel.current
     val myUid by viewModel.currentUserId.collectAsStateWithLifecycle()
     val me = myUid.orEmpty()
@@ -44,6 +49,8 @@ fun GroupInfoScreen(groupId: String, onBack: () -> Unit, onOpenShop: (String) ->
             now = System.currentTimeMillis()
         }
     }
+    val supervisors = rememberLive(groupId) { viewModel.moderation.observeSupervisors(groupId) }.data.orEmpty()
+    val amSupervisor = supervisors.any { it.uid == me }
     var showMine by remember { mutableStateOf(false) }
     var showEdit by remember { mutableStateOf(false) }
 
@@ -103,6 +110,14 @@ fun GroupInfoScreen(groupId: String, onBack: () -> Unit, onOpenShop: (String) ->
                 },
                 modifier = Modifier.fillMaxWidth()
             ) { Text(if (isFavourite) "Remove from Favourites" else "Add to Favourites") }
+        }
+
+        if (manages || amSupervisor) {
+            item {
+                Button(onClick = { onOpenSettings(group.id) }, modifier = Modifier.fillMaxWidth()) {
+                    Text("Group Settings (Supervisor, Blacklist, Whitelist)")
+                }
+            }
         }
 
         if (manages) {

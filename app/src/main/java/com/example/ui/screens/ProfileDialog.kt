@@ -15,6 +15,8 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.local.AppConstants
 import com.example.data.remote.CloudAccountService
+import com.example.data.remote.CloudGroup
+import com.example.data.remote.Supervisor
 import com.example.data.remote.StaffRole
 import com.example.data.remote.UserCard
 import com.example.domain.AuthorityEngine
@@ -24,7 +26,11 @@ import com.example.ui.components.LevelPill
 import com.example.ui.components.UserAvatar
 
 /** Set when the profile is opened from inside a group, to offer group actions. */
-data class GroupContext(val groupId: String, val canRemove: Boolean)
+data class GroupContext(
+    val groupId: String,
+    val group: CloudGroup?,
+    val supervisors: List<Supervisor>
+)
 
 /**
  * The full profile of a user, loaded online. Depending on who is looking it also offers
@@ -121,16 +127,16 @@ fun ProfileDialog(
                     ) {
                         ModeratorActions(uid, group.groupId)
                     }
-                    if (group != null && group.canRemove) {
-                        OutlinedButton(
-                            onClick = {
-                                viewModel.runAction("Member group se nikal diya") {
-                                    viewModel.groups.removeMember(group.groupId, uid)
-                                }
-                                onDismiss()
-                            },
-                            modifier = Modifier.fillMaxWidth()
-                        ) { Text("Group se nikalein") }
+                    val shownGroup = group?.group
+                    if (group != null && shownGroup != null) {
+                        GroupModeration(
+                            group = shownGroup,
+                            supervisors = group.supervisors,
+                            myUid = myUid.orEmpty(),
+                            targetUid = uid,
+                            targetName = card.name,
+                            onDone = onDismiss
+                        )
                     }
                     if (amOwner) {
                         OwnerWalletTools(uid, card.name)

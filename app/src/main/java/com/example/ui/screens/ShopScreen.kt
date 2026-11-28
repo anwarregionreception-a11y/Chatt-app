@@ -27,8 +27,8 @@ import kotlinx.coroutines.delay
 private val ShopGold = Color(0xFFFFD76A)
 
 /**
- * The shop: free weather for a group, and backgrounds bought with coins.
- * [initialGroupId] is the group it was opened from; from the menu the person picks one of their groups.
+ * Backgrounds bought with coins for a group, opened from Group Info.
+ * [initialGroupId] is that group.
  */
 @Composable
 fun ShopScreen(currentUser: UserEntity, initialGroupId: String?, onBack: () -> Unit) {
@@ -67,7 +67,7 @@ fun ShopScreen(currentUser: UserEntity, initialGroupId: String?, onBack: () -> U
     var bought by remember { mutableStateOf<BackgroundItem?>(null) }
     var busy by remember { mutableStateOf(false) }
 
-    ListPage(title = "Shop", onBack = onBack) {
+    ListPage(title = "Group Backgrounds", onBack = onBack) {
         item {
             Text("Aap ke coins: ${currentUser.walletCoins}", style = MaterialTheme.typography.titleMedium)
         }
@@ -91,30 +91,6 @@ fun ShopScreen(currentUser: UserEntity, initialGroupId: String?, onBack: () -> U
                             onClick = { pickedId = candidate.id },
                             label = { Text(candidate.name, maxLines = 1) }
                         )
-                    }
-                }
-            }
-        }
-
-        item {
-            SectionCard {
-                Text("Free: Weather", style = MaterialTheme.typography.titleMedium)
-                Text(
-                    "Group ke stage par mausam. Simple mein koi weather nahi hota.",
-                    style = MaterialTheme.typography.bodySmall
-                )
-                listOf("simple" to "Simple", "snow" to "Snow", "rain" to "Rain").forEach { (key, label) ->
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(label, modifier = Modifier.weight(1f))
-                        if (group.weather == key) {
-                            Text("Active", color = MaterialTheme.colorScheme.primary)
-                        } else {
-                            OutlinedButton(onClick = {
-                                viewModel.runAction("$label lag gaya") {
-                                    viewModel.store.setWeather(group.id, key)
-                                }
-                            }) { Text("Apply") }
-                        }
                     }
                 }
             }

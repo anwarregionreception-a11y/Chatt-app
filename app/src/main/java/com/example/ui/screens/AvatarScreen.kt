@@ -54,7 +54,7 @@ fun AvatarScreen(currentUser: UserEntity, onBack: () -> Unit) {
     var confirm by remember { mutableStateOf<AvatarItem?>(null) }
     var busy by remember { mutableStateOf(false) }
 
-    ListPage(title = "Avatar", onBack = onBack) {
+    ListPage(title = "Shop", onBack = onBack) {
         val avatar = state.data
         if (avatar == null) {
             item {

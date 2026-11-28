@@ -69,6 +69,7 @@ class RaabtaViewModel(application: Application) : AndroidViewModel(application) 
     val groups = CloudGroupService()
     val community = CloudCommunityService()
     val store = CloudStoreService()
+    val moderation = com.example.data.remote.CloudModerationService()
     private val accounts = AccountStore(application)
     private val notices = application.getSharedPreferences("notices", Context.MODE_PRIVATE)
     private var syncJob: Job? = null
@@ -356,14 +357,15 @@ class RaabtaViewModel(application: Application) : AndroidViewModel(application) 
         senderId: String,
         senderName: String,
         groupId: String,
-        text: String
+        text: String,
+        toId: String = ""
     ): Result<Unit> {
         val clean = text.trim().take(2000)
         if (clean.isBlank()) return Result.failure(IllegalArgumentException("Message khali hai"))
         chatRuleProblem(senderId, clean, isGroup = true)?.let {
             return Result.failure(IllegalStateException(it))
         }
-        return groups.sendMessage(groupId, senderId, senderName, clean)
+        return groups.sendMessage(groupId, senderId, senderName, clean, toId)
     }
 
     /** Opens a chat with a staff member; [onReady] runs when messages can be sent. */

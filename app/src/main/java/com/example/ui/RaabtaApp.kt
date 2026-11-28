@@ -50,6 +50,8 @@ object Routes {
     const val FAQ = "faq"
     const val GROUP_INFO = "group_info/{groupId}"
     const val SHOP = "shop?groupId={groupId}"
+    const val GROUP_SETTINGS = "groupSettings/{groupId}"
+    fun groupSettings(groupId: String) = "groupSettings/$groupId"
     const val AVATAR = "avatar"
 
     fun directChat(peerId: String) = "chat/$peerId"
@@ -289,8 +291,7 @@ private fun AuthenticatedNavHost(
                             onOpenProfile = { navController.navigate(Routes.PROFILE) },
                             onOpenPeople = { navController.navigate(Routes.PEOPLE) },
                             onOpenSpin = { navController.navigate(Routes.SPIN) },
-                            onOpenShop = { navController.navigate(Routes.shop()) },
-                            onOpenAvatar = { navController.navigate(Routes.AVATAR) },
+                            onOpenShop = { navController.navigate(Routes.AVATAR) },
                             onOpenSupport = { navController.navigate(Routes.SUPPORT) },
                             onOpenAccounts = { navController.navigate(Routes.ACCOUNTS) },
                             onOpenBuyCoins = { navController.navigate(Routes.TOP_UP) },
@@ -384,8 +385,17 @@ private fun AuthenticatedNavHost(
             GroupInfoScreen(
                 groupId = groupId,
                 onBack = { navController.popBackStack() },
-                onOpenShop = { id -> navController.navigate(Routes.shop(id)) }
+                onOpenShop = { id -> navController.navigate(Routes.shop(id)) },
+                onOpenSettings = { id -> navController.navigate(Routes.groupSettings(id)) }
             )
+        }
+
+        composable(
+            route = Routes.GROUP_SETTINGS,
+            arguments = listOf(navArgument("groupId") { type = NavType.StringType })
+        ) { entry ->
+            val groupId = entry.arguments?.getString("groupId") ?: return@composable
+            GroupSettingsScreen(groupId = groupId, onBack = { navController.popBackStack() })
         }
 
         composable(

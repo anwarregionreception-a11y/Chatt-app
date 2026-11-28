@@ -103,7 +103,7 @@ account deletion, report/block, and Google Play Billing for selling coins.
 - Group Info screen (tap the group name): stats, favourite, weather (free: simple/snow/rain), edit info, Buy Background, My Backgrounds.
 - Shop (Menu > Shop): free weather + paid backgrounds. Catalogue in backgrounds/{id} (small preview) and backgroundImages/{id} (picture, 720x480 WebP, made on the Owner's phone by BackgroundImageProcessor).
 - Purchase = one batch: coins taken, groups/{id}/purchases/{pid}, bgSales/{pid}; then the group is updated with bgId/bgPid/bgUntil. Expiry is bgUntil; after it the free blank stage shows again (no job needed).
-- Stage sits below the messages (720x312, hidden while the keyboard is open). It shows people who are in the group now (groups/{id}/stage/{uid}: name, x, at); each member drags their own avatar left or right.
+- Stage sits below the messages (720x312, hidden while the keyboard is open). It shows people who are in the group now (groups/{id}/stage/{uid}: name, x, at); places are in x.
 - Avatars: avatars/{uid}.n is the free choice, once for life. Other avatars cost coins for some days (built-in: 1 coin, 15 days; Owner uploads in avatarShop/avatarImages, sales in avatarSales). Expiry falls back to the free one.
 - Every purchase writes wallets/{uid}.lastPurchase so one payment cannot cover two purchases.
 - Profile has bio (no links) and gender. Sign-up suggests a free User ID from the email or name.
@@ -111,3 +111,6 @@ account deletion, report/block, and Google Play Billing for selling coins.
 - Not built: server-side expiry notifications and Cloud Functions (free plan), per-group online counts in the switcher list, Group Activity and Group Statistics screens.
 - The latest code is on branch spin-wheel-owner-wallet (newer than firebase-phase-1). Publish its firestore.rules.
 - Security rules have not been tested with an emulator or reviewed independently.
+- Tapping an avatar opens actions: greetings (message with toId, highlighted for that user), supervisor, kick, blacklist, whitelist, profile, Move (buttons or tap on the stage). Newest arrivals stand first with a teleport effect; the stage scrolls sideways. Crown = group owner, star = supervisor.
+- Group Settings (from Group Info): supervisors with permissions kick/black/white; blacklist 15 days; whitelist permanent, third supervisor kick blacklists. A kicked user who is not whitelisted waits 1 hour (our choice; REJOIN_WAIT_MS).
+- Menu > Shop sells avatars only; group backgrounds are bought from Group Info; weather is only in Group Info.

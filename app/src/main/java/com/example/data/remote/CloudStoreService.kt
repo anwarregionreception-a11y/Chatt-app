@@ -84,8 +84,12 @@ data class AvatarPurchase(
 
 data class AvatarSale(val itemId: String, val price: Long)
 
-/** A person standing on a group's stage. [x] is the position from 0 (left) to 1 (right). */
-data class StagePerson(val uid: String, val name: String, val x: Float, val at: Long)
+/**
+ * A person standing on a group's stage. [x] is the wanted position of the left edge, in stage
+ * widths from the left (below 0 for new arrivals, who stand first); [since] is when they
+ * arrived or last moved.
+ */
+data class StagePerson(val uid: String, val name: String, val x: Double, val at: Long, val since: Long)
 
 const val DAY_MS = 24L * 60L * 60L * 1000L
 
@@ -570,20 +574,33 @@ class CloudStoreService {
             .live { snapshot ->
                 snapshot.documents.mapNotNull { doc ->
                     val name = doc.getString("name") ?: return@mapNotNull null
-                    StagePerson(doc.id, name, (doc.getDouble("x") ?: 0.5).toFloat(), doc.timeOf("at"))
+                    StagePerson(
+                        doc.id, name, doc.getDouble("x") ?: 0.0,
+                        doc.timeOf("at"), doc.timeOf("since")
+                    )
                 }
             }
 
-    /** Stands on the stage, or moves there. */
-    suspend fun standOnStage(groupId: String, uid: String, name: String, x: Float): Result<Unit> = cloudCall {
+    /** Arrives on the stage, or moves to another place on it. */
+    suspend fun standOnStage(groupId: String, uid: String, name: String, x: Double): Result<Unit> = cloudCall {
         withTimeout(CLOUD_TIMEOUT_MS) {
             group(groupId).collection("stage").document(uid).set(
                 mapOf(
                     "name" to name,
-                    "x" to x.coerceIn(0f, 1f).toDouble(),
-                    "at" to FieldValue.serverTimestamp()
+                    "x" to x.coerceIn(MIN_STAGE_X, MAX_STAGE_X),
+                    "at" to FieldValue.serverTimestamp(),
+                    "since" to FieldValue.serverTimestamp()
                 )
             ).await()
+            Unit
+        }
+    }
+
+    /** Says "still here" without changing the place. */
+    suspend fun stayOnStage(groupId: String, uid: String): Result<Unit> = cloudCall {
+        withTimeout(CLOUD_TIMEOUT_MS) {
+            group(groupId).collection("stage").document(uid)
+                .update("at", FieldValue.serverTimestamp()).await()
             Unit
         }
     }
@@ -622,7 +639,9 @@ class CloudStoreService {
     }
 
     companion object {
-        private const val STAGE_LIMIT = 20L
+        private const val STAGE_LIMIT = 30L
+        private const val MIN_STAGE_X = -100.0
+        private const val MAX_STAGE_X = 5.0
         const val DEFAULT_DAYS = 15L
         private const val VISIT_LIMIT = 30L
         private const val PURCHASE_LIMIT = 50L

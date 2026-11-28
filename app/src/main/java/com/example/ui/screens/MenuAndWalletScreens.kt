@@ -34,7 +34,6 @@ fun MenuTab(
     onOpenPeople: () -> Unit,
     onOpenSpin: () -> Unit,
     onOpenShop: () -> Unit,
-    onOpenAvatar: () -> Unit,
     onOpenSupport: () -> Unit,
     onOpenAccounts: () -> Unit,
     onOpenBuyCoins: () -> Unit,
@@ -138,19 +137,9 @@ fun MenuTab(
             MenuActionCard(
                 icon = Icons.Filled.Store,
                 title = "Shop",
-                subtitle = "Group ke backgrounds aur weather",
+                subtitle = "Avatar khareedein",
                 onClick = onOpenShop,
                 testTag = "menu_shop"
-            )
-        }
-
-        item {
-            MenuActionCard(
-                icon = Icons.Filled.Face,
-                title = "Avatar",
-                subtitle = "Ek free avatar, baqi coins se 15 din ke liye",
-                onClick = onOpenAvatar,
-                testTag = "menu_avatar"
             )
         }
 
