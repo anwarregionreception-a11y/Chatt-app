@@ -213,7 +213,7 @@ fun ShopScreen(currentUser: UserEntity, initialGroupId: String?, onBack: () -> U
         var picture by remember(item.id) { mutableStateOf<ImageBitmap?>(null) }
         var failed by remember(item.id) { mutableStateOf(false) }
         LaunchedEffect(item.id) {
-            picture = BackgroundCache.load(context, viewModel.store, item.id)
+            picture = PictureCache.background(context, viewModel.store, item.id)
             failed = picture == null
         }
         AlertDialog(
@@ -258,7 +258,7 @@ fun ShopScreen(currentUser: UserEntity, initialGroupId: String?, onBack: () -> U
 /** A small preview picture; a dark box while there is none. */
 @Composable
 fun ThumbImage(bytes: ByteArray?, modifier: Modifier = Modifier) {
-    val image = remember(bytes) { bytes?.let { BackgroundCache.decode(it) } }
+    val image = remember(bytes) { bytes?.let { PictureCache.decode(it) } }
     Box(
         modifier = modifier.clip(RoundedCornerShape(10.dp)).background(Color(0xFF0B0B12)),
         contentAlignment = Alignment.Center

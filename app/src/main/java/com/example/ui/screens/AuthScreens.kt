@@ -28,6 +28,8 @@ import androidx.compose.ui.unit.dp
 import com.rabbta.chatapp.v1.R
 import com.example.data.SavedAccount
 import com.example.ui.AuthUiState
+import kotlinx.coroutines.delay
+import com.example.domain.UserIds
 
 @Composable
 fun LoginScreen(
@@ -338,6 +340,29 @@ fun LoginScreen(
         var email by remember { mutableStateOf("") }
         var idLogin by remember { mutableStateOf(false) }
         var regPass by remember { mutableStateOf("") }
+        // Set once the person types an ID of their own; suggestions stop then
+        var ownId by remember { mutableStateOf(false) }
+        var another by remember { mutableIntStateOf(0) }
+        val viewModel = LocalAppViewModel.current
+        val base = UserIds.suggestionBase(email, name)
+
+        LaunchedEffect(base, ownId, another) {
+            if (ownId) return@LaunchedEffect
+            if (base.isEmpty()) {
+                userId = ""
+                return@LaunchedEffect
+            }
+            delay(900) // wait until typing pauses
+            var candidate = ""
+            for (attempt in 1..6) {
+                candidate = (base.ifEmpty { "user" }) + (100..9999).random()
+                val found = viewModel.account.findUserId(candidate)
+                // Stop at a free ID; without internet the field below shows the problem
+                if (found.isFailure || found.getOrNull() == null) break
+            }
+            userId = candidate
+        }
+
         AlertDialog(
             onDismissRequest = { showRegisterDialog = false },
             title = { Text("Create New Account") },
@@ -353,7 +378,6 @@ fun LoginScreen(
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
-                    UserIdField(value = userId, onValueChange = { userId = it }) { userIdFree = it }
                     OutlinedTextField(
                         value = email,
                         onValueChange = { email = it },
@@ -375,6 +399,24 @@ fun LoginScreen(
                             style = MaterialTheme.typography.bodySmall
                         )
                     }
+                    UserIdField(
+                        value = userId,
+                        onValueChange = {
+                            ownId = true
+                            userId = it
+                        }
+                    ) { userIdFree = it }
+                    Text(
+                        "User ID khud ban jati hai. Chahein to abhi badal lein.",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    TextButton(
+                        onClick = {
+                            ownId = false
+                            another++
+                        },
+                        enabled = base.isNotEmpty()
+                    ) { Text("Doosri User ID suggest karein") }
                     OutlinedTextField(
                         value = regPass,
                         onValueChange = { regPass = it },

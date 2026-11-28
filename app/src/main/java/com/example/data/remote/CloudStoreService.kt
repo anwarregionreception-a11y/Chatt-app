@@ -1,18 +1,19 @@
 package com.example.data.remote
 
+import com.example.domain.AvatarLooks
 import com.google.firebase.Timestamp
 import com.google.firebase.firestore.Blob
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.MetadataChanges
 import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.SetOptions
 import com.google.firebase.firestore.Source
-import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.withTimeout
-import kotlinx.coroutines.withTimeoutOrNull
-import kotlin.math.abs
 
 /** A background in the shop. [thumb] is a small preview picture. */
 class BackgroundItem(
@@ -50,17 +51,57 @@ data class BgSale(
 
 data class VisitedGroup(val groupId: String, val name: String, val at: Long)
 
+/** [free] is the lifetime choice (0 = not chosen yet). A bought avatar replaces it until [until]. */
+data class AvatarState(val free: Int, val activeId: String, val purchaseId: String, val until: Long) {
+    fun isBoughtActive(now: Long): Boolean = activeId.isNotBlank() && until > now
+
+    /** The id of the avatar to show for this user. */
+    fun look(uid: String, now: Long): String = when {
+        isBoughtActive(now) -> activeId
+        free > 0 -> AvatarLooks.builtin(free)
+        else -> AvatarLooks.builtin(AvatarLooks.defaultNumber(uid))
+    }
+}
+
+/** An avatar that can be bought for some days. [thumb] is null for the built-in ones. */
+class AvatarItem(
+    val id: String,
+    val name: String,
+    val price: Long,
+    val days: Long,
+    val enabled: Boolean,
+    val thumb: ByteArray?
+)
+
+data class AvatarPurchase(
+    val id: String,
+    val itemId: String,
+    val days: Long,
+    val boughtAt: Long
+) {
+    val until: Long get() = boughtAt + days * DAY_MS
+}
+
+data class AvatarSale(val itemId: String, val price: Long)
+
+/** A person standing on a group's stage. [x] is the position from 0 (left) to 1 (right). */
+data class StagePerson(val uid: String, val name: String, val x: Float, val at: Long)
+
 const val DAY_MS = 24L * 60L * 60L * 1000L
 
 /**
- * Favourite groups, recently visited groups, avatars and the background shop.
+ * Favourite groups, recently visited groups, avatars, the group stage and the shops.
  *
  * Firestore layout (see firestore.rules):
  *   groups/{id}/favorites/{uid}          -> one record per favourite
  *   groups/{id}/purchases/{id}           -> bought backgrounds of a group
  *   users/{uid}/favoriteGroups/{groupId} -> the user's own favourite list
  *   users/{uid}/visits/{groupId}         -> recently visited groups
- *   avatars/{uid}                        -> n = 1..6
+ *   avatars/{uid}                        -> n = free choice (once), active bought avatar
+ *   avatars/{uid}/purchases/{id}         -> bought avatars
+ *   avatarShop/{id}, avatarImages/{id}   -> avatars uploaded by the Owner
+ *   avatarSales/{purchaseId}             -> sale records for the Owner's reports
+ *   groups/{id}/stage/{uid}              -> who stands on the stage, and where
  *   backgrounds/{id}                     -> catalogue entry with a small preview
  *   backgroundImages/{id}                -> the full picture, loaded only when needed
  *   bgSales/{purchaseId}                 -> sale records for the Owner's reports
@@ -69,7 +110,8 @@ class CloudStoreService {
     private val db = FirebaseFirestore.getInstance()
     private val catalogue = db.collection("backgrounds")
     private val images = db.collection("backgroundImages")
-    private val avatarCache = ConcurrentHashMap<String, Int>()
+    private val avatarShop = db.collection("avatarShop")
+    private val avatarImages = db.collection("avatarImages")
 
     private fun group(id: String) = db.collection("groups").document(id)
     private fun purchases(groupId: String) = group(groupId).collection("purchases")
@@ -246,9 +288,11 @@ class CloudStoreService {
                         "at" to FieldValue.serverTimestamp()
                     )
                 )
-                if (item.price > 0L) {
-                    batch.update(wallet, "coins", FieldValue.increment(-item.price))
-                }
+                // The purchase id in the wallet ties these coins to this purchase only
+                batch.update(
+                    wallet,
+                    mapOf("coins" to FieldValue.increment(-item.price), "lastPurchase" to purchase.id)
+                )
             }.await()
             activateNow(groupId, purchase.id)
         }
@@ -333,33 +377,221 @@ class CloudStoreService {
 
     // ------------------------------------------------------------ Avatars
 
-    fun cachedAvatar(uid: String): Int = avatarCache[uid] ?: defaultAvatar(uid)
-
-    /** The avatar number (1..6) of a user; without a choice it is picked from the user's id. */
-    suspend fun loadAvatar(uid: String): Int {
-        avatarCache[uid]?.let { return it }
-        val saved = withTimeoutOrNull(CLOUD_TIMEOUT_MS) {
-            try {
-                db.collection("avatars").document(uid).get().await().getLong("n")?.toInt()
-            } catch (e: Exception) {
-                null
+    fun observeAvatar(uid: String): Flow<Live<AvatarState>> = callbackFlow {
+        val document = db.collection("avatars").document(uid)
+        val registration = document.addSnapshotListener(MetadataChanges.INCLUDE) { doc, error ->
+            if (error != null) {
+                trySend(Live<AvatarState>(error = readableCloudError(error)))
+            } else if (doc != null && (doc.exists() || !doc.metadata.isFromCache)) {
+                // An empty cache must not be mistaken for "not chosen yet".
+                trySend(
+                    Live(
+                        AvatarState(
+                            free = doc.getLong("n")?.toInt() ?: 0,
+                            activeId = doc.getString("active").orEmpty(),
+                            purchaseId = doc.getString("pid").orEmpty(),
+                            until = doc.timeOf("until")
+                        )
+                    )
+                )
             }
         }
-        val number = saved?.coerceIn(1, AVATAR_COUNT) ?: defaultAvatar(uid)
-        avatarCache[uid] = number
-        return number
+        awaitClose { registration.remove() }
     }
 
-    suspend fun setAvatar(uid: String, number: Int): Result<Unit> = cloudCall {
-        require(number in 1..AVATAR_COUNT) { "Avatar ghalat hai" }
+    /** The free avatar is chosen once for the whole life of the account. */
+    suspend fun chooseFreeAvatar(uid: String, number: Int): Result<Unit> = cloudCall {
+        require(number in 1..AvatarLooks.COUNT) { "Avatar ghalat hai" }
         withTimeout(CLOUD_TIMEOUT_MS) {
-            db.collection("avatars").document(uid).set(mapOf("n" to number.toLong())).await()
-            avatarCache[uid] = number
+            val document = db.collection("avatars").document(uid)
+            check(!document.get(Source.SERVER).await().exists()) { "Free avatar pehle hi chun liya gaya hai" }
+            document.set(mapOf("n" to number.toLong())).await()
             Unit
         }
     }
 
-    private fun defaultAvatar(uid: String): Int = abs(uid.hashCode() % AVATAR_COUNT) + 1
+    fun observeAvatarShop(): Flow<Live<List<AvatarItem>>> =
+        avatarShop.live { snapshot ->
+            snapshot.documents.mapNotNull { doc ->
+                val name = doc.getString("name") ?: return@mapNotNull null
+                AvatarItem(
+                    id = doc.id,
+                    name = name,
+                    price = doc.getLong("price") ?: 1L,
+                    days = doc.getLong("days") ?: DEFAULT_DAYS,
+                    enabled = doc.getBoolean("enabled") ?: true,
+                    thumb = doc.getBlob("thumb")?.toBytes()
+                )
+            }.sortedBy { it.name.lowercase() }
+        }
+
+    fun observeAvatarPurchases(uid: String): Flow<Live<List<AvatarPurchase>>> =
+        db.collection("avatars").document(uid).collection("purchases")
+            .orderBy("boughtAt", Query.Direction.DESCENDING).limit(PURCHASE_LIMIT)
+            .live { snapshot ->
+                snapshot.documents.mapNotNull { doc ->
+                    val itemId = doc.getString("itemId") ?: return@mapNotNull null
+                    AvatarPurchase(doc.id, itemId, doc.getLong("days") ?: 0L, doc.timeOf("boughtAt"))
+                }
+            }
+
+    /** Buys an avatar for its number of days and puts it on. */
+    suspend fun buyAvatar(uid: String, item: AvatarItem): Result<Unit> = cloudCall {
+        withTimeout(CLOUD_TIMEOUT_MS * 3) {
+            val wallet = db.collection("wallets").document(uid)
+            val coins = wallet.get(Source.SERVER).await().getLong("coins") ?: 0L
+            check(coins >= item.price) { "Aap ke paas itne coins nahi hain. Chahiye: ${item.price}" }
+            val purchase = db.collection("avatars").document(uid).collection("purchases").document()
+            db.runBatch { batch ->
+                batch.set(
+                    purchase,
+                    mapOf(
+                        "itemId" to item.id,
+                        "name" to item.name.take(40),
+                        "price" to item.price,
+                        "days" to item.days,
+                        "boughtAt" to FieldValue.serverTimestamp()
+                    )
+                )
+                batch.set(
+                    db.collection("avatarSales").document(purchase.id),
+                    mapOf(
+                        "userId" to uid,
+                        "itemId" to item.id,
+                        "price" to item.price,
+                        "at" to FieldValue.serverTimestamp()
+                    )
+                )
+                batch.update(
+                    wallet,
+                    mapOf("coins" to FieldValue.increment(-item.price), "lastPurchase" to purchase.id)
+                )
+            }.await()
+            putOn(uid, purchase.id)
+        }
+    }
+
+    suspend fun wearAvatar(uid: String, purchaseId: String): Result<Unit> = cloudCall {
+        withTimeout(CLOUD_TIMEOUT_MS * 2) { putOn(uid, purchaseId) }
+    }
+
+    private suspend fun putOn(uid: String, purchaseId: String) {
+        val avatar = db.collection("avatars").document(uid)
+        val doc = avatar.collection("purchases").document(purchaseId).get(Source.SERVER).await()
+        val itemId = doc.getString("itemId") ?: error("Purchase nahi mili")
+        val boughtAt = doc.getTimestamp("boughtAt") ?: error("Purchase ka waqt nahi mila")
+        val until = Timestamp(boughtAt.seconds + (doc.getLong("days") ?: 0L) * 86_400L, boughtAt.nanoseconds)
+        check(until.seconds * 1000L > System.currentTimeMillis()) { "Yeh avatar expire ho chuka hai" }
+        avatar.update(mapOf("active" to itemId, "pid" to purchaseId, "until" to until)).await()
+    }
+
+    suspend fun wearFreeAvatar(uid: String): Result<Unit> = cloudCall {
+        withTimeout(CLOUD_TIMEOUT_MS) {
+            db.collection("avatars").document(uid).update(
+                mapOf(
+                    "active" to FieldValue.delete(),
+                    "pid" to FieldValue.delete(),
+                    "until" to FieldValue.delete()
+                )
+            ).await()
+            Unit
+        }
+    }
+
+    suspend fun loadAvatarImage(id: String): Result<ByteArray> = cloudCall {
+        withTimeout(CLOUD_TIMEOUT_MS * 3) {
+            avatarImages.document(id).get().await().getBlob("data")?.toBytes()
+                ?: error("Avatar ki picture nahi mili")
+        }
+    }
+
+    // --- Owner only ---
+
+    /** Creates or changes an avatar. Pass [image] and [thumb] only for a new picture. */
+    suspend fun saveAvatarItem(
+        id: String?,
+        name: String,
+        price: Long,
+        days: Long,
+        enabled: Boolean,
+        image: ByteArray?,
+        thumb: ByteArray?
+    ): Result<Unit> = cloudCall {
+        val cleanName = name.trim().take(40)
+        require(cleanName.isNotBlank()) { "Avatar ka naam likhein" }
+        require(price >= 1L) { "Price kam az kam 1 coin ho" }
+        require(days in 1L..3650L) { "Din 1 se 3650 ke beech hon" }
+        require(id != null || (image != null && thumb != null)) { "Picture chunein" }
+        withTimeout(CLOUD_TIMEOUT_MS * 4) {
+            val ref = if (id == null) avatarShop.document() else avatarShop.document(id)
+            val data = mutableMapOf<String, Any>(
+                "name" to cleanName,
+                "price" to price,
+                "days" to days,
+                "enabled" to enabled
+            )
+            if (thumb != null) data["thumb"] = Blob.fromBytes(thumb)
+            db.runBatch { batch ->
+                batch.set(ref, data, SetOptions.merge())
+                if (image != null) {
+                    batch.set(avatarImages.document(ref.id), mapOf("data" to Blob.fromBytes(image)))
+                }
+            }.await()
+            Unit
+        }
+    }
+
+    /** An avatar that was ever bought cannot be deleted; it can only be disabled. */
+    suspend fun deleteAvatarItem(id: String): Result<Unit> = cloudCall {
+        withTimeout(CLOUD_TIMEOUT_MS * 2) {
+            val sold = db.collection("avatarSales").whereEqualTo("itemId", id).limit(1).get().await()
+            check(sold.isEmpty) { "Yeh avatar khareeda ja chuka hai. Isay delete nahi, sirf disable karein." }
+            db.runBatch { batch ->
+                batch.delete(avatarShop.document(id))
+                batch.delete(avatarImages.document(id))
+            }.await()
+            Unit
+        }
+    }
+
+    suspend fun loadAvatarSales(): Result<List<AvatarSale>> = cloudCall {
+        withTimeout(CLOUD_TIMEOUT_MS * 2) {
+            db.collection("avatarSales").orderBy("at", Query.Direction.DESCENDING).limit(SALES_LIMIT)
+                .get().await().documents.map { doc ->
+                    AvatarSale(doc.getString("itemId").orEmpty(), doc.getLong("price") ?: 0L)
+                }
+        }
+    }
+
+    // ------------------------------------------------------------ Stage
+
+    fun observeStage(groupId: String): Flow<Live<List<StagePerson>>> =
+        group(groupId).collection("stage").orderBy("at", Query.Direction.DESCENDING).limit(STAGE_LIMIT)
+            .live { snapshot ->
+                snapshot.documents.mapNotNull { doc ->
+                    val name = doc.getString("name") ?: return@mapNotNull null
+                    StagePerson(doc.id, name, (doc.getDouble("x") ?: 0.5).toFloat(), doc.timeOf("at"))
+                }
+            }
+
+    /** Stands on the stage, or moves there. */
+    suspend fun standOnStage(groupId: String, uid: String, name: String, x: Float): Result<Unit> = cloudCall {
+        withTimeout(CLOUD_TIMEOUT_MS) {
+            group(groupId).collection("stage").document(uid).set(
+                mapOf(
+                    "name" to name,
+                    "x" to x.coerceIn(0f, 1f).toDouble(),
+                    "at" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Unit
+        }
+    }
+
+    /** Not suspending, so that it also runs while a screen is closing. */
+    fun leaveStage(groupId: String, uid: String) {
+        group(groupId).collection("stage").document(uid).delete()
+    }
 
     // ------------------------------------------------------------ Mapping
 
@@ -390,7 +622,7 @@ class CloudStoreService {
     }
 
     companion object {
-        const val AVATAR_COUNT = 6
+        private const val STAGE_LIMIT = 20L
         const val DEFAULT_DAYS = 15L
         private const val VISIT_LIMIT = 30L
         private const val PURCHASE_LIMIT = 50L

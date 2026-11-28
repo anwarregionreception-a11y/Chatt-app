@@ -19,6 +19,7 @@ import com.example.data.local.UserEntity
 import com.example.data.remote.PrivateSettings
 import com.example.domain.AuthorityEngine
 import com.example.domain.Countries
+import com.example.domain.LinkFilter
 import com.example.ui.components.UserAvatar
 
 /** The user's own profile: User ID, country, contact details and privacy. */
@@ -206,6 +207,30 @@ private fun SettingsSection(settings: PrivateSettings, onSave: (PrivateSettings)
             singleLine = true,
             modifier = Modifier.fillMaxWidth()
         )
+        OutlinedTextField(
+            value = draft.bio,
+            onValueChange = { draft = draft.copy(bio = it.take(150)) },
+            label = { Text("Bio (apne baare mein)") },
+            isError = LinkFilter.containsLink(draft.bio),
+            supportingText = {
+                Text(
+                    if (LinkFilter.containsLink(draft.bio)) "Bio mein link allowed nahi"
+                    else "${draft.bio.length}/150"
+                )
+            },
+            minLines = 2,
+            modifier = Modifier.fillMaxWidth()
+        )
+        Text("Gender", style = MaterialTheme.typography.bodyMedium)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf("male" to "Male", "female" to "Female", "" to "Nahi batana").forEach { (key, label) ->
+                FilterChip(
+                    selected = draft.gender == key,
+                    onClick = { draft = draft.copy(gender = key) },
+                    label = { Text(label) }
+                )
+            }
+        }
         OutlinedButton(onClick = { pickCountry = true }, modifier = Modifier.fillMaxWidth()) {
             Text(
                 if (draft.country.isBlank()) "Country chunein"
@@ -238,7 +263,7 @@ private fun SettingsSection(settings: PrivateSettings, onSave: (PrivateSettings)
         }
         Button(
             onClick = { onSave(draft) },
-            enabled = draft.name.isNotBlank() && draft != settings,
+            enabled = draft.name.isNotBlank() && draft != settings && !LinkFilter.containsLink(draft.bio),
             modifier = Modifier.fillMaxWidth()
         ) { Text("Save") }
     }

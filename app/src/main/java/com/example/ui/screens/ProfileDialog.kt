@@ -198,6 +198,15 @@ fun ProfileDialog(
 @Composable
 private fun ProfileDetails(card: UserCard) {
     InfoLine("User ID", card.userId.ifBlank { "Abhi nahi banayi" })
+    InfoLine("Bio", card.bio.ifBlank { "-" })
+    InfoLine(
+        "Gender",
+        when (card.gender) {
+            "male" -> "Male"
+            "female" -> "Female"
+            else -> "-"
+        }
+    )
     InfoLine(
         "Country",
         if (card.country.isBlank()) "-" else "${Countries.nameOf(card.country)} ${Countries.flag(card.country)}"

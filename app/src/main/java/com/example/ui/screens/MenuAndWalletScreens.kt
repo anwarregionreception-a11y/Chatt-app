@@ -148,7 +148,7 @@ fun MenuTab(
             MenuActionCard(
                 icon = Icons.Filled.Face,
                 title = "Avatar",
-                subtitle = "6 free avatars mein se chunein",
+                subtitle = "Ek free avatar, baqi coins se 15 din ke liye",
                 onClick = onOpenAvatar,
                 testTag = "menu_avatar"
             )

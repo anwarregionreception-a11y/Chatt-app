@@ -406,7 +406,7 @@ private fun AuthenticatedNavHost(
         }
 
         composable(Routes.AVATAR) {
-            AvatarScreen(onBack = { navController.popBackStack() })
+            AvatarScreen(currentUser = user, onBack = { navController.popBackStack() })
         }
 
         composable(Routes.ANNOUNCEMENTS) {

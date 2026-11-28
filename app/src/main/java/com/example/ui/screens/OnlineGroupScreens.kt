@@ -20,6 +20,8 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -355,12 +357,14 @@ private fun GroupMessages(
     var input by remember { mutableStateOf("") }
     val banned = ban?.let { it.until > now } == true
 
+    val context = LocalContext.current
+    val me = myUid.orEmpty()
+    val place = remember(group.id, me) { StagePlace(context, me, group.id) }
+    if (memberName != null && me.isNotEmpty()) StagePresence(group.id, me, memberName, place)
+    // The keyboard needs the room, so the stage hides while typing
+    val typing = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+
     Column(modifier = Modifier.fillMaxSize().imePadding()) {
-        GroupStage(
-            group = group,
-            messages = messages.data.orEmpty(),
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
-        )
         LazyColumn(
             modifier = Modifier.weight(1f).fillMaxWidth(),
             contentPadding = PaddingValues(12.dp),
@@ -419,6 +423,16 @@ private fun GroupMessages(
                     }
                 }
             }
+        }
+        if (!typing) {
+            GroupStage(
+                group = group,
+                myUid = me,
+                myName = memberName,
+                place = place,
+                onOpenProfile = onOpenProfile,
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
+            )
         }
         when {
             memberName == null -> Text(

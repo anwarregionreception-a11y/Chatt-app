@@ -47,7 +47,12 @@ service cloud.firestore {
       allow create, update: if isSelf(userId)
         && request.resource.data.keys().hasOnly(
              ['name', 'nameLower', 'keywords', 'userId', 'country', 'mobile', 'email',
-              'showCoins', 'coins', 'authorityCoins', 'allowRequests', 'createdAt'])
+              'showCoins', 'coins', 'authorityCoins', 'allowRequests', 'createdAt',
+              'bio', 'gender'])
+        && request.resource.data.get('bio', '') is string
+        && request.resource.data.get('bio', '').size() <= 150
+        && noLinks(request.resource.data.get('bio', ''))
+        && request.resource.data.get('gender', '') in ['', 'male', 'female']
         && request.resource.data.name is string
         && request.resource.data.name.size() >= 1
         && request.resource.data.name.size() <= 50
@@ -158,7 +163,7 @@ service cloud.firestore {
             && request.resource.data.authority == 1);
       allow update: if isOwner()
         || (isSelf(userId)
-            && request.resource.data.keys().hasOnly(['coins', 'authority', 'lastGroupId', 'lastAdAt'])
+            && request.resource.data.keys().hasOnly(['coins', 'authority', 'lastGroupId', 'lastAdAt', 'lastPurchase'])
             && request.resource.data.coins is int
             && request.resource.data.authority is int
             && request.resource.data.coins >= 0
@@ -400,13 +405,31 @@ service cloud.firestore {
              == get(/databases/$(database)/documents/backgrounds/$(request.resource.data.bgId)).data.price
           && request.resource.data.days
              == get(/databases/$(database)/documents/backgrounds/$(request.resource.data.bgId)).data.days
-          && paidForBackground(request.resource.data.price);
+          && paidFor(purchaseId, request.resource.data.price);
+      }
+
+      // Who stands on the stage of the group, and where.
+      match /stage/{userId} {
+        allow read: if signedIn()
+          && (isOwner() || hasStaffRole('MODERATOR') || isMember(groupId));
+        allow create, update: if isSelf(userId)
+          && isMember(groupId)
+          && !isKicked(groupId)
+          && request.resource.data.keys().hasOnly(['name', 'x', 'at'])
+          && request.resource.data.name
+             == get(/databases/$(database)/documents/groups/$(groupId)/members/$(userId)).data.name
+          && request.resource.data.x is number
+          && request.resource.data.x >= 0
+          && request.resource.data.x <= 1
+          && request.resource.data.at == request.time;
+        allow delete: if signedIn()
+          && (request.auth.uid == userId || isOwner() || managesGroup(groupId));
       }
 
       match /members/{memberId} {
         allow read: if signedIn()
-          && (request.auth.uid == memberId || isOwner() || hasStaffRole('MODERATOR')
-              || isMember(groupId));
+          && (isMember(groupId) || isOwner() || hasStaffRole('MODERATOR')
+              || request.auth.uid == memberId);
         allow create: if signedIn()
           && request.resource.data.keys().hasOnly(['name', 'joinedAt'])
           && request.resource.data.name
@@ -422,7 +445,7 @@ service cloud.firestore {
 
       match /requests/{memberId} {
         allow read: if signedIn()
-          && (request.auth.uid == memberId || isOwner() || managesGroup(groupId));
+          && (managesGroup(groupId) || isOwner() || request.auth.uid == memberId);
         allow create, update: if isSelf(memberId)
           && request.resource.data.keys().hasOnly(['name', 'at'])
           && request.resource.data.name is string
@@ -469,7 +492,8 @@ service cloud.firestore {
     function paidForGroup(groupId) {
       let before = get(/databases/$(database)/documents/wallets/$(request.auth.uid)).data;
       let after = getAfter(/databases/$(database)/documents/wallets/$(request.auth.uid)).data;
-      return after.coins <= before.coins - 200 && after.lastGroupId == groupId;
+      return after.coins <= before.coins - 200 && after.lastGroupId == groupId
+        && after.get('lastPurchase', '') == before.get('lastPurchase', '');
     }
 
     function isMember(groupId) {
@@ -565,22 +589,78 @@ service cloud.firestore {
       allow write: if isOwner();
     }
 
-    function paidForBackground(price) {
+    // The coins of one purchase: the wallet names the purchase, so they cannot pay for two.
+    function paidFor(purchaseId, price) {
       let before = get(/databases/$(database)/documents/wallets/$(request.auth.uid)).data;
       let after = getAfter(/databases/$(database)/documents/wallets/$(request.auth.uid)).data;
-      return after.coins == before.coins - price;
+      return after.coins == before.coins - price && after.lastPurchase == purchaseId;
     }
 
     // ---------------------------------------------------------------- Avatars, shop
 
-    // Each user picks one of the six built-in avatars.
+    // The free avatar (n) is chosen once for the life of the account. Afterwards only a
+    // bought avatar can be shown, until it runs out.
     match /avatars/{userId} {
       allow read: if signedIn();
-      allow write: if isSelf(userId)
+      allow create: if isSelf(userId)
         && request.resource.data.keys().hasOnly(['n'])
         && request.resource.data.n is int
         && request.resource.data.n >= 1
         && request.resource.data.n <= 6;
+      allow update: if isSelf(userId)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['active', 'pid', 'until'])
+        && ((request.resource.data.get('pid', '') == ''
+             && request.resource.data.get('active', '') == '')
+            || (get(/databases/$(database)/documents/avatars/$(userId)/purchases/$(request.resource.data.pid)).data.itemId
+                  == request.resource.data.active
+                && get(/databases/$(database)/documents/avatars/$(userId)/purchases/$(request.resource.data.pid)).data.boughtAt
+                   + duration.value(get(/databases/$(database)/documents/avatars/$(userId)/purchases/$(request.resource.data.pid)).data.days, 'd')
+                   == request.resource.data.until));
+      allow delete: if isOwner();
+
+      match /purchases/{purchaseId} {
+        allow read: if isSelf(userId) || isOwner();
+        allow create: if isSelf(userId)
+          && exists(/databases/$(database)/documents/avatars/$(userId))
+          && request.resource.data.keys().hasOnly(['itemId', 'name', 'price', 'days', 'boughtAt'])
+          && request.resource.data.boughtAt == request.time
+          && request.resource.data.name is string
+          && request.resource.data.name.size() <= 40
+          && avatarOffer(request.resource.data.itemId, request.resource.data.price,
+                         request.resource.data.days)
+          && paidFor(purchaseId, request.resource.data.price);
+      }
+    }
+
+    // Built-in avatars cost 1 coin for 15 days; uploaded ones as the Owner set them.
+    function avatarOffer(itemId, price, days) {
+      return (itemId in ['builtin_1', 'builtin_2', 'builtin_3', 'builtin_4', 'builtin_5', 'builtin_6']
+              && price == 1 && days == 15)
+        || (get(/databases/$(database)/documents/avatarShop/$(itemId)).data.enabled == true
+            && get(/databases/$(database)/documents/avatarShop/$(itemId)).data.price == price
+            && get(/databases/$(database)/documents/avatarShop/$(itemId)).data.days == days);
+    }
+
+    match /avatarShop/{itemId} {
+      allow read: if signedIn();
+      allow write: if isOwner();
+    }
+
+    match /avatarImages/{itemId} {
+      allow read: if signedIn();
+      allow write: if isOwner();
+    }
+
+    match /avatarSales/{purchaseId} {
+      allow read: if isOwner();
+      allow create: if signedIn()
+        && request.resource.data.keys().hasOnly(['userId', 'itemId', 'price', 'at'])
+        && request.resource.data.userId == request.auth.uid
+        && request.resource.data.at == request.time
+        && getAfter(/databases/$(database)/documents/avatars/$(request.auth.uid)/purchases/$(purchaseId)).data.itemId
+           == request.resource.data.itemId
+        && getAfter(/databases/$(database)/documents/avatars/$(request.auth.uid)/purchases/$(purchaseId)).data.price
+           == request.resource.data.price;
     }
 
     // Background catalogue: small preview in "backgrounds", full picture in "backgroundImages".

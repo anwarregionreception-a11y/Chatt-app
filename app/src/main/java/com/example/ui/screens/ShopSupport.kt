@@ -8,6 +8,14 @@ import android.os.Build
 import android.util.LruCache
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.foundation.Image
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import com.example.domain.AvatarLooks
 import com.example.data.remote.CloudStoreService
 import com.rabbta.chatapp.v1.R
 import java.io.ByteArrayOutputStream
@@ -27,13 +35,13 @@ object AvatarRes {
 
 /**
  * Turns any picture picked by the Owner into a background of the exact stage size:
- * centre-cropped to 3:2, resized to 720 x 480, saved as WebP and kept small.
+ * centre-cropped, resized to 720 x 312, saved as WebP and kept small.
  */
 object BackgroundImageProcessor {
     const val STAGE_W = 720
-    const val STAGE_H = 480
+    const val STAGE_H = 312
     private const val THUMB_W = 240
-    private const val THUMB_H = 160
+    private const val THUMB_H = 104
     private const val FULL_MAX_BYTES = 180_000
     private const val THUMB_MAX_BYTES = 30_000
 
@@ -71,32 +79,104 @@ object BackgroundImageProcessor {
         return compress(full, FULL_MAX_BYTES) to compress(thumb, THUMB_MAX_BYTES)
     }
 
-    @Suppress("DEPRECATION")
-    private fun compress(bitmap: Bitmap, maxBytes: Int): ByteArray {
-        val format = if (Build.VERSION.SDK_INT >= 30) Bitmap.CompressFormat.WEBP_LOSSY
-        else Bitmap.CompressFormat.WEBP
-        var quality = 90
-        while (true) {
-            val out = ByteArrayOutputStream()
-            bitmap.compress(format, quality, out)
-            if (out.size() <= maxBytes || quality <= 30) return out.toByteArray()
-            quality -= 10
+}
+
+/**
+ * Turns a picture picked by the Owner into a stage avatar: empty transparent borders are cut
+ * off, then it is resized and saved as a small WebP that keeps the transparency.
+ */
+object AvatarImageProcessor {
+    private const val MAX_H = 480
+    private const val MAX_W = 400
+    private const val THUMB_H = 200
+    private const val FULL_MAX_BYTES = 150_000
+    private const val THUMB_MAX_BYTES = 30_000
+
+    /** Returns the full picture and the small preview. */
+    fun process(context: Context, uri: Uri): Pair<ByteArray, ByteArray> {
+        val resolver = context.contentResolver
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+        require(bounds.outWidth > 0 && bounds.outHeight > 0) { "Picture parh nahi sakay" }
+
+        var sample = 1
+        while (maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= MAX_H * 2) sample *= 2
+        val options = BitmapFactory.Options().apply {
+            inSampleSize = sample
+            inPreferredConfig = Bitmap.Config.ARGB_8888
         }
+        val source = resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, options) }
+            ?: error("Picture parh nahi sakay")
+
+        val trimmed = trim(source)
+        val full = fit(trimmed, MAX_W, MAX_H)
+        val thumb = fit(trimmed, MAX_W, THUMB_H)
+        return compress(full, FULL_MAX_BYTES) to compress(thumb, THUMB_MAX_BYTES)
+    }
+
+    private fun trim(bitmap: Bitmap): Bitmap {
+        val row = IntArray(bitmap.width)
+        var left = bitmap.width
+        var right = -1
+        var top = bitmap.height
+        var bottom = -1
+        for (y in 0 until bitmap.height) {
+            bitmap.getPixels(row, 0, bitmap.width, 0, y, bitmap.width, 1)
+            for (x in row.indices) {
+                if ((row[x] ushr 24) > 16) {
+                    left = minOf(left, x)
+                    right = maxOf(right, x)
+                    top = minOf(top, y)
+                    bottom = maxOf(bottom, y)
+                }
+            }
+        }
+        require(right >= left && bottom >= top) { "Picture bilkul khali hai" }
+        return Bitmap.createBitmap(bitmap, left, top, right - left + 1, bottom - top + 1)
+    }
+
+    private fun fit(bitmap: Bitmap, maxWidth: Int, maxHeight: Int): Bitmap {
+        val scale = minOf(maxWidth.toFloat() / bitmap.width, maxHeight.toFloat() / bitmap.height)
+        return Bitmap.createScaledBitmap(
+            bitmap,
+            (bitmap.width * scale).toInt().coerceAtLeast(1),
+            (bitmap.height * scale).toInt().coerceAtLeast(1),
+            true
+        )
     }
 }
 
-/** Keeps downloaded background pictures in memory and on the phone, so each is fetched only once. */
-object BackgroundCache {
-    private val memory = LruCache<String, ImageBitmap>(6)
+@Suppress("DEPRECATION")
+private fun compress(bitmap: Bitmap, maxBytes: Int): ByteArray {
+    val format = if (Build.VERSION.SDK_INT >= 30) Bitmap.CompressFormat.WEBP_LOSSY
+    else Bitmap.CompressFormat.WEBP
+    var quality = 90
+    while (true) {
+        val out = ByteArrayOutputStream()
+        bitmap.compress(format, quality, out)
+        if (out.size() <= maxBytes || quality <= 30) return out.toByteArray()
+        quality -= 10
+    }
+}
 
-    suspend fun load(context: Context, store: CloudStoreService, id: String): ImageBitmap? {
-        memory.get(id)?.let { return it }
-        val file = File(context.cacheDir, "bg_$id.webp")
+/** Keeps downloaded pictures in memory and on the phone, so each is fetched only once. */
+object PictureCache {
+    private val memory = LruCache<String, ImageBitmap>(16)
+
+    suspend fun background(context: Context, store: CloudStoreService, id: String): ImageBitmap? =
+        load(context, "bg_$id") { store.loadBackgroundImage(id).getOrNull() }
+
+    suspend fun avatar(context: Context, store: CloudStoreService, id: String): ImageBitmap? =
+        load(context, "av_$id") { store.loadAvatarImage(id).getOrNull() }
+
+    private suspend fun load(context: Context, key: String, fetch: suspend () -> ByteArray?): ImageBitmap? {
+        memory.get(key)?.let { return it }
+        val file = File(context.cacheDir, "$key.webp")
         var bytes: ByteArray? = withContext(Dispatchers.IO) {
             if (file.exists()) file.readBytes() else null
         }
         if (bytes == null) {
-            bytes = store.loadBackgroundImage(id).getOrNull()
+            bytes = fetch()
             if (bytes != null) {
                 val toSave: ByteArray = bytes
                 withContext(Dispatchers.IO) { runCatching { file.writeBytes(toSave) } }
@@ -104,10 +184,50 @@ object BackgroundCache {
         }
         val data = bytes ?: return null
         val image = withContext(Dispatchers.Default) { decode(data) } ?: return null
-        memory.put(id, image)
+        memory.put(key, image)
         return image
     }
 
     fun decode(bytes: ByteArray): ImageBitmap? =
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
+}
+
+/** An avatar by id: built-in ones come with the app, uploaded ones are downloaded once. */
+@Composable
+fun AvatarImage(id: String, uid: String, description: String, modifier: Modifier = Modifier) {
+    val number = AvatarLooks.numberOf(id)
+    if (number != null) {
+        Image(
+            painter = painterResource(id = AvatarRes.of(number)),
+            contentDescription = description,
+            contentScale = ContentScale.Fit,
+            alignment = Alignment.BottomCenter,
+            modifier = modifier
+        )
+        return
+    }
+    val viewModel = LocalAppViewModel.current
+    val context = LocalContext.current
+    var picture by remember(id) { mutableStateOf<ImageBitmap?>(null) }
+    LaunchedEffect(id) { picture = PictureCache.avatar(context, viewModel.store, id) }
+    val loaded = picture
+    if (loaded != null) {
+        Image(
+            bitmap = loaded,
+            contentDescription = description,
+            contentScale = ContentScale.Fit,
+            alignment = Alignment.BottomCenter,
+            modifier = modifier
+        )
+    } else {
+        // Until the picture arrives
+        Image(
+            painter = painterResource(id = AvatarRes.of(AvatarLooks.defaultNumber(uid))),
+            contentDescription = description,
+            contentScale = ContentScale.Fit,
+            alignment = Alignment.BottomCenter,
+            alpha = 0.4f,
+            modifier = modifier
+        )
+    }
 }

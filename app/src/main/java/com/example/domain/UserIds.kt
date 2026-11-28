@@ -15,6 +15,12 @@ object UserIds {
         else -> null
     }
 
+    /** The start of a suggested ID: the first letters of the email, or of the name without one. */
+    fun suggestionBase(email: String, name: String): String {
+        fun letters(text: String) = text.lowercase().filter { it in 'a'..'z' }.take(10)
+        return letters(email.substringBefore('@')).ifEmpty { letters(name) }
+    }
+
     /**
      * Accounts created without an email sign in to Firebase with this address.
      * The domain belongs to the Firebase project, so nobody else can receive mail for it.

@@ -16,10 +16,10 @@ Last updated: 28 November 2026.
 - WhatsApp-like community chat: groups, coins, 16 authority levels. Display name: Millionaire (was Raabta).
 - Made with Gemini AI Studio. Kotlin, Jetpack Compose, Room, Firebase.
 - Package: `com.rabbta.chatapp.v1`. Firebase project: `rabbta-16040` (Spark plan). Target: about 5000 users.
-- Current work is on branch `firebase-phase-1`.
+- Current work is on branch `spin-wheel-owner-wallet`.
 
 ## Build and install
-- GitHub Actions > Build APK > Run workflow > branch `firebase-phase-1` > artifact `app-debug`.
+- GitHub Actions > Build APK > Run workflow > branch `spin-wheel-owner-wallet` > artifact `app-debug`.
 - Install with a Split APK Installer (the file manager showed "App wasn't installed", cause unknown).
 
 ## Done
@@ -103,7 +103,11 @@ account deletion, report/block, and Google Play Billing for selling coins.
 - Group Info screen (tap the group name): stats, favourite, weather (free: simple/snow/rain), edit info, Buy Background, My Backgrounds.
 - Shop (Menu > Shop): free weather + paid backgrounds. Catalogue in backgrounds/{id} (small preview) and backgroundImages/{id} (picture, 720x480 WebP, made on the Owner's phone by BackgroundImageProcessor).
 - Purchase = one batch: coins taken, groups/{id}/purchases/{pid}, bgSales/{pid}; then the group is updated with bgId/bgPid/bgUntil. Expiry is bgUntil; after it the free blank stage shows again (no job needed).
-- Avatars: 6 built-in drawables (avatar_1..6), user's choice in avatars/{uid}; stage shows the last 5 different speakers.
-- Owner panel: new tabs "Groups" and "Backgrounds".
+- Stage sits below the messages (720x312, hidden while the keyboard is open). It shows people who are in the group now (groups/{id}/stage/{uid}: name, x, at); each member drags their own avatar left or right.
+- Avatars: avatars/{uid}.n is the free choice, once for life. Other avatars cost coins for some days (built-in: 1 coin, 15 days; Owner uploads in avatarShop/avatarImages, sales in avatarSales). Expiry falls back to the free one.
+- Every purchase writes wallets/{uid}.lastPurchase so one payment cannot cover two purchases.
+- Profile has bio (no links) and gender. Sign-up suggests a free User ID from the email or name.
+- Owner panel: tabs "Groups", "Backgrounds" and "Avatars".
 - Not built: server-side expiry notifications and Cloud Functions (free plan), per-group online counts in the switcher list, Group Activity and Group Statistics screens.
-- Not compiled by the author; run the GitHub build first.
+- The latest code is on branch spin-wheel-owner-wallet (newer than firebase-phase-1). Publish its firestore.rules.
+- Security rules have not been tested with an emulator or reviewed independently.
