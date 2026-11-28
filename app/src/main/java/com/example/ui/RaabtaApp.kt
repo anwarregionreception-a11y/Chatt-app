@@ -48,9 +48,14 @@ object Routes {
     const val AUTHORITY_GUIDE = "authority_guide"
     const val ADMIN_PANEL = "admin_panel"
     const val FAQ = "faq"
+    const val GROUP_INFO = "group_info/{groupId}"
+    const val SHOP = "shop?groupId={groupId}"
+    const val AVATAR = "avatar"
 
     fun directChat(peerId: String) = "chat/$peerId"
     fun groupChat(groupId: String) = "group/$groupId"
+    fun groupInfo(groupId: String) = "group_info/$groupId"
+    fun shop(groupId: String? = null) = if (groupId == null) "shop" else "shop?groupId=$groupId"
 }
 
 enum class HomeTab(val label: String) {
@@ -284,6 +289,8 @@ private fun AuthenticatedNavHost(
                             onOpenProfile = { navController.navigate(Routes.PROFILE) },
                             onOpenPeople = { navController.navigate(Routes.PEOPLE) },
                             onOpenSpin = { navController.navigate(Routes.SPIN) },
+                            onOpenShop = { navController.navigate(Routes.shop()) },
+                            onOpenAvatar = { navController.navigate(Routes.AVATAR) },
                             onOpenSupport = { navController.navigate(Routes.SUPPORT) },
                             onOpenAccounts = { navController.navigate(Routes.ACCOUNTS) },
                             onOpenBuyCoins = { navController.navigate(Routes.TOP_UP) },
@@ -359,8 +366,47 @@ private fun AuthenticatedNavHost(
                 groupId = groupId,
                 friendRelations = friendRelations,
                 onBack = { navController.popBackStack() },
-                onOpenChat = { peerId -> navController.navigate(Routes.directChat(peerId)) }
+                onOpenChat = { peerId -> navController.navigate(Routes.directChat(peerId)) },
+                onOpenInfo = { navController.navigate(Routes.groupInfo(groupId)) },
+                onSwitchGroup = { newId ->
+                    navController.navigate(Routes.groupChat(newId)) {
+                        popUpTo(Routes.GROUP_CHAT) { inclusive = true }
+                    }
+                }
             )
+        }
+
+        composable(
+            route = Routes.GROUP_INFO,
+            arguments = listOf(navArgument("groupId") { type = NavType.StringType })
+        ) { entry ->
+            val groupId = entry.arguments?.getString("groupId") ?: return@composable
+            GroupInfoScreen(
+                groupId = groupId,
+                onBack = { navController.popBackStack() },
+                onOpenShop = { id -> navController.navigate(Routes.shop(id)) }
+            )
+        }
+
+        composable(
+            route = Routes.SHOP,
+            arguments = listOf(
+                navArgument("groupId") {
+                    type = NavType.StringType
+                    nullable = true
+                    defaultValue = null
+                }
+            )
+        ) { entry ->
+            ShopScreen(
+                currentUser = user,
+                initialGroupId = entry.arguments?.getString("groupId"),
+                onBack = { navController.popBackStack() }
+            )
+        }
+
+        composable(Routes.AVATAR) {
+            AvatarScreen(onBack = { navController.popBackStack() })
         }
 
         composable(Routes.ANNOUNCEMENTS) {

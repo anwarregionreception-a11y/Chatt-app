@@ -1,0 +1,399 @@
+package com.example.data.remote
+
+import com.google.firebase.Timestamp
+import com.google.firebase.firestore.Blob
+import com.google.firebase.firestore.DocumentSnapshot
+import com.google.firebase.firestore.FieldValue
+import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.Query
+import com.google.firebase.firestore.SetOptions
+import com.google.firebase.firestore.Source
+import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.math.abs
+
+/** A background in the shop. [thumb] is a small preview picture. */
+class BackgroundItem(
+    val id: String,
+    val name: String,
+    val description: String,
+    val price: Long,
+    val days: Long,
+    val enabled: Boolean,
+    val thumb: ByteArray?
+)
+
+/** One purchase of a background by a group. Expiry is worked out from the server time of the purchase. */
+data class BgPurchase(
+    val id: String,
+    val bgId: String,
+    val bgName: String,
+    val userId: String,
+    val price: Long,
+    val days: Long,
+    val boughtAt: Long
+) {
+    val until: Long get() = boughtAt + days * DAY_MS
+}
+
+data class BgSale(
+    val id: String,
+    val groupId: String,
+    val groupName: String,
+    val bgId: String,
+    val bgName: String,
+    val price: Long,
+    val at: Long
+)
+
+data class VisitedGroup(val groupId: String, val name: String, val at: Long)
+
+const val DAY_MS = 24L * 60L * 60L * 1000L
+
+/**
+ * Favourite groups, recently visited groups, avatars and the background shop.
+ *
+ * Firestore layout (see firestore.rules):
+ *   groups/{id}/favorites/{uid}          -> one record per favourite
+ *   groups/{id}/purchases/{id}           -> bought backgrounds of a group
+ *   users/{uid}/favoriteGroups/{groupId} -> the user's own favourite list
+ *   users/{uid}/visits/{groupId}         -> recently visited groups
+ *   avatars/{uid}                        -> n = 1..6
+ *   backgrounds/{id}                     -> catalogue entry with a small preview
+ *   backgroundImages/{id}                -> the full picture, loaded only when needed
+ *   bgSales/{purchaseId}                 -> sale records for the Owner's reports
+ */
+class CloudStoreService {
+    private val db = FirebaseFirestore.getInstance()
+    private val catalogue = db.collection("backgrounds")
+    private val images = db.collection("backgroundImages")
+    private val avatarCache = ConcurrentHashMap<String, Int>()
+
+    private fun group(id: String) = db.collection("groups").document(id)
+    private fun purchases(groupId: String) = group(groupId).collection("purchases")
+
+    // ------------------------------------------------------------ Favourites and visits
+
+    fun observeIsFavorite(groupId: String, uid: String): Flow<Live<Boolean>> =
+        group(groupId).collection("favorites").document(uid).live { it.exists() }
+
+    fun observeFavoriteIds(uid: String): Flow<Live<Set<String>>> =
+        db.collection("users").document(uid).collection("favoriteGroups")
+            .live { snapshot -> snapshot.documents.map { it.id }.toSet() }
+
+    fun observeVisits(uid: String): Flow<Live<List<VisitedGroup>>> =
+        db.collection("users").document(uid).collection("visits")
+            .orderBy("at", Query.Direction.DESCENDING)
+            .limit(VISIT_LIMIT)
+            .live { snapshot ->
+                snapshot.documents.mapNotNull { doc ->
+                    val name = doc.getString("name") ?: return@mapNotNull null
+                    VisitedGroup(doc.id, name, doc.timeOf("at"))
+                }
+            }
+
+    /**
+     * Adds or removes a favourite. A transaction keeps the record and the group's counter
+     * together, so a user can favourite a group only once and the count never goes below zero.
+     */
+    suspend fun setFavorite(groupId: String, groupName: String, uid: String, add: Boolean): Result<Unit> =
+        cloudCall {
+            withTimeout(CLOUD_TIMEOUT_MS) {
+                val favourite = group(groupId).collection("favorites").document(uid)
+                val mine = db.collection("users").document(uid).collection("favoriteGroups").document(groupId)
+                val target = group(groupId)
+                db.runTransaction { transaction ->
+                    val exists = transaction.get(favourite).exists()
+                    if (add && !exists) {
+                        transaction.set(favourite, mapOf("createdAt" to FieldValue.serverTimestamp()))
+                        transaction.set(
+                            mine,
+                            mapOf("name" to groupName, "at" to FieldValue.serverTimestamp())
+                        )
+                        transaction.update(target, "favoriteCount", FieldValue.increment(1))
+                    } else if (!add && exists) {
+                        transaction.delete(favourite)
+                        transaction.delete(mine)
+                        transaction.update(target, "favoriteCount", FieldValue.increment(-1))
+                    }
+                    true
+                }.await()
+                Unit
+            }
+        }
+
+    suspend fun recordVisit(uid: String, groupId: String, name: String): Result<Unit> = cloudCall {
+        withTimeout(CLOUD_TIMEOUT_MS) {
+            db.collection("users").document(uid).collection("visits").document(groupId)
+                .set(mapOf("name" to name, "at" to FieldValue.serverTimestamp())).await()
+            Unit
+        }
+    }
+
+    /** Members who opened the group in the last few minutes. Read once, not live, to save reads. */
+    suspend fun onlineIn(groupId: String): Result<Long> = cloudCall {
+        withTimeout(CLOUD_TIMEOUT_MS) {
+            val cutoff = System.currentTimeMillis() - CloudAccountService.ACTIVITY_WINDOW_MS
+            db.collection("activity").whereEqualTo("groupId", groupId).limit(300)
+                .get().await().documents.count { it.timeOf("at") > cutoff }.toLong()
+        }
+    }
+
+    // ------------------------------------------------------------ Group settings
+
+    suspend fun setWeather(groupId: String, weather: String): Result<Unit> = cloudCall {
+        withTimeout(CLOUD_TIMEOUT_MS) {
+            group(groupId).update("weather", weather).await()
+            Unit
+        }
+    }
+
+    suspend fun editGroup(groupId: String, name: String, description: String): Result<Unit> = cloudCall {
+        val cleanName = name.trim().take(40)
+        require(cleanName.isNotBlank()) { "Group ka naam likhein" }
+        withTimeout(CLOUD_TIMEOUT_MS) {
+            group(groupId).update(
+                mapOf("name" to cleanName, "description" to description.trim().take(200))
+            ).await()
+            Unit
+        }
+    }
+
+    /** Goes back to the free blank background. Bought backgrounds stay in "My Backgrounds". */
+    suspend fun restoreDefaultBackground(groupId: String): Result<Unit> = cloudCall {
+        withTimeout(CLOUD_TIMEOUT_MS) {
+            group(groupId).update(
+                mapOf("bgId" to "", "bgPid" to "", "bgUntil" to FieldValue.delete())
+            ).await()
+            Unit
+        }
+    }
+
+    suspend fun activateBackground(groupId: String, purchaseId: String): Result<Unit> = cloudCall {
+        withTimeout(CLOUD_TIMEOUT_MS * 2) {
+            activateNow(groupId, purchaseId)
+        }
+    }
+
+    private suspend fun activateNow(groupId: String, purchaseId: String) {
+        val doc = purchases(groupId).document(purchaseId).get(Source.SERVER).await()
+        val bgId = doc.getString("bgId") ?: error("Purchase nahi mili")
+        val boughtAt = doc.getTimestamp("boughtAt") ?: error("Purchase ka waqt nahi mila")
+        val days = doc.getLong("days") ?: 0L
+        val until = Timestamp(boughtAt.seconds + days * 86_400L, boughtAt.nanoseconds)
+        check(until.seconds * 1000L > System.currentTimeMillis()) { "Yeh background expire ho chuka hai" }
+        group(groupId).update(
+            mapOf("bgId" to bgId, "bgPid" to purchaseId, "bgUntil" to until)
+        ).await()
+    }
+
+    // ------------------------------------------------------------ Shop
+
+    fun observeCatalog(): Flow<Live<List<BackgroundItem>>> =
+        catalogue.live { snapshot ->
+            snapshot.documents.mapNotNull { it.toItem() }.sortedBy { it.name.lowercase() }
+        }
+
+    fun observePurchases(groupId: String): Flow<Live<List<BgPurchase>>> =
+        purchases(groupId).orderBy("boughtAt", Query.Direction.DESCENDING).limit(PURCHASE_LIMIT)
+            .live { snapshot -> snapshot.documents.mapNotNull { it.toPurchase() } }
+
+    suspend fun loadBackgroundImage(id: String): Result<ByteArray> = cloudCall {
+        withTimeout(CLOUD_TIMEOUT_MS * 3) {
+            images.document(id).get().await().getBlob("data")?.toBytes()
+                ?: error("Background ki picture nahi mili")
+        }
+    }
+
+    /**
+     * Buys a background for a group: takes the coins, records the purchase and the sale in one
+     * write that the rules check, then makes it the active background.
+     */
+    suspend fun buyBackground(
+        groupId: String,
+        groupName: String,
+        uid: String,
+        item: BackgroundItem
+    ): Result<Unit> = cloudCall {
+        withTimeout(CLOUD_TIMEOUT_MS * 3) {
+            val wallet = db.collection("wallets").document(uid)
+            val coins = wallet.get(Source.SERVER).await().getLong("coins") ?: 0L
+            check(coins >= item.price) { "Aap ke paas itne coins nahi hain. Chahiye: ${item.price}" }
+            val purchase = purchases(groupId).document()
+            db.runBatch { batch ->
+                batch.set(
+                    purchase,
+                    mapOf(
+                        "bgId" to item.id,
+                        "bgName" to item.name.take(40),
+                        "userId" to uid,
+                        "price" to item.price,
+                        "days" to item.days,
+                        "boughtAt" to FieldValue.serverTimestamp()
+                    )
+                )
+                batch.set(
+                    db.collection("bgSales").document(purchase.id),
+                    mapOf(
+                        "groupId" to groupId,
+                        "groupName" to groupName.take(40),
+                        "userId" to uid,
+                        "bgId" to item.id,
+                        "bgName" to item.name.take(40),
+                        "price" to item.price,
+                        "at" to FieldValue.serverTimestamp()
+                    )
+                )
+                if (item.price > 0L) {
+                    batch.update(wallet, "coins", FieldValue.increment(-item.price))
+                }
+            }.await()
+            activateNow(groupId, purchase.id)
+        }
+    }
+
+    // ------------------------------------------------------------ Owner: catalogue and reports
+
+    /** Creates or changes a catalogue entry. Pass [image] and [thumb] only for a new picture. */
+    suspend fun saveBackground(
+        id: String?,
+        name: String,
+        description: String,
+        price: Long,
+        days: Long,
+        enabled: Boolean,
+        image: ByteArray?,
+        thumb: ByteArray?
+    ): Result<String> = cloudCall {
+        val cleanName = name.trim().take(40)
+        require(cleanName.isNotBlank()) { "Background ka naam likhein" }
+        require(price >= 0L) { "Price ghalat hai" }
+        require(days in 1L..3650L) { "Din 1 se 3650 ke beech hon" }
+        require(id != null || (image != null && thumb != null)) { "Picture chunein" }
+        withTimeout(CLOUD_TIMEOUT_MS * 4) {
+            val ref = if (id == null) catalogue.document() else catalogue.document(id)
+            val data = mutableMapOf<String, Any>(
+                "name" to cleanName,
+                "description" to description.trim().take(200),
+                "price" to price,
+                "days" to days,
+                "enabled" to enabled,
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            if (thumb != null) data["thumb"] = Blob.fromBytes(thumb)
+            db.runBatch { batch ->
+                batch.set(ref, data, SetOptions.merge())
+                if (image != null) {
+                    batch.set(images.document(ref.id), mapOf("data" to Blob.fromBytes(image)))
+                }
+            }.await()
+            ref.id
+        }
+    }
+
+    suspend fun setBackgroundEnabled(id: String, enabled: Boolean): Result<Unit> = cloudCall {
+        withTimeout(CLOUD_TIMEOUT_MS) {
+            catalogue.document(id).update("enabled", enabled).await()
+            Unit
+        }
+    }
+
+    /** A background that was ever bought cannot be deleted; it can only be disabled. */
+    suspend fun deleteBackground(id: String): Result<Unit> = cloudCall {
+        withTimeout(CLOUD_TIMEOUT_MS * 2) {
+            val sold = db.collection("bgSales").whereEqualTo("bgId", id).limit(1).get().await()
+            check(sold.isEmpty) { "Yeh background khareeda ja chuka hai. Isay delete nahi, sirf disable karein." }
+            db.runBatch { batch ->
+                batch.delete(catalogue.document(id))
+                batch.delete(images.document(id))
+            }.await()
+            Unit
+        }
+    }
+
+    suspend fun loadSales(): Result<List<BgSale>> = cloudCall {
+        withTimeout(CLOUD_TIMEOUT_MS * 2) {
+            db.collection("bgSales").orderBy("at", Query.Direction.DESCENDING).limit(SALES_LIMIT)
+                .get().await().documents.mapNotNull { doc ->
+                    val groupId = doc.getString("groupId") ?: return@mapNotNull null
+                    BgSale(
+                        id = doc.id,
+                        groupId = groupId,
+                        groupName = doc.getString("groupName").orEmpty(),
+                        bgId = doc.getString("bgId").orEmpty(),
+                        bgName = doc.getString("bgName").orEmpty(),
+                        price = doc.getLong("price") ?: 0L,
+                        at = doc.timeOf("at")
+                    )
+                }
+        }
+    }
+
+    // ------------------------------------------------------------ Avatars
+
+    fun cachedAvatar(uid: String): Int = avatarCache[uid] ?: defaultAvatar(uid)
+
+    /** The avatar number (1..6) of a user; without a choice it is picked from the user's id. */
+    suspend fun loadAvatar(uid: String): Int {
+        avatarCache[uid]?.let { return it }
+        val saved = withTimeoutOrNull(CLOUD_TIMEOUT_MS) {
+            try {
+                db.collection("avatars").document(uid).get().await().getLong("n")?.toInt()
+            } catch (e: Exception) {
+                null
+            }
+        }
+        val number = saved?.coerceIn(1, AVATAR_COUNT) ?: defaultAvatar(uid)
+        avatarCache[uid] = number
+        return number
+    }
+
+    suspend fun setAvatar(uid: String, number: Int): Result<Unit> = cloudCall {
+        require(number in 1..AVATAR_COUNT) { "Avatar ghalat hai" }
+        withTimeout(CLOUD_TIMEOUT_MS) {
+            db.collection("avatars").document(uid).set(mapOf("n" to number.toLong())).await()
+            avatarCache[uid] = number
+            Unit
+        }
+    }
+
+    private fun defaultAvatar(uid: String): Int = abs(uid.hashCode() % AVATAR_COUNT) + 1
+
+    // ------------------------------------------------------------ Mapping
+
+    private fun DocumentSnapshot.toItem(): BackgroundItem? {
+        val name = getString("name") ?: return null
+        return BackgroundItem(
+            id = id,
+            name = name,
+            description = getString("description").orEmpty(),
+            price = getLong("price") ?: 0L,
+            days = getLong("days") ?: DEFAULT_DAYS,
+            enabled = getBoolean("enabled") ?: true,
+            thumb = getBlob("thumb")?.toBytes()
+        )
+    }
+
+    private fun DocumentSnapshot.toPurchase(): BgPurchase? {
+        val bgId = getString("bgId") ?: return null
+        return BgPurchase(
+            id = id,
+            bgId = bgId,
+            bgName = getString("bgName").orEmpty(),
+            userId = getString("userId").orEmpty(),
+            price = getLong("price") ?: 0L,
+            days = getLong("days") ?: 0L,
+            boughtAt = timeOf("boughtAt")
+        )
+    }
+
+    companion object {
+        const val AVATAR_COUNT = 6
+        const val DEFAULT_DAYS = 15L
+        private const val VISIT_LIMIT = 30L
+        private const val PURCHASE_LIMIT = 50L
+        private const val SALES_LIMIT = 500L
+    }
+}

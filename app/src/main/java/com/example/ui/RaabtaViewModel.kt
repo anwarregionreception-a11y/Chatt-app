@@ -17,6 +17,7 @@ import com.example.data.remote.CloudAuthService
 import com.example.data.remote.CloudChatService
 import com.example.data.remote.CloudCommunityService
 import com.example.data.remote.CloudGroupService
+import com.example.data.remote.CloudStoreService
 import com.example.data.remote.CloudPresenceService
 import com.example.data.remote.CloudUser
 import com.example.data.remote.PresenceUser
@@ -67,6 +68,7 @@ class RaabtaViewModel(application: Application) : AndroidViewModel(application) 
     val account = CloudAccountService()
     val groups = CloudGroupService()
     val community = CloudCommunityService()
+    val store = CloudStoreService()
     private val accounts = AccountStore(application)
     private val notices = application.getSharedPreferences("notices", Context.MODE_PRIVATE)
     private var syncJob: Job? = null

@@ -342,6 +342,67 @@ service cloud.firestore {
              && !existsAfter(/databases/$(database)/documents/groups/$(groupId)/members/$(request.resource.data.lastMember))));
       allow delete: if isOwner();
 
+      // Favourite counter: moves by one, together with one favourite record.
+      allow update: if signedIn()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['favoriteCount'])
+        && ((request.resource.data.favoriteCount == resource.data.get('favoriteCount', 0) + 1
+             && !exists(/databases/$(database)/documents/groups/$(groupId)/favorites/$(request.auth.uid))
+             && existsAfter(/databases/$(database)/documents/groups/$(groupId)/favorites/$(request.auth.uid)))
+            || (request.resource.data.favoriteCount == resource.data.get('favoriteCount', 0) - 1
+                && request.resource.data.favoriteCount >= 0
+                && exists(/databases/$(database)/documents/groups/$(groupId)/favorites/$(request.auth.uid))
+                && !existsAfter(/databases/$(database)/documents/groups/$(groupId)/favorites/$(request.auth.uid))));
+
+      // Group owner (or app Owner): name, description, weather and active background.
+      allow update: if signedIn()
+        && (isOwner() || resource.data.ownerUid == request.auth.uid)
+        && request.resource.data.diff(resource.data).affectedKeys()
+             .hasOnly(['name', 'description', 'weather', 'bgId', 'bgPid', 'bgUntil'])
+        && request.resource.data.name is string
+        && request.resource.data.name.size() >= 1
+        && request.resource.data.name.size() <= 40
+        && request.resource.data.description is string
+        && request.resource.data.description.size() <= 200
+        && request.resource.data.get('weather', 'simple') in ['simple', 'snow', 'rain']
+        && (request.resource.data.get('bgPid', '') == ''
+            || (exists(/databases/$(database)/documents/groups/$(groupId)/purchases/$(request.resource.data.bgPid))
+                && get(/databases/$(database)/documents/groups/$(groupId)/purchases/$(request.resource.data.bgPid)).data.bgId
+                   == request.resource.data.bgId
+                && get(/databases/$(database)/documents/groups/$(groupId)/purchases/$(request.resource.data.bgPid)).data.boughtAt
+                   + duration.value(get(/databases/$(database)/documents/groups/$(groupId)/purchases/$(request.resource.data.bgPid)).data.days, 'd')
+                   == request.resource.data.bgUntil));
+
+      // One record per user who made the group a favourite.
+      match /favorites/{favUid} {
+        allow read: if signedIn();
+        allow create: if isSelf(favUid)
+          && request.resource.data.keys().hasOnly(['createdAt'])
+          && request.resource.data.createdAt == request.time
+          && getAfter(/databases/$(database)/documents/groups/$(groupId)).data.get('favoriteCount', 0)
+             == get(/databases/$(database)/documents/groups/$(groupId)).data.get('favoriteCount', 0) + 1;
+        allow delete: if isSelf(favUid)
+          && getAfter(/databases/$(database)/documents/groups/$(groupId)).data.get('favoriteCount', 0)
+             == get(/databases/$(database)/documents/groups/$(groupId)).data.get('favoriteCount', 0) - 1;
+      }
+
+      // Background purchases of this group. Coins are taken in the same write.
+      match /purchases/{purchaseId} {
+        allow read: if signedIn() && (isOwner() || managesGroup(groupId));
+        allow create: if signedIn()
+          && (isOwner() || managesGroup(groupId))
+          && request.resource.data.keys().hasOnly(['bgId', 'bgName', 'userId', 'price', 'days', 'boughtAt'])
+          && request.resource.data.userId == request.auth.uid
+          && request.resource.data.boughtAt == request.time
+          && request.resource.data.bgName is string
+          && request.resource.data.bgName.size() <= 40
+          && get(/databases/$(database)/documents/backgrounds/$(request.resource.data.bgId)).data.enabled == true
+          && request.resource.data.price
+             == get(/databases/$(database)/documents/backgrounds/$(request.resource.data.bgId)).data.price
+          && request.resource.data.days
+             == get(/databases/$(database)/documents/backgrounds/$(request.resource.data.bgId)).data.days
+          && paidForBackground(request.resource.data.price);
+      }
+
       match /members/{memberId} {
         allow read: if signedIn()
           && (request.auth.uid == memberId || isOwner() || hasStaffRole('MODERATOR')
@@ -502,6 +563,60 @@ service cloud.firestore {
     match /announcements/{announcementId} {
       allow read: if signedIn();
       allow write: if isOwner();
+    }
+
+    function paidForBackground(price) {
+      let before = get(/databases/$(database)/documents/wallets/$(request.auth.uid)).data;
+      let after = getAfter(/databases/$(database)/documents/wallets/$(request.auth.uid)).data;
+      return after.coins == before.coins - price;
+    }
+
+    // ---------------------------------------------------------------- Avatars, shop
+
+    // Each user picks one of the six built-in avatars.
+    match /avatars/{userId} {
+      allow read: if signedIn();
+      allow write: if isSelf(userId)
+        && request.resource.data.keys().hasOnly(['n'])
+        && request.resource.data.n is int
+        && request.resource.data.n >= 1
+        && request.resource.data.n <= 6;
+    }
+
+    // Background catalogue: small preview in "backgrounds", full picture in "backgroundImages".
+    match /backgrounds/{backgroundId} {
+      allow read: if signedIn();
+      allow write: if isOwner();
+    }
+
+    match /backgroundImages/{backgroundId} {
+      allow read: if signedIn();
+      allow write: if isOwner();
+    }
+
+    // One sale record per purchase, for the Owner's coin reports.
+    match /bgSales/{purchaseId} {
+      allow read: if isOwner();
+      allow create: if signedIn()
+        && request.resource.data.keys().hasOnly(['groupId', 'groupName', 'userId', 'bgId', 'bgName', 'price', 'at'])
+        && request.resource.data.userId == request.auth.uid
+        && request.resource.data.at == request.time
+        && request.resource.data.groupName is string
+        && request.resource.data.groupName.size() <= 40
+        && existsAfter(/databases/$(database)/documents/groups/$(request.resource.data.groupId)/purchases/$(purchaseId))
+        && getAfter(/databases/$(database)/documents/groups/$(request.resource.data.groupId)/purchases/$(purchaseId)).data.bgId
+           == request.resource.data.bgId
+        && getAfter(/databases/$(database)/documents/groups/$(request.resource.data.groupId)/purchases/$(purchaseId)).data.price
+           == request.resource.data.price;
+    }
+
+    // A user's own lists: favourite groups and recently visited groups.
+    match /users/{userId}/favoriteGroups/{groupId} {
+      allow read, write: if isSelf(userId);
+    }
+
+    match /users/{userId}/visits/{groupId} {
+      allow read, write: if isSelf(userId);
     }
 
     // Everything else stays closed.

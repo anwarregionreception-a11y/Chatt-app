@@ -15,6 +15,7 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Group
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Public
+import androidx.compose.material.icons.filled.RocketLaunch
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -147,7 +148,9 @@ fun OnlineGroupScreen(
     groupId: String,
     friendRelations: List<FriendRelationEntity>,
     onBack: () -> Unit,
-    onOpenChat: (String) -> Unit
+    onOpenChat: (String) -> Unit,
+    onOpenInfo: () -> Unit,
+    onSwitchGroup: (String) -> Unit
 ) {
     val viewModel = LocalAppViewModel.current
     val myUid = viewModel.currentUserId.collectAsStateWithLifecycle().value ?: return
@@ -162,7 +165,14 @@ fun OnlineGroupScreen(
     val manages = group?.ownerUid == myUid || isAppOwner
 
     var showMembers by remember { mutableStateOf(false) }
+    var showSwitcher by remember { mutableStateOf(false) }
     var selected by remember { mutableStateOf<Pair<String, String>?>(null) }
+    val online = rememberLoad(groupId) { viewModel.store.onlineIn(groupId) }.data
+
+    // Remember the visit, for the "Last visited" list
+    LaunchedEffect(group?.id) {
+        if (group != null) viewModel.store.recordVisit(myUid, group.id, group.name)
+    }
 
     // Tell others which public group this user is in while the screen is open
     if (group != null && group.isPublic && member != null) {
@@ -190,14 +200,20 @@ fun OnlineGroupScreen(
                     }
                 },
                 title = {
-                    Column {
+                    Column(modifier = Modifier.clickable { onOpenInfo() }) {
                         Text(group?.name ?: "Group", style = MaterialTheme.typography.titleMedium, maxLines = 1)
                         if (group != null) {
-                            Text("${group.memberCount} members", style = MaterialTheme.typography.labelSmall)
+                            Text(
+                                "${group.memberCount} members" + (online?.let { " • $it online" } ?: ""),
+                                style = MaterialTheme.typography.labelSmall
+                            )
                         }
                     }
                 },
                 actions = {
+                    IconButton(onClick = { showSwitcher = true }) {
+                        Icon(Icons.Filled.RocketLaunch, contentDescription = "Group Switcher")
+                    }
                     if (member != null || isAppOwner || isModerator) {
                         IconButton(onClick = { showMembers = true }) {
                             Icon(Icons.Filled.Group, contentDescription = "Members")
@@ -226,6 +242,17 @@ fun OnlineGroupScreen(
                 )
             }
         }
+    }
+
+    if (showSwitcher) {
+        GroupSwitcherDialog(
+            currentGroupId = groupId,
+            onPick = { id ->
+                showSwitcher = false
+                if (id != groupId) onSwitchGroup(id)
+            },
+            onDismiss = { showSwitcher = false }
+        )
     }
 
     if (showMembers && group != null) {
@@ -329,6 +356,11 @@ private fun GroupMessages(
     val banned = ban?.let { it.until > now } == true
 
     Column(modifier = Modifier.fillMaxSize().imePadding()) {
+        GroupStage(
+            group = group,
+            messages = messages.data.orEmpty(),
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+        )
         LazyColumn(
             modifier = Modifier.weight(1f).fillMaxWidth(),
             contentPadding = PaddingValues(12.dp),

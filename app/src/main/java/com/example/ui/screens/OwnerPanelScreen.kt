@@ -64,7 +64,7 @@ fun OwnerPanelScreen(
     ) { padding ->
         Column(modifier = Modifier.fillMaxSize().padding(padding)) {
         ScrollableTabRow(selectedTabIndex = tab, edgePadding = 8.dp) {
-            listOf("Users", "Reports", "Staff", "Top-up", "Message").forEachIndexed { index, title ->
+            listOf("Users", "Reports", "Staff", "Top-up", "Message", "Groups", "Backgrounds").forEachIndexed { index, title ->
                 Tab(selected = tab == index, onClick = { tab = index }, text = { Text(title) })
             }
         }
@@ -78,6 +78,8 @@ fun OwnerPanelScreen(
                 2 -> staffSection(viewModel, data, openProfile)
                 3 -> topUpSection(viewModel, data)
                 4 -> messageSection(viewModel, data)
+                5 -> item { GroupsAdmin() }
+                6 -> item { BackgroundAdmin() }
                 else -> {
             item {
                 Card(modifier = Modifier.fillMaxWidth()) {

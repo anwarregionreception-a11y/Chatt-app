@@ -95,3 +95,15 @@ Last updated: 28 November 2026.
 ## Play Store (later)
 Target SDK 36, release-signed AAB, developer account, 12 testers for 14 days, privacy policy,
 account deletion, report/block, and Google Play Billing for selling coins.
+
+## Group stage, shop and avatars (branch spin-wheel-owner-wallet)
+
+- Rocket button in the group header opens the Group Switcher (Own, Popular, Last visited, Favourite, search).
+- Favourites: groups/{id}/favorites/{uid} + users/{uid}/favoriteGroups; counter groups/{id}.favoriteCount changes in one transaction.
+- Group Info screen (tap the group name): stats, favourite, weather (free: simple/snow/rain), edit info, Buy Background, My Backgrounds.
+- Shop (Menu > Shop): free weather + paid backgrounds. Catalogue in backgrounds/{id} (small preview) and backgroundImages/{id} (picture, 720x480 WebP, made on the Owner's phone by BackgroundImageProcessor).
+- Purchase = one batch: coins taken, groups/{id}/purchases/{pid}, bgSales/{pid}; then the group is updated with bgId/bgPid/bgUntil. Expiry is bgUntil; after it the free blank stage shows again (no job needed).
+- Avatars: 6 built-in drawables (avatar_1..6), user's choice in avatars/{uid}; stage shows the last 5 different speakers.
+- Owner panel: new tabs "Groups" and "Backgrounds".
+- Not built: server-side expiry notifications and Cloud Functions (free plan), per-group online counts in the switcher list, Group Activity and Group Statistics screens.
+- Not compiled by the author; run the GitHub build first.

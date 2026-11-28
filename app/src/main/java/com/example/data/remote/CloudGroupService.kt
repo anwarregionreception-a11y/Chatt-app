@@ -17,7 +17,14 @@ data class CloudGroup(
     val isPublic: Boolean,
     val ownerUid: String,
     val ownerName: String,
-    val memberCount: Long
+    val memberCount: Long,
+    val favoriteCount: Long = 0L,
+    /** "simple" (no weather), "snow" or "rain". */
+    val weather: String = "simple",
+    /** The bought background that is active; empty means the free blank background. */
+    val bgId: String = "",
+    val bgPid: String = "",
+    val bgUntil: Long = 0L
 )
 
 data class GroupPerson(val uid: String, val name: String, val time: Long)
@@ -254,7 +261,12 @@ class CloudGroupService {
             isPublic = getBoolean("isPublic") ?: true,
             ownerUid = getString("ownerUid").orEmpty(),
             ownerName = getString("ownerName").orEmpty(),
-            memberCount = getLong("memberCount") ?: 0L
+            memberCount = getLong("memberCount") ?: 0L,
+            favoriteCount = getLong("favoriteCount") ?: 0L,
+            weather = getString("weather") ?: "simple",
+            bgId = getString("bgId").orEmpty(),
+            bgPid = getString("bgPid").orEmpty(),
+            bgUntil = timeOf("bgUntil")
         )
     }
 

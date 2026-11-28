@@ -33,6 +33,8 @@ fun MenuTab(
     onOpenProfile: () -> Unit,
     onOpenPeople: () -> Unit,
     onOpenSpin: () -> Unit,
+    onOpenShop: () -> Unit,
+    onOpenAvatar: () -> Unit,
     onOpenSupport: () -> Unit,
     onOpenAccounts: () -> Unit,
     onOpenBuyCoins: () -> Unit,
@@ -129,6 +131,26 @@ fun MenuTab(
                 subtitle = "Sab log, country ke hisaab se",
                 onClick = onOpenPeople,
                 testTag = "menu_people"
+            )
+        }
+
+        item {
+            MenuActionCard(
+                icon = Icons.Filled.Store,
+                title = "Shop",
+                subtitle = "Group ke backgrounds aur weather",
+                onClick = onOpenShop,
+                testTag = "menu_shop"
+            )
+        }
+
+        item {
+            MenuActionCard(
+                icon = Icons.Filled.Face,
+                title = "Avatar",
+                subtitle = "6 free avatars mein se chunein",
+                onClick = onOpenAvatar,
+                testTag = "menu_avatar"
             )
         }
 
