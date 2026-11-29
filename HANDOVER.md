@@ -121,6 +121,7 @@ account deletion, report/block, and Google Play Billing for selling coins.
 - Setup needed once: create the Realtime Database in us-central1, publish database.rules.json there, and publish firestore.rules. Spark plan limit: 100 simultaneous Realtime Database connections.
 - Realtime Database rules cannot check group membership; the app shows only members. The branch claude-stage-costumes-gifts is an unmerged parallel attempt; its ideas were reworked here.
 - Group chat shows only messages sent since the user entered the room (StageRoom.chatSince); leaving gives a fresh chat next time. Staff visitors who are not members see all. "X appeared in the group" / "X left the group" notes are made on each phone from the stage list (not stored). This is an app behaviour: the rules still let members read older messages.
+- Crazy Knife has 20 levels (LEVELS table in knife_hit.html, boss every 5th). Reached level and best score are kept in the WebView localStorage, so they belong to the phone, not the account.
 - Menu > Games shows one block per game (Spin Game, Crazy Knife); add new ones in GamesScreen.
 - Group Info > Group Fund: groups/{id}.fund and fundPublic, donations in groups/{id}/donations. Only the group owner spends it, on backgrounds (purchase with fromFund).
 - Suggestions: sent from Support, stored in suggestions/{id}; the Owner reads them in the Chat tab > Suggestions Box.
