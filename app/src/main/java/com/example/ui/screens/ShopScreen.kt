@@ -22,6 +22,9 @@ import com.example.data.local.AppConstants
 import com.example.data.local.UserEntity
 import com.example.data.remote.BackgroundItem
 import com.example.data.remote.CloudGroup
+import com.example.data.remote.Gift
+import com.example.data.remote.Costume
+import com.example.data.remote.AvatarState
 import kotlinx.coroutines.delay
 
 private val ShopGold = Color(0xFFFFD76A)
@@ -31,7 +34,7 @@ private val ShopGold = Color(0xFFFFD76A)
  * [initialGroupId] is the group it was opened from; from the menu the person picks one of their groups.
  */
 @Composable
-fun ShopScreen(currentUser: UserEntity, initialGroupId: String?, onBack: () -> Unit) {
+fun ShopScreen(currentUser: UserEntity, initialGroupId: String?, onBack: () -> Unit, onOpenMyGifts: () -> Unit) {
     val viewModel = LocalAppViewModel.current
     val context = LocalContext.current
     val myUid by viewModel.currentUserId.collectAsStateWithLifecycle()
@@ -62,6 +65,14 @@ fun ShopScreen(currentUser: UserEntity, initialGroupId: String?, onBack: () -> U
         }
     }
 
+    var tab by remember { mutableIntStateOf(if (initialGroupId != null) 0 else 1) }
+    val costumeCatalogue = rememberLive("costume_catalogue") { viewModel.wardrobe.observeCostumes() }
+    val myCostumes = rememberLive(me) { viewModel.wardrobe.observeMyCostumes(me) }.data.orEmpty()
+    val avatarState = rememberLive(me) { viewModel.wardrobe.observeAvatar(me) }.data ?: AvatarState()
+    val giftCatalogue = rememberLive("gift_catalogue") { viewModel.wardrobe.observeGiftCatalogue() }
+    var confirmCostume by remember { mutableStateOf<Costume?>(null) }
+    var confirmGift by remember { mutableStateOf<Gift?>(null) }
+    var purchasedText by remember { mutableStateOf<String?>(null) }
     var confirm by remember { mutableStateOf<BackgroundItem?>(null) }
     var preview by remember { mutableStateOf<BackgroundItem?>(null) }
     var bought by remember { mutableStateOf<BackgroundItem?>(null) }
@@ -71,13 +82,20 @@ fun ShopScreen(currentUser: UserEntity, initialGroupId: String?, onBack: () -> U
         item {
             Text("Aap ke coins: ${currentUser.walletCoins}", style = MaterialTheme.typography.titleMedium)
         }
-        if (groupsLive.data != null && myGroups.isEmpty()) {
+        if (tab == 0 && groupsLive.data != null && myGroups.isEmpty()) {
             item {
                 Text("Shop use karne ke liye pehle apna group banayen. Group tab mein \"Naya Group\" dabayen.")
             }
         }
-        if (group == null) return@ListPage
 
+        item {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf("Backgrounds", "Costume", "Gifts").forEachIndexed { index, label ->
+                    FilterChip(selected = tab == index, onClick = { tab = index }, label = { Text(label) })
+                }
+            }
+        }
+        if (tab == 0 && group != null) {
         item {
             SectionCard {
                 Text("Group chunein", style = MaterialTheme.typography.titleSmall)
@@ -179,6 +197,154 @@ fun ShopScreen(currentUser: UserEntity, initialGroupId: String?, onBack: () -> U
                 }
             }
         }
+            }
+        if (tab == 1) {
+            val ownCatalogue = costumeCatalogue.data.orEmpty().filter { it.enabled }
+            val builtIn = (1..6).filter { it != avatarState.base }.map {
+                Costume("b$it", "Avatar $it", 1L, 15L, true, null)
+            }
+            item {
+                Text(
+                    "Costume 15 din ke liye milta hai. Khatam hone par aap ka free avatar wapas aa jata hai.",
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
+            if (avatarState.base == 0) {
+                item { Text("Pehle Menu mein Avatar se apna free avatar chunein.") }
+            }
+            if (costumeCatalogue.error != null) {
+                item { Text(costumeCatalogue.error, color = MaterialTheme.colorScheme.error) }
+            }
+            items(builtIn + ownCatalogue, key = { it.key }) { costume ->
+                val running = myCostumes.firstOrNull { it.key == costume.key && it.until > now }
+                val wearing = running != null && avatarState.costumeKey == costume.key &&
+                    avatarState.costumeUntil > now
+                SectionCard {
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        if (costume.thumb != null) FitImage(costume.thumb, Modifier.width(80.dp).height(110.dp))
+                        else AvatarPicture(costume.key, Modifier.width(80.dp).height(110.dp))
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(costume.name, style = MaterialTheme.typography.titleSmall)
+                            Text("${costume.price} Coin • ${costume.days} Days", color = ShopGold)
+                            Text(
+                                when {
+                                    wearing -> "Pehna hua • ${daysLeft(running!!.until, now)} din baqi"
+                                    running != null -> "Owned • ${daysLeft(running.until, now)} din baqi"
+                                    else -> "Naya"
+                                },
+                                style = MaterialTheme.typography.labelMedium
+                            )
+                        }
+                    }
+                    when {
+                        wearing -> Button(onClick = {}, enabled = false, modifier = Modifier.fillMaxWidth()) {
+                            Text("Pehna hua")
+                        }
+                        running != null -> Button(onClick = {
+                            viewModel.runAction("Costume lag gayi") {
+                                viewModel.wardrobe.wearCostume(me, running.id)
+                            }
+                        }, modifier = Modifier.fillMaxWidth()) { Text("Pehnein") }
+                        else -> Button(
+                            onClick = { confirmCostume = costume },
+                            enabled = avatarState.base != 0 && !busy,
+                            modifier = Modifier.fillMaxWidth()
+                        ) { Text("Buy") }
+                    }
+                }
+            }
+        }
+        if (tab == 2) {
+            val shopGifts = giftCatalogue.data.orEmpty().filter { it.enabled }
+            item {
+                OutlinedButton(onClick = onOpenMyGifts, modifier = Modifier.fillMaxWidth()) { Text("My Gifts") }
+            }
+            item {
+                Text(
+                    "Gift khareed kar apne paas rakhein ya kisi friend ko dein. Gift hamesha aap ke paas rehta hai.",
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
+            if (giftCatalogue.data != null && shopGifts.isEmpty()) item { Text("Abhi shop mein koi gift nahi") }
+            items(shopGifts, key = { it.id }) { gift ->
+                SectionCard {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        FitImage(gift.image, Modifier.size(64.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(gift.name, style = MaterialTheme.typography.titleSmall)
+                            Text("${gift.price} Coin", color = ShopGold)
+                        }
+                        Button(onClick = { confirmGift = gift }, enabled = !busy) { Text("Buy") }
+                    }
+                }
+            }
+        }
+    }
+
+    confirmCostume?.let { costume ->
+        AlertDialog(
+            onDismissRequest = { confirmCostume = null },
+            title = { Text("Costume khareedein?") },
+            text = { Text("${costume.name}\n${costume.price} Coin • ${costume.days} Days") },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        confirmCostume = null
+                        if (!busy) {
+                            busy = true
+                            viewModel.runAction { uid ->
+                                viewModel.wardrobe.buyCostume(uid, costume)
+                                    .onSuccess {
+                                        purchasedText = "${costume.name}\nCost: ${costume.price} Coin\nDuration: ${costume.days} Days"
+                                    }
+                                    .also { busy = false }
+                            }
+                        }
+                    },
+                    enabled = !busy
+                ) { Text("Buy") }
+            },
+            dismissButton = { TextButton(onClick = { confirmCostume = null }) { Text("Cancel") } }
+        )
+    }
+
+    confirmGift?.let { gift ->
+        AlertDialog(
+            onDismissRequest = { confirmGift = null },
+            title = { Text("Gift khareedein?") },
+            text = { Text("${gift.name}\n${gift.price} Coin") },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        confirmGift = null
+                        if (!busy) {
+                            busy = true
+                            viewModel.runAction { uid ->
+                                viewModel.wardrobe.buyGift(uid, gift)
+                                    .onSuccess {
+                                        purchasedText = "${gift.name}\nCost: ${gift.price} Coin\nAb yeh My Gifts mein hai."
+                                    }
+                                    .also { busy = false }
+                            }
+                        }
+                    },
+                    enabled = !busy
+                ) { Text("Buy") }
+            },
+            dismissButton = { TextButton(onClick = { confirmGift = null }) { Text("Cancel") } }
+        )
+    }
+
+    purchasedText?.let { text ->
+        AlertDialog(
+            onDismissRequest = { purchasedText = null },
+            title = { Text("PURCHASED!", color = ShopGold) },
+            text = { Text(text) },
+            confirmButton = { Button(onClick = { purchasedText = null }) { Text("OK") } }
+        )
     }
 
     confirm?.let { item ->
@@ -275,3 +441,19 @@ fun ThumbImage(bytes: ByteArray?, modifier: Modifier = Modifier) {
 }
 
 private const val MAX_GROUP_CHIPS = 6
+
+/** A picture shown whole inside its box (not cropped), for costumes and gifts. */
+@Composable
+fun FitImage(bytes: ByteArray?, modifier: Modifier = Modifier) {
+    val image = remember(bytes) { bytes?.let { BackgroundCache.decode(it) } }
+    Box(modifier = modifier, contentAlignment = Alignment.Center) {
+        if (image != null) {
+            Image(
+                bitmap = image,
+                contentDescription = null,
+                contentScale = ContentScale.Fit,
+                modifier = Modifier.fillMaxSize()
+            )
+        }
+    }
+}

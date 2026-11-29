@@ -50,6 +50,10 @@ data class Maybe<T>(val value: T?)
  *   groups/{id}/messages/{id}
  *   groups/{id}/kicks/{uid}        -> moderator kicks
  */
+/** Status lines in the group feed: someone entered or left the room. They are sent as normal messages. */
+const val SYSTEM_JOIN = "\u0001J"
+const val SYSTEM_LEFT = "\u0001L"
+
 class CloudGroupService {
     private val db = FirebaseFirestore.getInstance()
     private val groups = db.collection("groups")
@@ -193,6 +197,10 @@ class CloudGroupService {
     /** Leaving a group, or the group owner removing a member. */
     suspend fun removeMember(groupId: String, uid: String): Result<Unit> = cloudCall {
         withTimeout(CLOUD_TIMEOUT_MS) {
+            // A person who leaves on their own says goodbye first; after leaving they could not write.
+            if (uid == com.google.firebase.auth.FirebaseAuth.getInstance().currentUser?.uid) {
+                runCatching { sendMessage(groupId, uid, userName(uid), SYSTEM_LEFT) }
+            }
             db.runBatch { batch ->
                 batch.delete(member(groupId, uid))
                 batch.update(group(groupId), counter(uid, -1))

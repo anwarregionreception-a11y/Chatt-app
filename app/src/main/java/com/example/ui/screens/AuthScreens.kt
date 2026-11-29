@@ -1,6 +1,7 @@
 package com.example.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
+import com.example.domain.UserIds
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -338,6 +339,29 @@ fun LoginScreen(
         var email by remember { mutableStateOf("") }
         var idLogin by remember { mutableStateOf(false) }
         var regPass by remember { mutableStateOf("") }
+        var idEdited by remember { mutableStateOf(false) }
+        val idViewModel = LocalAppViewModel.current
+
+        // Until the person types their own ID, suggest a free one: the start of the email plus numbers.
+        LaunchedEffect(email, name) {
+            if (idEdited) return@LaunchedEffect
+            val source = email.substringBefore('@').ifBlank { name }
+            var base = source.lowercase().filter { it.isLetterOrDigit() || it == '_' || it == '.' }
+                .dropWhile { !it.isLetter() }.take(14)
+            if (base.length < 3) base = "user"
+            kotlinx.coroutines.delay(700)
+            repeat(6) {
+                if (idEdited) return@LaunchedEffect
+                val candidate = base + kotlin.random.Random.nextInt(10, 9999)
+                if (UserIds.problem(candidate) == null) {
+                    val lookup = idViewModel.account.findUserId(candidate)
+                    if (lookup.isSuccess && lookup.getOrNull() == null) {
+                        userId = candidate
+                        return@LaunchedEffect
+                    }
+                }
+            }
+        }
         AlertDialog(
             onDismissRequest = { showRegisterDialog = false },
             title = { Text("Create New Account") },
@@ -353,7 +377,7 @@ fun LoginScreen(
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
-                    UserIdField(value = userId, onValueChange = { userId = it }) { userIdFree = it }
+                    UserIdField(value = userId, onValueChange = { userId = it; idEdited = true }) { userIdFree = it }
                     OutlinedTextField(
                         value = email,
                         onValueChange = { email = it },

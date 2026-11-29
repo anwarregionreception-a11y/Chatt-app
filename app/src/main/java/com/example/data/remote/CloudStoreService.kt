@@ -8,11 +8,8 @@ import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.SetOptions
 import com.google.firebase.firestore.Source
-import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.withTimeout
-import kotlinx.coroutines.withTimeoutOrNull
-import kotlin.math.abs
 
 /** A background in the shop. [thumb] is a small preview picture. */
 class BackgroundItem(
@@ -69,7 +66,6 @@ class CloudStoreService {
     private val db = FirebaseFirestore.getInstance()
     private val catalogue = db.collection("backgrounds")
     private val images = db.collection("backgroundImages")
-    private val avatarCache = ConcurrentHashMap<String, Int>()
 
     private fun group(id: String) = db.collection("groups").document(id)
     private fun purchases(groupId: String) = group(groupId).collection("purchases")
@@ -331,36 +327,6 @@ class CloudStoreService {
         }
     }
 
-    // ------------------------------------------------------------ Avatars
-
-    fun cachedAvatar(uid: String): Int = avatarCache[uid] ?: defaultAvatar(uid)
-
-    /** The avatar number (1..6) of a user; without a choice it is picked from the user's id. */
-    suspend fun loadAvatar(uid: String): Int {
-        avatarCache[uid]?.let { return it }
-        val saved = withTimeoutOrNull(CLOUD_TIMEOUT_MS) {
-            try {
-                db.collection("avatars").document(uid).get().await().getLong("n")?.toInt()
-            } catch (e: Exception) {
-                null
-            }
-        }
-        val number = saved?.coerceIn(1, AVATAR_COUNT) ?: defaultAvatar(uid)
-        avatarCache[uid] = number
-        return number
-    }
-
-    suspend fun setAvatar(uid: String, number: Int): Result<Unit> = cloudCall {
-        require(number in 1..AVATAR_COUNT) { "Avatar ghalat hai" }
-        withTimeout(CLOUD_TIMEOUT_MS) {
-            db.collection("avatars").document(uid).set(mapOf("n" to number.toLong())).await()
-            avatarCache[uid] = number
-            Unit
-        }
-    }
-
-    private fun defaultAvatar(uid: String): Int = abs(uid.hashCode() % AVATAR_COUNT) + 1
-
     // ------------------------------------------------------------ Mapping
 
     private fun DocumentSnapshot.toItem(): BackgroundItem? {
@@ -390,7 +356,6 @@ class CloudStoreService {
     }
 
     companion object {
-        const val AVATAR_COUNT = 6
         const val DEFAULT_DAYS = 15L
         private const val VISIT_LIMIT = 30L
         private const val PURCHASE_LIMIT = 50L

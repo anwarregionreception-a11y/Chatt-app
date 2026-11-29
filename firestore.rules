@@ -573,14 +573,121 @@ service cloud.firestore {
 
     // ---------------------------------------------------------------- Avatars, shop
 
-    // Each user picks one of the six built-in avatars.
+    // The free avatar (n, 1 to 6) is chosen once for life. A costume (c, cp, cu) can be worn
+    // only while its purchase is running.
     match /avatars/{userId} {
       allow read: if signedIn();
-      allow write: if isSelf(userId)
+      allow create: if isSelf(userId)
         && request.resource.data.keys().hasOnly(['n'])
         && request.resource.data.n is int
         && request.resource.data.n >= 1
         && request.resource.data.n <= 6;
+      allow update: if isSelf(userId)
+        && request.resource.data.n == resource.data.n
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['c', 'cp', 'cu'])
+        && (request.resource.data.get('cp', '') == ''
+            || (exists(/databases/$(database)/documents/users/$(userId)/costumes/$(request.resource.data.cp))
+                && get(/databases/$(database)/documents/users/$(userId)/costumes/$(request.resource.data.cp)).data.cid
+                   == request.resource.data.c
+                && get(/databases/$(database)/documents/users/$(userId)/costumes/$(request.resource.data.cp)).data.boughtAt
+                   + duration.value(get(/databases/$(database)/documents/users/$(userId)/costumes/$(request.resource.data.cp)).data.days, 'd')
+                   == request.resource.data.cu));
+    }
+
+    // Costumes added by the Owner: a small preview in "costumes", the picture in "costumeImages".
+    match /costumes/{costumeId} {
+      allow read: if signedIn();
+      allow write: if isOwner();
+    }
+
+    match /costumeImages/{costumeId} {
+      allow read: if signedIn();
+      allow write: if isOwner();
+    }
+
+    // Bought costumes of a user (b1 to b6 are the built-in avatars: 1 coin, 15 days).
+    match /users/{userId}/costumes/{purchaseId} {
+      allow read: if isSelf(userId);
+      allow create: if isSelf(userId)
+        && request.resource.data.keys().hasOnly(['cid', 'name', 'price', 'days', 'boughtAt'])
+        && request.resource.data.boughtAt == request.time
+        && request.resource.data.name is string
+        && request.resource.data.name.size() <= 40
+        && ((request.resource.data.cid.matches('^b[1-6]$')
+             && request.resource.data.price == 1
+             && request.resource.data.days == 15)
+            || (request.resource.data.cid.matches('^c_[A-Za-z0-9]+$')
+                && get(/databases/$(database)/documents/costumes/$(request.resource.data.cid.split('_')[1])).data.enabled == true
+                && request.resource.data.price
+                   == get(/databases/$(database)/documents/costumes/$(request.resource.data.cid.split('_')[1])).data.price
+                && request.resource.data.days
+                   == get(/databases/$(database)/documents/costumes/$(request.resource.data.cid.split('_')[1])).data.days))
+        && paidForBackground(request.resource.data.price);
+    }
+
+    // Gift catalogue (the small picture is inside the document).
+    match /gifts/{giftId} {
+      allow read: if signedIn();
+      allow write: if isOwner();
+    }
+
+    // Gifts a user owns. A gift is bought here, or handed over by a friend: the same id then
+    // leaves the sender in the same write, so only one person has it.
+    match /users/{userId}/gifts/{instanceId} {
+      allow read: if signedIn();
+      allow create: if signedIn()
+        && request.resource.data.keys().hasOnly(['giftId', 'name', 'price', 'from', 'at'])
+        && request.resource.data.at == request.time
+        && request.resource.data.name is string
+        && request.resource.data.name.size() <= 40
+        && ((isSelf(userId)
+             && request.resource.data.from == ''
+             && get(/databases/$(database)/documents/gifts/$(request.resource.data.giftId)).data.enabled == true
+             && request.resource.data.price
+                == get(/databases/$(database)/documents/gifts/$(request.resource.data.giftId)).data.price
+             && paidForBackground(request.resource.data.price))
+            || (request.auth.uid != userId
+                && request.resource.data.from == request.auth.uid
+                && exists(/databases/$(database)/documents/users/$(request.auth.uid)/gifts/$(instanceId))
+                && !existsAfter(/databases/$(database)/documents/users/$(request.auth.uid)/gifts/$(instanceId))
+                && get(/databases/$(database)/documents/users/$(request.auth.uid)/gifts/$(instanceId)).data.giftId
+                   == request.resource.data.giftId
+                && areFriends(userId)));
+      allow delete: if isSelf(userId);
+    }
+
+    function areFriends(other) {
+      let pair = request.auth.uid < other
+        ? request.auth.uid + '_' + other
+        : other + '_' + request.auth.uid;
+      return get(/databases/$(database)/documents/friendships/$(pair)).data.status == 'ACCEPTED';
+    }
+
+    // Sale records of costumes and gifts, for the Owner's reports.
+    match /shopSales/{purchaseId} {
+      allow read: if isOwner();
+      allow create: if signedIn()
+        && request.resource.data.keys().hasOnly(['kind', 'uid', 'itemId', 'name', 'price', 'at'])
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.at == request.time
+        && ((request.resource.data.kind == 'costume'
+             && existsAfter(/databases/$(database)/documents/users/$(request.auth.uid)/costumes/$(purchaseId))
+             && getAfter(/databases/$(database)/documents/users/$(request.auth.uid)/costumes/$(purchaseId)).data.price
+                == request.resource.data.price)
+            || (request.resource.data.kind == 'gift'
+                && existsAfter(/databases/$(database)/documents/users/$(request.auth.uid)/gifts/$(purchaseId))
+                && getAfter(/databases/$(database)/documents/users/$(request.auth.uid)/gifts/$(purchaseId)).data.price
+                   == request.resource.data.price));
+    }
+
+    // Bio and gender shown in Info.
+    match /profiles/{userId} {
+      allow read: if signedIn();
+      allow write: if isSelf(userId)
+        && request.resource.data.keys().hasOnly(['bio', 'gender'])
+        && request.resource.data.bio is string
+        && request.resource.data.bio.size() <= 150
+        && request.resource.data.gender in ['', 'male', 'female', 'other'];
     }
 
     // Background catalogue: small preview in "backgrounds", full picture in "backgroundImages".

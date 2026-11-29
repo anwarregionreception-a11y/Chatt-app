@@ -108,6 +108,7 @@ fun ProfileDialog(
                     else LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
                 } else {
                     ProfileDetails(card)
+                    ProfileExtras(uid, isSelf)
                 }
 
                 if (card != null && !isSelf) {

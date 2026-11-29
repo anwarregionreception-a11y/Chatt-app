@@ -259,3 +259,184 @@ fun BackgroundAdmin() {
         )
     }
 }
+
+
+/** Owner panel: costumes (avatars) for the shop. The picture is shrunk to a fixed height automatically. */
+@Composable
+fun CostumeAdmin() {
+    val viewModel = LocalAppViewModel.current
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val catalogue = rememberLive("admin_costumes") { viewModel.wardrobe.observeCostumes() }
+    var name by remember { mutableStateOf("") }
+    var price by remember { mutableStateOf("1") }
+    var days by remember { mutableStateOf("15") }
+    var picked by remember { mutableStateOf<Uri?>(null) }
+    var saving by remember { mutableStateOf(false) }
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri -> picked = uri }
+    val items = catalogue.data.orEmpty()
+
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        SectionCard {
+            Text("Naya Costume", style = MaterialTheme.typography.titleMedium)
+            Text(
+                "Poore jism ki picture chunein, behtar hai ke peeche ka rang transparent ho (PNG). App khud usay chhota aur fixed height ka bana degi.",
+                style = MaterialTheme.typography.bodySmall
+            )
+            OutlinedButton(onClick = { picker.launch("image/*") }) {
+                Text(if (picked == null) "Picture chunein" else "Picture chun li gayi (dobara chunein)")
+            }
+            OutlinedTextField(
+                value = name, onValueChange = { name = it.take(40) }, label = { Text("Naam") },
+                singleLine = true, modifier = Modifier.fillMaxWidth()
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = price, onValueChange = { price = it.filter(Char::isDigit).take(9) },
+                    label = { Text("Coins") }, singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    modifier = Modifier.weight(1f)
+                )
+                OutlinedTextField(
+                    value = days, onValueChange = { days = it.filter(Char::isDigit).take(4) },
+                    label = { Text("Din") }, singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    modifier = Modifier.weight(1f)
+                )
+            }
+            Button(
+                onClick = {
+                    val uri = picked ?: return@Button
+                    saving = true
+                    scope.launch {
+                        val processed = runCatching {
+                            withContext(Dispatchers.Default) { CostumeImageProcessor.process(context, uri) }
+                        }
+                        processed.onFailure {
+                            saving = false
+                            viewModel.showMessage(it.message ?: "Picture process nahi hui")
+                        }
+                        processed.onSuccess { (full, thumb) ->
+                            viewModel.runAction("Costume shop mein add ho gaya") {
+                                viewModel.wardrobe.saveCostume(
+                                    null, name, price.toLongOrNull() ?: 0L, days.toLongOrNull() ?: 15L,
+                                    true, full, thumb
+                                ).onSuccess { name = ""; picked = null }.also { saving = false }
+                            }
+                        }
+                    }
+                },
+                enabled = picked != null && name.isNotBlank() && !saving,
+                modifier = Modifier.fillMaxWidth()
+            ) { Text(if (saving) "Save ho raha hai..." else "Shop mein daalein") }
+        }
+        catalogue.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+        Text("Total: ${items.size}   Active: ${items.count { it.enabled }}", style = MaterialTheme.typography.titleSmall)
+        items.forEach { item ->
+            SectionCard {
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    FitImage(item.thumb, Modifier.width(60.dp).height(90.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(item.name, style = MaterialTheme.typography.titleSmall)
+                        Text("${item.price} Coin • ${item.days} Days", style = MaterialTheme.typography.bodySmall)
+                    }
+                    Switch(checked = item.enabled, onCheckedChange = { on ->
+                        viewModel.runAction(if (on) "Costume enable" else "Costume disable") {
+                            viewModel.wardrobe.setCostumeEnabled(item.key.removePrefix("c_"), on)
+                        }
+                    })
+                }
+                OutlinedButton(onClick = {
+                    viewModel.runAction("Costume delete ho gayi") {
+                        viewModel.wardrobe.deleteCostume(item.key.removePrefix("c_"))
+                    }
+                }, modifier = Modifier.fillMaxWidth()) { Text("Delete") }
+            }
+        }
+    }
+}
+
+/** Owner panel: gifts for the shop. The picture is made small (96 px) automatically. */
+@Composable
+fun GiftAdmin() {
+    val viewModel = LocalAppViewModel.current
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val catalogue = rememberLive("admin_gifts") { viewModel.wardrobe.observeGiftCatalogue() }
+    var name by remember { mutableStateOf("") }
+    var price by remember { mutableStateOf("1") }
+    var picked by remember { mutableStateOf<Uri?>(null) }
+    var saving by remember { mutableStateOf(false) }
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri -> picked = uri }
+    val items = catalogue.data.orEmpty()
+
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        SectionCard {
+            Text("Naya Gift", style = MaterialTheme.typography.titleMedium)
+            Text(
+                "Gift ki picture chunein. App khud usay chhota (96x96) bana degi taake Info mein achi lage.",
+                style = MaterialTheme.typography.bodySmall
+            )
+            OutlinedButton(onClick = { picker.launch("image/*") }) {
+                Text(if (picked == null) "Picture chunein" else "Picture chun li gayi (dobara chunein)")
+            }
+            OutlinedTextField(
+                value = name, onValueChange = { name = it.take(40) }, label = { Text("Naam") },
+                singleLine = true, modifier = Modifier.fillMaxWidth()
+            )
+            OutlinedTextField(
+                value = price, onValueChange = { price = it.filter(Char::isDigit).take(9) },
+                label = { Text("Coins") }, singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                modifier = Modifier.fillMaxWidth()
+            )
+            Button(
+                onClick = {
+                    val uri = picked ?: return@Button
+                    saving = true
+                    scope.launch {
+                        val processed = runCatching {
+                            withContext(Dispatchers.Default) { GiftImageProcessor.process(context, uri) }
+                        }
+                        processed.onFailure {
+                            saving = false
+                            viewModel.showMessage(it.message ?: "Picture process nahi hui")
+                        }
+                        processed.onSuccess { image ->
+                            viewModel.runAction("Gift shop mein add ho gaya") {
+                                viewModel.wardrobe.saveGift(null, name, price.toLongOrNull() ?: 0L, true, image)
+                                    .onSuccess { name = ""; picked = null }.also { saving = false }
+                            }
+                        }
+                    }
+                },
+                enabled = picked != null && name.isNotBlank() && !saving,
+                modifier = Modifier.fillMaxWidth()
+            ) { Text(if (saving) "Save ho raha hai..." else "Shop mein daalein") }
+        }
+        catalogue.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+        Text("Total: ${items.size}   Active: ${items.count { it.enabled }}", style = MaterialTheme.typography.titleSmall)
+        items.forEach { item ->
+            SectionCard {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    FitImage(item.image, Modifier.size(48.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(item.name, style = MaterialTheme.typography.titleSmall)
+                        Text("${item.price} Coin", style = MaterialTheme.typography.bodySmall)
+                    }
+                    Switch(checked = item.enabled, onCheckedChange = { on ->
+                        viewModel.runAction(if (on) "Gift enable" else "Gift disable") {
+                            viewModel.wardrobe.setGiftEnabled(item.id, on)
+                        }
+                    })
+                }
+                OutlinedButton(onClick = {
+                    viewModel.runAction("Gift delete ho gaya") { viewModel.wardrobe.deleteGift(item.id) }
+                }, modifier = Modifier.fillMaxWidth()) { Text("Delete") }
+            }
+        }
+    }
+}

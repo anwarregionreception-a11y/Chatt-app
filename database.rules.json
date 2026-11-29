@@ -1,0 +1,17 @@
+{
+  "rules": {
+    "stage": {
+      "$groupId": {
+        ".read": "auth != null",
+        "$uid": {
+          ".write": "auth != null && auth.uid === $uid",
+          ".validate": "newData.hasChildren(['n', 'x', 'a'])",
+          "n": { ".validate": "newData.isString() && newData.val().length <= 50" },
+          "x": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 1" },
+          "a": { ".validate": "newData.isString() && newData.val().length <= 60" },
+          "$other": { ".validate": false }
+        }
+      }
+    }
+  }
+}

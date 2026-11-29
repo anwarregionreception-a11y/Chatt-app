@@ -51,6 +51,7 @@ object Routes {
     const val GROUP_INFO = "group_info/{groupId}"
     const val SHOP = "shop?groupId={groupId}"
     const val AVATAR = "avatar"
+    const val MY_GIFTS = "my_gifts"
 
     fun directChat(peerId: String) = "chat/$peerId"
     fun groupChat(groupId: String) = "group/$groupId"
@@ -401,12 +402,25 @@ private fun AuthenticatedNavHost(
             ShopScreen(
                 currentUser = user,
                 initialGroupId = entry.arguments?.getString("groupId"),
-                onBack = { navController.popBackStack() }
+                onBack = { navController.popBackStack() },
+                onOpenMyGifts = { navController.navigate(Routes.MY_GIFTS) }
             )
         }
 
         composable(Routes.AVATAR) {
-            AvatarScreen(onBack = { navController.popBackStack() })
+            AvatarScreen(
+                onBack = { navController.popBackStack() },
+                onOpenShop = { navController.navigate(Routes.shop()) }
+            )
+        }
+
+        composable(Routes.MY_GIFTS) {
+            val acceptedFriendIds = friendRelations.filter { it.status == "ACCEPTED" }
+                .map { if (it.userA == user.id) it.userB else it.userA }.toSet()
+            MyGiftsScreen(
+                friends = allUsers.filter { it.id in acceptedFriendIds && it.id != user.id },
+                onBack = { navController.popBackStack() }
+            )
         }
 
         composable(Routes.ANNOUNCEMENTS) {

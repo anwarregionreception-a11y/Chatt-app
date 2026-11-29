@@ -3,7 +3,6 @@
 package com.example.ui.screens
 
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -12,59 +11,112 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.data.remote.AvatarState
+import com.example.data.remote.DAY_MS
+import kotlinx.coroutines.delay
 
-/** Pick one of the six free avatars: 1 to 3 boys, 4 to 6 girls. It shows on every group stage. */
+private val AvatarGold = Color(0xFFFFD76A)
+
+/**
+ * The first avatar is free for life and can be chosen only once. Any other avatar or costume is
+ * bought in the Shop for a few days; when it ends the free avatar is back.
+ */
 @Composable
-fun AvatarScreen(onBack: () -> Unit) {
+fun AvatarScreen(onBack: () -> Unit, onOpenShop: () -> Unit) {
     val viewModel = LocalAppViewModel.current
     val myUid by viewModel.currentUserId.collectAsStateWithLifecycle()
     val me = myUid.orEmpty()
-    var selected by remember(me) { mutableIntStateOf(viewModel.store.cachedAvatar(me)) }
-    LaunchedEffect(me) { if (me.isNotEmpty()) selected = viewModel.store.loadAvatar(me) }
+    val live = rememberLive(me) { viewModel.wardrobe.observeAvatar(me) }
+    val state = live.data ?: AvatarState()
+    var pending by remember { mutableStateOf<Int?>(null) }
+
+    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(30_000L)
+            now = System.currentTimeMillis()
+        }
+    }
+    val wearing = state.costumeKey.isNotBlank() && state.costumeUntil > now
 
     ListPage(title = "Avatar", onBack = onBack) {
-        item { Text("Apna avatar chunein. Group ke stage par aap isi shakal mein nazar aayenge.") }
-        item { Text("Ladke", style = MaterialTheme.typography.titleSmall) }
-        item { AvatarRow(listOf(1, 2, 3), selected) { pick(viewModel, me, it) { selected = it } } }
-        item { Text("Ladkiyan", style = MaterialTheme.typography.titleSmall) }
-        item { AvatarRow(listOf(4, 5, 6), selected) { pick(viewModel, me, it) { selected = it } } }
+        if (live.error != null) item { Text(live.error, color = MaterialTheme.colorScheme.error) }
+        if (live.data == null && live.error == null) {
+            item { LinearProgressIndicator(modifier = Modifier.fillMaxWidth()) }
+        }
+        if (live.data != null && state.base == 0) {
+            item {
+                Text("Apna pehla avatar chunein. Yeh free hai aur hamesha aap ka rahega, lekin sirf ek hi dafa chun sakte hain.")
+            }
+            item { Text("Ladke", style = MaterialTheme.typography.titleSmall) }
+            item { ChoiceRow(listOf(1, 2, 3)) { pending = it } }
+            item { Text("Ladkiyan", style = MaterialTheme.typography.titleSmall) }
+            item { ChoiceRow(listOf(4, 5, 6)) { pending = it } }
+        } else if (live.data != null) {
+            item {
+                SectionCard {
+                    Text("Aap ka free avatar", style = MaterialTheme.typography.titleSmall)
+                    AvatarPicture("b${state.base}", Modifier.fillMaxWidth().height(220.dp))
+                    Text("Yeh hamesha aap ke paas rahega.", style = MaterialTheme.typography.bodySmall)
+                }
+            }
+            item {
+                SectionCard {
+                    Text("Abhi stage par", style = MaterialTheme.typography.titleSmall)
+                    if (wearing) {
+                        AvatarPicture(state.costumeKey, Modifier.fillMaxWidth().height(220.dp))
+                        val left = ((state.costumeUntil - now + DAY_MS - 1L) / DAY_MS).coerceAtLeast(0L)
+                        Text("Costume lagi hui hai • $left din baqi")
+                        OutlinedButton(onClick = {
+                            viewModel.runAction("Free avatar wapas aa gaya") {
+                                viewModel.wardrobe.backToFreeAvatar(me)
+                            }
+                        }) { Text("Free avatar par wapas") }
+                    } else {
+                        Text("Free avatar")
+                    }
+                }
+            }
+            item {
+                Button(onClick = onOpenShop, modifier = Modifier.fillMaxWidth()) {
+                    Text("Shop mein Costume dekhein")
+                }
+            }
+        }
     }
-}
 
-private fun pick(viewModel: com.example.ui.RaabtaViewModel, me: String, number: Int, onDone: (Int) -> Unit) {
-    if (me.isEmpty()) return
-    viewModel.runAction("Avatar badal gaya") { uid ->
-        viewModel.store.setAvatar(uid, number).onSuccess { onDone(number) }
+    pending?.let { number ->
+        AlertDialog(
+            onDismissRequest = { pending = null },
+            title = { Text("Yeh avatar pakka karein?") },
+            text = { Text("Free avatar sirf ek dafa milta hai. Baad mein badalne ke liye costume khareedna parega.") },
+            confirmButton = {
+                Button(onClick = {
+                    pending = null
+                    viewModel.runAction("Avatar chun liya") { viewModel.wardrobe.chooseFreeAvatar(me, number) }
+                }) { Text("Haan, pakka") }
+            },
+            dismissButton = { TextButton(onClick = { pending = null }) { Text("Cancel") } }
+        )
     }
 }
 
 @Composable
-private fun AvatarRow(numbers: List<Int>, selected: Int, onPick: (Int) -> Unit) {
+private fun ChoiceRow(numbers: List<Int>, onPick: (Int) -> Unit) {
     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         numbers.forEach { number ->
             Card(
                 modifier = Modifier.weight(1f).clickable { onPick(number) },
                 shape = RoundedCornerShape(16.dp),
-                border = BorderStroke(
-                    if (selected == number) 3.dp else 1.dp,
-                    if (selected == number) Color(0xFFFFD76A) else MaterialTheme.colorScheme.outline
-                )
+                border = BorderStroke(1.dp, AvatarGold)
             ) {
                 Column(
                     modifier = Modifier.padding(8.dp).fillMaxWidth(),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    Image(
-                        painter = painterResource(id = AvatarRes.of(number)),
-                        contentDescription = "Avatar $number",
-                        contentScale = ContentScale.Fit,
-                        modifier = Modifier.fillMaxWidth().height(190.dp)
-                    )
-                    if (selected == number) Text("Chuna hua", color = Color(0xFFFFD76A))
+                    AvatarPicture("b$number", Modifier.fillMaxWidth().height(190.dp))
                 }
             }
         }

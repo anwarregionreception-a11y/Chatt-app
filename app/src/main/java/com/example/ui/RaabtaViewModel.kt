@@ -17,7 +17,9 @@ import com.example.data.remote.CloudAuthService
 import com.example.data.remote.CloudChatService
 import com.example.data.remote.CloudCommunityService
 import com.example.data.remote.CloudGroupService
+import com.example.data.remote.CloudStageService
 import com.example.data.remote.CloudStoreService
+import com.example.data.remote.CloudWardrobeService
 import com.example.data.remote.CloudPresenceService
 import com.example.data.remote.CloudUser
 import com.example.data.remote.PresenceUser
@@ -69,6 +71,8 @@ class RaabtaViewModel(application: Application) : AndroidViewModel(application) 
     val groups = CloudGroupService()
     val community = CloudCommunityService()
     val store = CloudStoreService()
+    val wardrobe = CloudWardrobeService()
+    val stage = CloudStageService()
     private val accounts = AccountStore(application)
     private val notices = application.getSharedPreferences("notices", Context.MODE_PRIVATE)
     private var syncJob: Job? = null
@@ -144,6 +148,11 @@ class RaabtaViewModel(application: Application) : AndroidViewModel(application) 
 
     fun clearToast() {
         _toastMessage.value = null
+    }
+
+    /** Runs something in the background and ignores any failure, for small status messages. */
+    fun launchQuiet(block: suspend () -> Unit) {
+        viewModelScope.launch { runCatching { block() } }
     }
 
     fun showMessage(msg: String) {

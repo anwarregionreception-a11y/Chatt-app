@@ -6,6 +6,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -15,6 +16,7 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Group
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Public
+import androidx.compose.material.icons.filled.OpenWith
 import androidx.compose.material.icons.filled.RocketLaunch
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -25,6 +27,12 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlin.random.Random
+import kotlinx.coroutines.flow.catch
+import androidx.compose.ui.text.style.TextAlign
+import com.example.data.remote.AvatarState
+import com.example.data.remote.SYSTEM_LEFT
+import com.example.data.remote.SYSTEM_JOIN
 import androidx.lifecycle.repeatOnLifecycle
 import com.example.data.local.AppConstants
 import com.example.data.local.FriendRelationEntity
@@ -354,14 +362,54 @@ private fun GroupMessages(
     val messages = rememberLive(group.id, kickedUntil) { viewModel.groups.observeMessages(group.id) }
     var input by remember { mutableStateOf("") }
     val banned = ban?.let { it.until > now } == true
+    val me = myUid.orEmpty()
+
+    // --- The room: who is here and where they stand (Realtime Database)
+    val people by remember(group.id) {
+        viewModel.stage.observe(group.id).catch { emit(emptyList()) }
+    }.collectAsStateWithLifecycle(initialValue = emptyList())
+    val avatarState = rememberLive(me) { viewModel.wardrobe.observeAvatar(me) }.data
+    val myKey = (avatarState ?: AvatarState()).key(now, viewModel.wardrobe.defaultAvatar(me))
+    val startX = remember(group.id) { 0.15f + Random.nextFloat() * 0.7f }
+    var session by remember { mutableStateOf<com.example.data.remote.CloudStageService.Session?>(null) }
+    var moveMode by remember { mutableStateOf(false) }
+    var draftX by remember { mutableFloatStateOf(0.5f) }
+
+    val joined = memberName != null && me.isNotEmpty()
+    val latestName by rememberUpdatedState(memberName)
+    DisposableEffect(group.id, joined) {
+        if (joined) {
+            val opened = viewModel.stage.join(group.id, me, memberName.orEmpty(), startX, myKey)
+            session = opened
+            viewModel.launchQuiet {
+                viewModel.groups.sendMessage(group.id, me, memberName.orEmpty(), SYSTEM_JOIN)
+            }
+            onDispose {
+                opened.close()
+                session = null
+                moveMode = false
+                latestName?.let { name ->
+                    viewModel.launchQuiet { viewModel.groups.sendMessage(group.id, me, name, SYSTEM_LEFT) }
+                }
+            }
+        } else {
+            onDispose { }
+        }
+    }
+    LaunchedEffect(myKey, session) { session?.setAvatar(myKey) }
+
+    // --- The newest message stays in view; older ones are read by swiping down
+    val listState = rememberLazyListState()
+    val newest = messages.data?.firstOrNull()
+    LaunchedEffect(newest?.id) {
+        if (newest != null && (newest.senderId == me || listState.firstVisibleItemIndex <= 2)) {
+            listState.animateScrollToItem(0)
+        }
+    }
 
     Column(modifier = Modifier.fillMaxSize().imePadding()) {
-        GroupStage(
-            group = group,
-            messages = messages.data.orEmpty(),
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
-        )
         LazyColumn(
+            state = listState,
             modifier = Modifier.weight(1f).fillMaxWidth(),
             contentPadding = PaddingValues(12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -369,6 +417,17 @@ private fun GroupMessages(
         ) {
             liveStatus(messages, "Abhi koi message nahi")
             items(messages.data.orEmpty(), key = { it.id }) { message ->
+                if (message.text == SYSTEM_JOIN || message.text == SYSTEM_LEFT) {
+                    Text(
+                        if (message.text == SYSTEM_JOIN) "${message.senderName} teleported in"
+                        else "${message.senderName} left the group",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    return@items
+                }
                 val mine = message.senderId == myUid
                 Box(
                     modifier = Modifier.fillMaxWidth(),
@@ -420,6 +479,21 @@ private fun GroupMessages(
                 }
             }
         }
+        GroupStage(
+            group = group,
+            messages = messages.data.orEmpty(),
+            people = people,
+            myUid = me,
+            moveMode = moveMode,
+            draftX = draftX,
+            onDrag = { delta -> draftX = (draftX + delta).coerceIn(0f, 1f) },
+            onConfirmMove = {
+                session?.moveTo(draftX)
+                moveMode = false
+            },
+            onCancelMove = { moveMode = false },
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
+        )
         when {
             memberName == null -> Text(
                 "Message bhejne ke liye pehle group join karein.",
@@ -435,6 +509,10 @@ private fun GroupMessages(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
+                IconButton(onClick = {
+                    draftX = people.firstOrNull { it.uid == me }?.x ?: startX
+                    moveMode = true
+                }) { Icon(Icons.Filled.OpenWith, contentDescription = "Move") }
                 OutlinedTextField(
                     value = input,
                     onValueChange = { input = it },

@@ -241,3 +241,5 @@ private fun StatBlock(label: String, value: String) {
 
 fun daysLeft(purchase: BgPurchase, now: Long): Long =
     ((purchase.until - now + DAY_MS - 1L) / DAY_MS).coerceAtLeast(0L)
+
+fun daysLeft(until: Long, now: Long): Long = ((until - now + DAY_MS - 1L) / DAY_MS).coerceAtLeast(0L)
