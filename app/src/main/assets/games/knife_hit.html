@@ -79,8 +79,12 @@
         try { localStorage.setItem(key, String(value)); } catch (e) { /* ignore */ }
     }
 
+    // Inside the app, KnifeApp saves passed levels and handles coins; a browser has no KnifeApp
+    const host = window.KnifeApp || null;
+
     // Game State
-    let level = Math.min(Math.max(readNumber('crazyKnifeLevel', 1), 1), LEVELS.length);
+    let level = host ? Math.min(Math.max(host.startLevel(), 1), LEVELS.length) : 1;
+    let saving = false; // the passed level is being saved by the app
     let score = 0;
     let best = readNumber('crazyKnifeBest', 0);
     let totalKnives = 0;
@@ -148,10 +152,14 @@
         if (gameState !== 'PLAYING') {
             if (performance.now() < tapLockedUntil) return;
             if (gameState === 'WIN') {
+                // In the app the next level waits for the save; after the last one the game is over
+                if (host && (saving || level === LEVELS.length)) return;
                 if (level === LEVELS.length) score = 0;
                 level = level % LEVELS.length + 1;
             } else {
-                score = 0; // the same level is played again
+                if (host) return; // a new game needs a token: the app's buttons do that
+                level = 1;
+                score = 0;
             }
             initGame();
             return;
@@ -210,6 +218,7 @@
                             flash = 1;
                             tapLockedUntil = performance.now() + 500;
                             saveBest();
+                            if (host) host.gameOver();
                             return;
                         }
                     }
@@ -231,9 +240,11 @@
                     if (knivesRemaining === 0) {
                         gameState = 'WIN';
                         tapLockedUntil = performance.now() + 500;
-                        // Kept at once, so leaving the game now does not lose the level
-                        saveNumber('crazyKnifeLevel', level % LEVELS.length + 1);
                         saveBest();
+                        if (host) {
+                            saving = true;
+                            host.levelPassed(level);
+                        }
                     }
                 }
             }
@@ -476,9 +487,9 @@
 
             ctx.fillStyle = '#b0bec5';
             ctx.font = '16px sans-serif';
-            let hint = 'Tap to try level ' + level + ' again';
-            if (finished) hint = 'Tap to start from level 1';
-            else if (won) hint = 'Tap for level ' + (level + 1);
+            let hint = host ? 'A new game starts at level 1' : 'Tap to start from level 1';
+            if (finished) hint = host ? 'Your coins are being collected' : 'Tap to start from level 1';
+            else if (won) hint = saving ? 'Saving...' : 'Tap for level ' + (level + 1);
             ctx.fillText(hint, TARGET_X, 480);
         }
     }
@@ -505,6 +516,9 @@
             ctx.fillRect(0, 0, canvas.width, canvas.height);
         }
     }
+
+    // Called by the app when the passed level is saved
+    window.levelSaved = () => { saving = false; };
 
     let lastFrame = 0;
     let pending = 0;

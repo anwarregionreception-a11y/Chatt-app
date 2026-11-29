@@ -163,15 +163,61 @@ service cloud.firestore {
             && request.resource.data.authority == 1);
       allow update: if isOwner()
         || (isSelf(userId)
-            && request.resource.data.keys().hasOnly(['coins', 'authority', 'lastGroupId', 'lastAdAt', 'lastPurchase'])
+            && request.resource.data.keys().hasOnly(['coins', 'authority', 'lastGroupId', 'lastAdAt', 'lastPurchase', 'cents'])
             && request.resource.data.coins is int
             && request.resource.data.authority is int
             && request.resource.data.coins >= 0
-            && (spending() || adReward() || spinReward(userId)));
+            && (spending() || adReward() || knifeTokenPaid(userId) || knifeCollected(userId)
+                || spinReward(userId)));
+    }
+
+    // "cents" are hundredths of a coin; only the Crazy Knife game changes them.
+    function centsUnchanged() {
+      return request.resource.data.get('cents', 0) == resource.data.get('cents', 0);
+    }
+
+    function walletTotal(data) {
+      return data.coins * 100 + data.get('cents', 0);
+    }
+
+    // The wallet changes by exactly this many hundredths and nothing else of value changes.
+    function knifeMoney(change) {
+      return request.resource.data.get('cents', 0) is int
+        && request.resource.data.get('cents', 0) >= 0
+        && request.resource.data.get('cents', 0) < 100
+        && walletTotal(request.resource.data) == walletTotal(resource.data) + change
+        && request.resource.data.authority == resource.data.authority
+        && request.resource.data.get('lastAdAt', null) == resource.data.get('lastAdAt', null);
+    }
+
+    // 0.50 coin for one more token (same price as KnifeRules.TOKEN_PRICE).
+    function knifeTokenPaid(userId) {
+      return knifeMoney(-50)
+        && getAfter(/databases/$(database)/documents/knife/$(userId)).data.tokens
+           == get(/databases/$(database)/documents/knife/$(userId)).data.tokens + 1;
+    }
+
+    // "Collect": the amount of the passed level, once, and the game ends (KnifeRules.REWARDS).
+    function knifeCollected(userId) {
+      return walletTotal(request.resource.data) > walletTotal(resource.data)
+        && exists(/databases/$(database)/documents/knife/$(userId))
+        && knifePayout(userId);
+    }
+
+    function knifePayout(userId) {
+      let before = get(/databases/$(database)/documents/knife/$(userId)).data;
+      let after = getAfter(/databases/$(database)/documents/knife/$(userId)).data;
+      return before.active == true
+        && after.active == false
+        && before.level >= 1
+        && before.level <= 20
+        && knifeMoney([30, 50, 100, 150, 200, 300, 400, 500, 600, 700,
+                       900, 1100, 1300, 1500, 1700, 1900, 2100, 2300, 2500, 2700][before.level - 1]);
     }
 
     function spending() {
       return request.resource.data.coins <= resource.data.coins
+        && centsUnchanged()
         && request.resource.data.authority >= resource.data.authority
         && request.resource.data.authority - resource.data.authority
            <= resource.data.coins - request.resource.data.coins
@@ -180,6 +226,7 @@ service cloud.firestore {
 
     function adReward() {
       return request.resource.data.coins == resource.data.coins + 1
+        && centsUnchanged()
         && request.resource.data.authority == resource.data.authority
         && request.resource.data.lastAdAt == request.time
         && (!('lastAdAt' in resource.data)
@@ -187,7 +234,8 @@ service cloud.firestore {
     }
 
     // The reward is decided by the server time of the spin, so the phone cannot choose it.
-    // Six wheel slices, clockwise from the top: 3 coins, 1 star, try again, 3 stars, 1 star, 1 coin.
+    // Six wheel slices, clockwise from the top: 3 coins, 1 star, try again, 3 stars,
+    // Crazy Knife token (added in knife/{uid}), 1 coin.
     function spinReward(userId) {
       let before = get(/databases/$(database)/documents/spins/$(userId)).data;
       let after = getAfter(/databases/$(database)/documents/spins/$(userId)).data;
@@ -195,7 +243,8 @@ service cloud.firestore {
       return before.claimed == false
         && after.claimed == true
         && request.resource.data.coins == resource.data.coins + [3, 0, 0, 0, 0, 1][slot]
-        && request.resource.data.authority == resource.data.authority + [0, 1, 0, 3, 1, 0][slot]
+        && request.resource.data.authority == resource.data.authority + [0, 1, 0, 3, 0, 0][slot]
+        && centsUnchanged()
         && request.resource.data.get('lastAdAt', null) == resource.data.get('lastAdAt', null);
     }
 
@@ -213,6 +262,81 @@ service cloud.firestore {
             || (request.resource.data.lastSpin == resource.data.lastSpin
                 && resource.data.claimed == false
                 && request.resource.data.claimed == true));
+    }
+
+    // ---------------------------------------------------------------- Crazy Knife
+
+    // Tokens and the running game of one user. The game itself runs on the phone, so the rules
+    // can only limit it: one paid (or spin) token per game, one level at a time, one payout.
+    match /knife/{userId} {
+      allow read: if isSelf(userId) || isOwner();
+      allow create: if isSelf(userId)
+        && request.resource.data.keys().hasOnly(['tokens', 'level', 'active', 'at'])
+        && request.resource.data.tokens == 0
+        && request.resource.data.level == 0
+        && request.resource.data.active == false
+        && request.resource.data.at == request.time;
+      allow update: if isOwner()
+        || (isSelf(userId)
+            && request.resource.data.keys().hasOnly(['tokens', 'level', 'active', 'at'])
+            && request.resource.data.tokens is int
+            && request.resource.data.level is int
+            && request.resource.data.active is bool
+            && (knifeStarted() || knifeLevelPassed() || knifeEnded()
+                || knifeTokenBought(userId) || knifeTokenSpun(userId)));
+    }
+
+    function knifeSameGame() {
+      return request.resource.data.level == resource.data.level
+        && request.resource.data.active == resource.data.active
+        && request.resource.data.at == resource.data.at;
+    }
+
+    function knifeStarted() {
+      return resource.data.active == false
+        && request.resource.data.active == true
+        && resource.data.tokens >= 1
+        && request.resource.data.tokens == resource.data.tokens - 1
+        && request.resource.data.level == 0
+        && request.resource.data.at == request.time;
+    }
+
+    function knifeLevelPassed() {
+      return resource.data.active == true
+        && request.resource.data.active == true
+        && request.resource.data.tokens == resource.data.tokens
+        && request.resource.data.level == resource.data.level + 1
+        && request.resource.data.level <= 20
+        && request.resource.data.at == request.time
+        && request.time >= resource.data.at + duration.value(1, 's');
+    }
+
+    // Lost, or collected (the wallet rule checks the money).
+    function knifeEnded() {
+      return resource.data.active == true
+        && request.resource.data.active == false
+        && request.resource.data.tokens == resource.data.tokens
+        && request.resource.data.level == resource.data.level
+        && request.resource.data.at == resource.data.at;
+    }
+
+    function knifeTokenBought(userId) {
+      let before = get(/databases/$(database)/documents/wallets/$(userId)).data;
+      let after = getAfter(/databases/$(database)/documents/wallets/$(userId)).data;
+      return knifeSameGame()
+        && request.resource.data.tokens == resource.data.tokens + 1
+        && walletTotal(after) == walletTotal(before) - 50;
+    }
+
+    // Claiming a spin that landed on the token slice.
+    function knifeTokenSpun(userId) {
+      let before = get(/databases/$(database)/documents/spins/$(userId)).data;
+      let after = getAfter(/databases/$(database)/documents/spins/$(userId)).data;
+      return knifeSameGame()
+        && request.resource.data.tokens == resource.data.tokens + 1
+        && before.claimed == false
+        && after.claimed == true
+        && before.lastSpin.toMillis() % 6 == 4;
     }
 
     // Payment methods are added by the Owner.

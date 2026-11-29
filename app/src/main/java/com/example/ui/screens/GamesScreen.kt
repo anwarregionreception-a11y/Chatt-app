@@ -13,19 +13,18 @@ fun GamesScreen(onBack: () -> Unit, onOpenSpin: () -> Unit, onOpenKnife: () -> U
                 listOf(
                     ShopBlock(
                         "Spin Game", "\uD83C\uDFA1", null, Color(0xFF3AA8FF),
-                        note = "1 spin in 24 hours", tag = "game_spin"
+                        note = "1 free spin daily", tag = "game_spin"
                     ),
                     ShopBlock(
                         "Crazy Knife", "\uD83D\uDD2A", null, Color(0xFFFF5252),
-                        note = "20 levels", tag = "game_knife"
+                        note = "Win coins", tag = "game_knife"
                     )
                 )
             ) { index -> if (index == 0) onOpenSpin() else onOpenKnife() }
         }
         item {
             Text(
-                "Crazy Knife: tap to throw. Throw all knives without hitting another one to pass the level. " +
-                    "Slice apples to raise your score. Every 5th level is a boss.",
+                "Crazy Knife: one token per game. Pass levels and collect coins before your knife hits another.",
                 style = MaterialTheme.typography.bodySmall
             )
         }

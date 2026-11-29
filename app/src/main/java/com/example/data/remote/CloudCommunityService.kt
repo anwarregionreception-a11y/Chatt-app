@@ -489,8 +489,17 @@ class CloudCommunityService {
         val time = current.getTimestamp("lastSpin") ?: error("The spin was not saved")
         val slot = SpinReward.slotForSpinTime(time.seconds * 1000L + time.nanoseconds / 1_000_000)
         val reward = SpinReward.WHEEL[slot]
+        val knife = db.collection("knife").document(uid)
+        if (reward.knifeTokens > 0 && !knife.get(Source.SERVER).await().exists()) {
+            knife.set(
+                mapOf("tokens" to 0L, "level" to 0L, "active" to false, "at" to FieldValue.serverTimestamp())
+            ).await()
+        }
         db.runBatch { batch ->
             batch.update(document, "claimed", true)
+            if (reward.knifeTokens > 0) {
+                batch.update(knife, "tokens", FieldValue.increment(reward.knifeTokens))
+            }
             if (reward.coins > 0 || reward.stars > 0) {
                 batch.update(
                     db.collection("wallets").document(uid),

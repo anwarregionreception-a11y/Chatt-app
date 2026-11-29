@@ -114,7 +114,9 @@ fun RaabtaAppRoot(viewModel: RaabtaViewModel) {
         }
     }
 
-    CompositionLocalProvider(LocalAppViewModel provides viewModel) {
+    val walletCents by viewModel.walletCents.collectAsStateWithLifecycle()
+
+    CompositionLocalProvider(LocalAppViewModel provides viewModel, LocalCoinCents provides walletCents) {
     if (currentUser != null) KickNoticePopup()
     Scaffold(
         snackbarHost = { SnackbarHost(snackbarHostState, Modifier.imePadding()) },
@@ -218,7 +220,7 @@ private fun AuthenticatedNavHost(
                                         modifier = Modifier.size(16.dp)
                                     )
                                     Text(
-                                        "${user.walletCoins}",
+                                        coinText(user.walletCoins),
                                         style = MaterialTheme.typography.labelLarge,
                                         color = MaterialTheme.colorScheme.onSecondaryContainer
                                     )
@@ -232,27 +234,7 @@ private fun AuthenticatedNavHost(
                         }
                     )
                 },
-                bottomBar = {
-                    NavigationBar {
-                        HomeTab.entries.forEach { tab ->
-                            val selected = selectedTab == tab
-                            val icon = when (tab) {
-                                HomeTab.CHAT -> if (selected) Icons.Filled.Chat else Icons.Outlined.Chat
-                                HomeTab.GROUP -> if (selected) Icons.Filled.Groups else Icons.Outlined.Groups
-                                HomeTab.MENU -> if (selected) Icons.Filled.Menu else Icons.Outlined.Menu
-                                HomeTab.RATING -> if (selected) Icons.Filled.Star else Icons.Outlined.StarOutline
-                                HomeTab.ADS -> if (selected) Icons.Filled.PlayCircle else Icons.Outlined.PlayCircleOutline
-                            }
-                            NavigationBarItem(
-                                selected = selected,
-                                onClick = { selectedTab = tab },
-                                icon = { Icon(icon, contentDescription = tab.label) },
-                                label = { Text(tab.label, maxLines = 1) },
-                                modifier = Modifier.testTag("nav_${tab.name.lowercase()}")
-                            )
-                        }
-                    }
-                }
+                bottomBar = { HomeBar(selectedTab) { selectedTab = it } }
             ) { padding ->
                 Box(modifier = Modifier.fillMaxSize().padding(padding)) {
                     when (selectedTab) {
@@ -469,7 +451,7 @@ private fun AuthenticatedNavHost(
         }
 
         composable(Routes.GAME_KNIFE) {
-            KnifeGameScreen(onBack = { navController.popBackStack() })
+            KnifeGameScreen(currentUser = user, onBack = { navController.popBackStack() })
         }
 
         composable(Routes.SUGGESTIONS) {

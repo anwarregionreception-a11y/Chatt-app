@@ -27,7 +27,9 @@ private val questions = listOf(
     "How do I create a group?" to
         "Tap New Group on the Group page. It costs 200 coins. Anyone can join a public group; a private group approves requests (Authority Level 14 and above can enter directly).",
     "How does the Spin game work?" to
-        "One spin every 24 hours. Prizes: 1 coin, 3 coins, 1 outline star, 3 outline stars or try again later. One outline star adds 1 authority.",
+        "One spin every 24 hours. Prizes: 1 coin, 3 coins, 1 outline star, 3 outline stars, a free Crazy Knife token or try again later. One outline star adds 1 authority.",
+    "How does Crazy Knife work?" to
+        "Each game uses one token (0.50 coin, or free from the spin) and starts at level 1. Every passed level raises the amount you can collect. Collecting ends the game. If your knife hits another knife before you collect, the game and its coins are lost.",
     "Who are the Moderator, Cop and Mentor?" to
         "The app's staff, appointed only by the Owner. Menu → Support shows their duties, contacts and how to apply.",
     "How do I get notifications?" to

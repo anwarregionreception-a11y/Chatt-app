@@ -34,7 +34,7 @@ fun TopUpScreen(currentUser: UserEntity, onBack: () -> Unit) {
     ListPage(title = "Top-up (Buy Coins)", onBack = onBack) {
         item {
             SectionCard {
-                Text("Your coins: ${currentUser.walletCoins}", style = MaterialTheme.typography.titleLarge)
+                Text("Your coins: ${coinText(currentUser.walletCoins)}", style = MaterialTheme.typography.titleLarge)
                 Text("1 Coin = ${AppConstants.COIN_PRICE_PKR} PKR. Coins arrive when the Owner approves.")
             }
         }

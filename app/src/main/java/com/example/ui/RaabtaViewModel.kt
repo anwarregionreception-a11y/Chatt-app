@@ -69,6 +69,7 @@ class RaabtaViewModel(application: Application) : AndroidViewModel(application) 
     private val cloud = CloudAuthService()
     private val chat = CloudChatService()
     val account = CloudAccountService()
+    val knife = com.example.data.remote.CloudKnifeService()
     val groups = CloudGroupService()
     val community = CloudCommunityService()
     val store = CloudStoreService()
@@ -97,6 +98,10 @@ class RaabtaViewModel(application: Application) : AndroidViewModel(application) 
     val currentUserId: StateFlow<String?> = _currentUserId.asStateFlow()
 
     /** null while loading, "" when no User ID has been chosen. */
+    /** Hundredths of a coin in the signed-in user's wallet (the whole coins are on the user). */
+    private val _walletCents = MutableStateFlow(0L)
+    val walletCents: StateFlow<Long> = _walletCents.asStateFlow()
+
     private val _myUserId = MutableStateFlow<String?>(null)
     val myUserId: StateFlow<String?> = _myUserId.asStateFlow()
 
@@ -236,6 +241,7 @@ class RaabtaViewModel(application: Application) : AndroidViewModel(application) 
     /** The online wallet and settings are the source; the public profile is built from them. */
     private suspend fun syncOwnProfile(user: CloudUser) {
         val uid = user.uid
+        _walletCents.value = 0L
         val loginEmail = user.email.takeUnless { UserIds.isSynthetic(it) }
         account.ensureWallet(uid).onFailure {
             _toastMessage.value = "Wallet did not load: ${it.message}"
@@ -258,6 +264,7 @@ class RaabtaViewModel(application: Application) : AndroidViewModel(application) 
                 val userId = userIdState.data ?: return@collect
                 _mySettings.value = settings
                 _myUserId.value = userId
+                _walletCents.value = wallet.cents
                 accounts.setUserId(uid, userId)
                 _savedAccounts.value = accounts.list()
                 repository.applyOwnAccount(

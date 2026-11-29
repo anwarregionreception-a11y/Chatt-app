@@ -4,6 +4,7 @@ import com.google.firebase.firestore.AggregateSource
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.SetOptions
 import com.google.firebase.firestore.MetadataChanges
 import com.google.firebase.firestore.Query
 import kotlinx.coroutines.channels.awaitClose
@@ -13,7 +14,8 @@ import kotlinx.coroutines.withTimeout
 
 data class UserIdRecord(val uid: String, val loginEmail: String?)
 
-data class Wallet(val coins: Long, val authority: Long)
+/** [cents] are hundredths of a coin (0 to 99) that come from the Crazy Knife game. */
+data class Wallet(val coins: Long, val authority: Long, val cents: Long = 0L)
 
 /** Everything the user controls about their profile. Only the user can read it. */
 data class PrivateSettings(
@@ -204,7 +206,14 @@ class CloudAccountService {
             } else if (doc != null && doc.exists() &&
                 !doc.metadata.isFromCache && !doc.metadata.hasPendingWrites()
             ) {
-                trySend(Live(Wallet(doc.getLong("coins") ?: 0L, doc.getLong("authority") ?: 0L)))
+                trySend(
+                    Live(
+                        Wallet(
+                            doc.getLong("coins") ?: 0L, doc.getLong("authority") ?: 0L,
+                            doc.getLong("cents") ?: 0L
+                        )
+                    )
+                )
             }
         }
         awaitClose { registration.remove() }
@@ -248,7 +257,8 @@ class CloudAccountService {
     /** Owner only. */
     suspend fun setWallet(uid: String, coins: Long, authority: Long): Result<Unit> = cloudCall {
         withTimeout(CLOUD_TIMEOUT_MS) {
-            wallet(uid).set(mapOf("coins" to coins, "authority" to authority)).await()
+            // Merged, so the hundredths from the knife game are kept
+            wallet(uid).set(mapOf("coins" to coins, "authority" to authority), SetOptions.merge()).await()
             Unit
         }
     }

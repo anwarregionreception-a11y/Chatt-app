@@ -69,7 +69,7 @@ fun ShopScreen(currentUser: UserEntity, initialGroupId: String?, onBack: () -> U
 
     ListPage(title = "Group Backgrounds", onBack = onBack) {
         item {
-            Text("Your coins: ${currentUser.walletCoins}", style = MaterialTheme.typography.titleMedium)
+            Text("Your coins: ${coinText(currentUser.walletCoins)}", style = MaterialTheme.typography.titleMedium)
         }
         if (groupsLive.data != null && myGroups.isEmpty()) {
             item {

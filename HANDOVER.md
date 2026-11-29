@@ -121,7 +121,11 @@ account deletion, report/block, and Google Play Billing for selling coins.
 - Setup needed once: create the Realtime Database in us-central1, publish database.rules.json there, and publish firestore.rules. Spark plan limit: 100 simultaneous Realtime Database connections.
 - Realtime Database rules cannot check group membership; the app shows only members. The branch claude-stage-costumes-gifts is an unmerged parallel attempt; its ideas were reworked here.
 - Group chat shows only messages sent since the user entered the room (StageRoom.chatSince); leaving gives a fresh chat next time. Staff visitors who are not members see all. "X appeared in the group" / "X left the group" notes are made on each phone from the stage list (not stored). This is an app behaviour: the rules still let members read older messages.
-- Crazy Knife has 20 levels (LEVELS table in knife_hit.html, boss every 5th). Reached level and best score are kept in the WebView localStorage, so they belong to the phone, not the account.
+- Crazy Knife has 20 levels (LEVELS table in knife_hit.html, boss every 5th). One token (0.50 coin, or the spin's token slice) is one game from level 1. "Collect" pays the amount of the last passed level (domain/KnifeRules.kt, same table in firestore.rules knifePayout) and ends the game; a knife hit loses it. State is in knife/{uid} {tokens, level, active, at}; code in CloudKnifeService.kt, KnifeGameScreen.kt, KnifeLobby.kt. The page talks to the app through the KnifeApp JavaScript interface.
+- Limit to know: with no Cloud Functions the rules cannot see the game being played. A modified app could report levels (one per second at most) and collect up to 27 coins per token.
+- wallets/{uid}.cents (0-99) holds hundredths of a coin; only the knife game changes it. Show balances with coinText().
+- Spin wheel is drawn in ui/screens/SpinWheel.kt; slice order in SpinRewards.WHEEL and firestore.rules spinReward/knifeTokenSpun must match.
+- The bottom bar is ui/HomeBar.kt; the Owner panel opens on blocks (panelSections in OwnerPanelScreen.kt). Shared look: ShopBlocks.kt and GlowViews.kt.
 - Menu > Games shows one block per game (Spin Game, Crazy Knife); add new ones in GamesScreen.
 - Group Info > Group Fund: groups/{id}.fund and fundPublic, donations in groups/{id}/donations. Only the group owner spends it, on backgrounds (purchase with fromFund).
 - Suggestions: sent from Support, stored in suggestions/{id}; the Owner reads them in the Chat tab > Suggestions Box.

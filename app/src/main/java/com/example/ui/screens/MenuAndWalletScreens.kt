@@ -95,7 +95,7 @@ fun MenuTab(
                         Column {
                             Text("Available Wallet Coins", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             Text(
-                                text = if (currentUser.showCoinsOnProfile) "${currentUser.walletCoins} Coins" else "Hidden on Profile (${currentUser.walletCoins})",
+                                text = if (currentUser.showCoinsOnProfile) "${coinText(currentUser.walletCoins)} Coins" else "Hidden on Profile (${coinText(currentUser.walletCoins)})",
                                 style = MaterialTheme.typography.titleLarge,
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.secondary
@@ -189,7 +189,7 @@ fun MenuTab(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
-                        "Spend Wallet Coins to upgrade your Authority Badges & Level. Available: ${currentUser.walletCoins} Coins.",
+                        "Spend Wallet Coins to upgrade your Authority Badges & Level. Available: ${coinText(currentUser.walletCoins)} Coins.",
                         style = MaterialTheme.typography.bodySmall
                     )
                     OutlinedTextField(

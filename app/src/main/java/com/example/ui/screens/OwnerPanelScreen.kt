@@ -1,9 +1,13 @@
 package com.example.ui.screens
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -32,7 +36,7 @@ fun OwnerPanelScreen(
     onCloseDevice: () -> Unit
 ) {
     val viewModel = LocalAppViewModel.current
-    var tab by remember { mutableIntStateOf(0) }
+    var tab by remember { mutableIntStateOf(PANEL_HOME) }
     var profile by remember { mutableStateOf<Pair<String, String>?>(null) }
     val data = rememberAdminData(tab)
     val openProfile = { uid: String, name: String -> profile = uid to name }
@@ -45,12 +49,28 @@ fun OwnerPanelScreen(
     val perDevice = remember(state.users) { state.users.groupingBy { it.deviceId }.eachCount() }
     val shown = state.users.filter { search.isBlank() || it.name.contains(search, ignoreCase = true) }
 
+    // Inside a section "back" returns to the blocks
+    fun goBack() {
+        if (tab == PANEL_HOME) {
+            onBack()
+            return
+        }
+        tab = PANEL_HOME
+    }
+    BackHandler(enabled = tab != PANEL_HOME) { tab = PANEL_HOME }
+
+    val scheme = MaterialTheme.colorScheme
+    // Every card of the panel gets the rounded look of the blocks
+    MaterialTheme(
+        colorScheme = scheme.copy(surfaceContainerHighest = Color(0xFF1D1D30)),
+        shapes = MaterialTheme.shapes.copy(medium = RoundedCornerShape(22.dp))
+    ) {
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Owner Admin Panel") },
+                title = { Text(panelSections.getOrNull(tab)?.title ?: "Owner Admin Panel") },
                 navigationIcon = {
-                    IconButton(onClick = onBack) {
+                    IconButton(onClick = { goBack() }) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
                     }
                 },
@@ -63,17 +83,37 @@ fun OwnerPanelScreen(
         }
     ) { padding ->
         Column(modifier = Modifier.fillMaxSize().padding(padding)) {
-        ScrollableTabRow(selectedTabIndex = tab, edgePadding = 8.dp) {
-            listOf("Users", "Reports", "Staff", "Top-up", "Message", "Groups", "Backgrounds", "Costumes", "Gifts").forEachIndexed { index, title ->
-                Tab(selected = tab == index, onClick = { tab = index }, text = { Text(title) })
-            }
-        }
+        // Each section starts at its top
+        val listState = remember(tab) { LazyListState() }
         LazyColumn(
+            state = listState,
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             when (tab) {
+                PANEL_HOME -> {
+                    item {
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            StatBlock("\uD83D\uDC65", "${state.total}", "Users", Color(0xFF3AA8FF), Modifier.weight(1f))
+                            StatBlock("\uD83D\uDFE2", "${state.online}", "Online", Color(0xFF4CD964), Modifier.weight(1f))
+                            StatBlock(
+                                "\uD83C\uDF19", "${(state.total - state.online).coerceAtLeast(0L)}", "Offline",
+                                Color(0xFF8FA3B8), Modifier.weight(1f)
+                            )
+                        }
+                    }
+                    item {
+                        ShopBlocks(
+                            panelSections.mapIndexed { index, section ->
+                                ShopBlock(
+                                    section.title, section.picture, null, section.accent,
+                                    note = section.note, tag = "admin_block_$index"
+                                )
+                            }
+                        ) { index -> tab = index }
+                    }
+                }
                 1 -> reportSection(viewModel, data, openProfile)
                 2 -> staffSection(viewModel, data, openProfile)
                 3 -> topUpSection(viewModel, data)
@@ -82,8 +122,7 @@ fun OwnerPanelScreen(
                 6 -> item { BackgroundAdmin() }
                 7 -> item { AvatarAdmin() }
                 8 -> item { GiftAdmin() }
-                else -> {
-            item {
+                9 -> item {
                 Card(modifier = Modifier.fillMaxWidth()) {
                     Column(
                         modifier = Modifier.padding(14.dp),
@@ -109,7 +148,8 @@ fun OwnerPanelScreen(
                         ) { Text("Save") }
                     }
                 }
-            }
+                }
+                else -> {
             item {
                 Card(modifier = Modifier.fillMaxWidth()) {
                     Column(modifier = Modifier.padding(14.dp)) {
@@ -170,6 +210,8 @@ fun OwnerPanelScreen(
         }
     }
 
+    }
+
     profile?.let { (uid, name) ->
         ProfileDialog(
             uid = uid,
@@ -195,6 +237,24 @@ fun OwnerPanelScreen(
         )
     }
 }
+
+private const val PANEL_HOME = -1
+
+private class PanelSection(val title: String, val picture: String, val note: String, val accent: Color)
+
+/** The blocks of the panel; the position is the section number used above. */
+private val panelSections = listOf(
+    PanelSection("Users", "\uD83D\uDC64", "List and search", Color(0xFF3AA8FF)),
+    PanelSection("Reports", "\uD83D\uDEA8", "From Cops", Color(0xFFFF5252)),
+    PanelSection("Staff", "\uD83E\uDDD1\u200D\u2708\uFE0F", "Appoint and apply", Color(0xFF22C9A8)),
+    PanelSection("Top-up", "\uD83D\uDCB3", "Orders and payment", Color(0xFFFFB300)),
+    PanelSection("Message", "\uD83D\uDCE2", "Send to all", Color(0xFFFF7A29)),
+    PanelSection("Groups", "\uD83E\uDE90", "All groups", Color(0xFF5C7CFF)),
+    PanelSection("Backgrounds", "\uD83D\uDDBC\uFE0F", "Shop pictures", Color(0xFF4CD964)),
+    PanelSection("Costumes", "\uD83D\uDC55", "Avatars", Color(0xFFA24BFF)),
+    PanelSection("Gifts", "\uD83C\uDF81", "Gift shop", Color(0xFFFF4F9A)),
+    PanelSection("My Wallet", "\uD83D\uDC51", "Coins and authority", Color(0xFFFFD76A))
+)
 
 @Composable
 private fun NumberField(label: String, value: String, onChange: (String) -> Unit) {

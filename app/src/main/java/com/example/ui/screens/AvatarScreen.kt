@@ -83,7 +83,7 @@ fun AvatarScreen(currentUser: UserEntity, friends: List<UserEntity>, onBack: () 
     ListPage(title = title, onBack = { if (section >= 0) section = -1 else onBack() }) {
         if (section < 0) {
             item {
-                Text("Your coins: ${currentUser.walletCoins}", style = MaterialTheme.typography.titleMedium)
+                Text("Your coins: ${coinText(currentUser.walletCoins)}", style = MaterialTheme.typography.titleMedium)
             }
             item {
                 val costumes = shop.data?.let { list -> builtInAvatars.size + list.count { it.enabled } }
@@ -203,7 +203,7 @@ fun AvatarScreen(currentUser: UserEntity, friends: List<UserEntity>, onBack: () 
         }
         item {
             Text("Costume", style = MaterialTheme.typography.titleMedium)
-            Text("Your coins: ${currentUser.walletCoins}", style = MaterialTheme.typography.bodySmall)
+            Text("Your coins: ${coinText(currentUser.walletCoins)}", style = MaterialTheme.typography.bodySmall)
         }
         shop.error?.let { error -> item { Text(error, color = MaterialTheme.colorScheme.error) } }
 

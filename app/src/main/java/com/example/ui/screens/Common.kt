@@ -2,6 +2,7 @@
 
 package com.example.ui.screens
 
+import com.example.domain.formatCoins
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -60,6 +61,13 @@ fun <T> rememberLoad(vararg keys: Any?, load: suspend () -> Result<T>): Live<T> 
 
 fun formatDateTime(time: Long): String =
     if (time <= 0L) "-" else SimpleDateFormat("dd MMM yyyy, hh:mm a", Locale.getDefault()).format(Date(time))
+
+/** Hundredths of a coin of the signed-in user, set once at the top of the app. */
+val LocalCoinCents = compositionLocalOf { 0L }
+
+/** The signed-in user's balance as text, for example "12" or "12.50". */
+@Composable
+fun coinText(coins: Long): String = formatCoins(coins * 100L + LocalCoinCents.current)
 
 fun formatDate(time: Long): String =
     if (time <= 0L) "-" else SimpleDateFormat("dd MMM yyyy", Locale.getDefault()).format(Date(time))

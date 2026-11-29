@@ -1,26 +1,21 @@
-@file:OptIn(ExperimentalMaterial3Api::class)
-
 package com.example.ui.screens
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.*
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.rotate
-import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.local.UserEntity
+import com.example.data.remote.KnifeState
 import com.example.domain.SpinReward
-import com.rabbta.chatapp.v1.R
 import kotlin.math.ceil
 import kotlin.random.Random
 import kotlinx.coroutines.delay
@@ -34,6 +29,7 @@ fun SpinScreen(currentUser: UserEntity, onBack: () -> Unit) {
     val uid = myUid.orEmpty()
     val live = rememberLive(uid) { viewModel.community.observeSpin(uid) }
     val status = live.data?.value
+    val knife = rememberLive(uid) { viewModel.knife.observe(uid) }.data ?: KnifeState()
     val scope = rememberCoroutineScope()
 
     var spinning by remember { mutableStateOf(false) }
@@ -53,38 +49,33 @@ fun SpinScreen(currentUser: UserEntity, onBack: () -> Unit) {
 
     ListPage(title = "Spin Game", onBack = onBack) {
         item {
-            Text(
-                "Coins: ${currentUser.walletCoins}   Authority: ${currentUser.authorityCoins}",
-                style = MaterialTheme.typography.titleMedium
-            )
-        }
-        item {
-            Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
-                Image(
-                    painter = painterResource(id = R.drawable.img_spin_wheel),
-                    contentDescription = "Spin wheel",
-                    modifier = Modifier
-                        .padding(top = 28.dp)
-                        .size(300.dp)
-                        .rotate(rotation.value)
-                )
-                // Fixed pointer at the top
-                Icon(
-                    imageVector = Icons.Filled.ArrowDropDown,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(64.dp).align(Alignment.TopCenter)
-                )
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                StatBlock("\uD83D\uDCB0", coinText(currentUser.walletCoins), "Coins", Color(0xFFFFB300), Modifier.weight(1f))
+                StatBlock("\u2B50", "${currentUser.authorityCoins}", "Authority", Color(0xFF3AA8FF), Modifier.weight(1f))
+                StatBlock("\uD83C\uDF9F\uFE0F", "${knife.tokens}", "Knife tokens", Color(0xFFFF5252), Modifier.weight(1f))
             }
         }
         item {
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Button(
-                    onClick = {
+            GlowCard(Color(0xFFA24BFF)) {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Text("Lucky Wheel", color = Color.White, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleLarge)
+                    SpinWheel(rotation = { rotation.value }, spinning = spinning)
+                    result?.let {
+                        Text(it, color = Color(0xFFFFD76A), style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
+                    }
+                    live.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                    val seconds = waitMs / 1000
+                    val label = when {
+                        spinning -> "Spinning..."
+                        waitMs > 0 && !unfinished ->
+                            "Next spin in %02d:%02d:%02d".format(seconds / 3600, seconds % 3600 / 60, seconds % 60)
+                        else -> "SPIN"
+                    }
+                    GlowButton(label, Color(0xFFFF4F9A), canSpin, "spin_button") {
                         spinning = true
                         result = null
                         scope.launch {
@@ -106,16 +97,8 @@ fun SpinScreen(currentUser: UserEntity, onBack: () -> Unit) {
                                 .onFailure { result = it.message }
                             spinning = false
                         }
-                    },
-                    enabled = canSpin,
-                    modifier = Modifier.fillMaxWidth().height(56.dp)
-                ) { Text(if (spinning) "Spinning..." else "SPIN") }
-
-                result?.let { Text(it, style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center) }
-                live.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-                if (waitMs > 0 && !unfinished && !spinning) {
-                    val seconds = waitMs / 1000
-                    Text("Next spin in %02d:%02d:%02d".format(seconds / 3600, seconds % 3600 / 60, seconds % 60))
+                    }
+                    Text("One free spin every 24 hours", color = Color.White.copy(alpha = 0.6f), style = MaterialTheme.typography.bodySmall)
                 }
             }
         }
