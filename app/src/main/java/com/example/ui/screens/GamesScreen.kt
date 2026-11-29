@@ -20,10 +20,10 @@ fun GamesScreen(onBack: () -> Unit, onOpenSpin: () -> Unit, onOpenKnife: () -> U
             SectionCard {
                 Text("Crazy Knife", style = MaterialTheme.typography.titleLarge)
                 Text(
-                    "Ghoomte hue Tire boss par chaqu maarein. Kisi doosre chaqu se na takrayen aur seb kaat kar score badhayen.",
+                    "Throw knives at the spinning Tire boss. Do not hit another knife, and slice apples to raise your score.",
                     style = MaterialTheme.typography.bodyMedium
                 )
-                Button(onClick = onOpenKnife, modifier = Modifier.fillMaxWidth()) { Text("Khelein") }
+                Button(onClick = onOpenKnife, modifier = Modifier.fillMaxWidth()) { Text("Play") }
             }
         }
     }
