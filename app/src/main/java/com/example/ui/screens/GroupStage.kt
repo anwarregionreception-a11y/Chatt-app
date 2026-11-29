@@ -1,5 +1,8 @@
 package com.example.ui.screens
 
+import com.example.ui.components.AvatarAura
+import com.example.domain.AuthorityEngine
+import androidx.compose.ui.zIndex
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -59,6 +62,11 @@ const val STAGE_RATIO = 720f / 312f
 
 private val AVATAR_HEIGHT = 93.dp
 private val AVATAR_WIDTH = 62.dp
+/** The aura reaches only a little beyond the avatar. */
+private val AURA_WIDTH = 74.dp
+private val AURA_HEIGHT = 84.dp
+/** From the bottom of the stage up to the feet: the room of the name label. */
+private val AURA_LIFT = 14.dp
 /** The usual distance between people who have just arrived. */
 private val AVATAR_GAP = 46.dp
 /** People already in the room when the screen opens do not teleport in again. */
@@ -303,6 +311,23 @@ fun GroupStage(
                             }
                     }
                     if (ghost == null) SideEffect { scene.present.add(person.uid) }
+                    // 0: away, 1: here
+                    val progress = remember { Animatable(if (arrives) 0f else 1f) }
+                    val leaving = ghost != null
+                    LaunchedEffect(leaving) {
+                        progress.animateTo(if (leaving) 0f else 1f, tween(1300, easing = LinearEasing))
+                    }
+                    val card = rememberLive(person.uid) { viewModel.account.observeCard(person.uid) }.data
+                    // Behind every avatar, so that no aura hides a neighbour
+                    AvatarAura(
+                        level = AuthorityEngine.getLevel(card?.authority ?: 0L),
+                        modifier = Modifier
+                            .zIndex(-1f)
+                            .align(Alignment.BottomStart)
+                            .offset(x = left.dp - (AURA_WIDTH - AVATAR_WIDTH) / 2, y = -AURA_LIFT)
+                            .size(AURA_WIDTH, AURA_HEIGHT)
+                            .graphicsLayer { alpha = shownAt(progress.value) }
+                    )
                     var tapped = Modifier.align(Alignment.BottomStart).offset(x = left.dp)
                     if (ghost == null && !moving) {
                         tapped = tapped.clickable {
@@ -313,7 +338,7 @@ fun GroupStage(
                             onAvatarClick(person, here)
                         }
                     }
-                    StageFigure(person.uid, person.name, badge, arrives, ghost != null, now, tapped)
+                    StageFigure(person.uid, person.name, badge, progress.value, now, tapped)
                 }
             }
         }
@@ -339,26 +364,23 @@ fun GroupStage(
     }
 }
 
-/** One avatar. [arrives] plays the teleport in; [leaving] plays it backwards. */
+/** How visible a person is while the teleport is at [progress]. */
+private fun shownAt(progress: Float): Float = ((progress - 0.45f) / 0.55f).coerceIn(0f, 1f)
+
+/** One avatar. [progress] runs from 0 (away) to 1 (here) while teleporting. */
 @Composable
 private fun StageFigure(
     uid: String,
     name: String,
     badge: String,
-    arrives: Boolean,
-    leaving: Boolean,
+    progress: Float,
     now: Long,
     modifier: Modifier = Modifier
 ) {
     val viewModel = LocalAppViewModel.current
     val avatar = rememberLive(uid) { viewModel.store.observeAvatar(uid) }.data
     val look = avatar?.look(uid, now) ?: AvatarLooks.builtin(AvatarLooks.defaultNumber(uid))
-    // 0: away, 1: here
-    val progress = remember { Animatable(if (arrives) 0f else 1f) }
-    LaunchedEffect(leaving) {
-        progress.animateTo(if (leaving) 0f else 1f, tween(1300, easing = LinearEasing))
-    }
-    val shown = ((progress.value - 0.45f) / 0.55f).coerceIn(0f, 1f)
+    val shown = shownAt(progress)
 
     Box(modifier = modifier.width(AVATAR_WIDTH).padding(bottom = 3.dp)) {
         Column(
@@ -381,9 +403,9 @@ private fun StageFigure(
                     .padding(horizontal = 5.dp)
             )
         }
-        if (progress.value > 0f && progress.value < 1f) {
+        if (progress > 0f && progress < 1f) {
             Canvas(modifier = Modifier.matchParentSize()) {
-                val p = progress.value
+                val p = progress
                 val fade = if (p < 0.6f) 1f else (1f - p) / 0.4f
                 val beam = size.width * 0.55f * sin((p * PI).toFloat())
                 drawRect(

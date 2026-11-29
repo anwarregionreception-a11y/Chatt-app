@@ -140,7 +140,7 @@ class RaabtaRepository(private val dao: AppDao) {
             passwordHash = PasswordHasher.hashPassword(password),
             role = UserRoles.USER,
             walletCoins = 50L,
-            authorityCoins = 1L, // Level 1 New Comer
+            authorityCoins = 1L, // New Comer, level 0
             showCoinsOnProfile = true
         )
         dao.upsertUser(user)

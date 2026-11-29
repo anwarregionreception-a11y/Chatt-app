@@ -1,3 +1,4 @@
+
 package com.example.ui.screens
 
 import androidx.compose.foundation.background
@@ -131,7 +132,12 @@ fun ChatsTab(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
-                                UserAvatar(sender.name, sender.profileImageUri, size = 40.dp)
+                                UserAvatar(
+                                    sender.name,
+                                    sender.profileImageUri,
+                                    size = 40.dp,
+                                    authorityCoins = sender.authorityCoins
+                                )
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(sender.name, style = MaterialTheme.typography.titleSmall)
                                     LevelPill(AuthorityEngine.getLevel(sender.authorityCoins))
@@ -203,7 +209,8 @@ fun ChatsTab(
                             UserAvatar(
                                 name = friend.name,
                                 imageUri = friend.profileImageUri,
-                                modifier = Modifier.clickable { selectedProfileUser = friend }
+                                modifier = Modifier.clickable { selectedProfileUser = friend },
+                                authorityCoins = friend.authorityCoins
                             )
                             Column(modifier = Modifier.weight(1f)) {
                                 Row(
@@ -301,7 +308,12 @@ fun ChatsTab(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
-                                UserAvatar(person.name, person.profileImageUri, size = 36.dp)
+                                UserAvatar(
+                                    person.name,
+                                    person.profileImageUri,
+                                    size = 36.dp,
+                                    authorityCoins = person.authorityCoins
+                                )
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(person.name, style = MaterialTheme.typography.titleSmall)
                                     if (person.email.isNotBlank()) {
@@ -381,7 +393,12 @@ fun DirectChatScreen(
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                             modifier = Modifier.clickable { showProfile = true }
                         ) {
-                            UserAvatar(peer.name, peer.profileImageUri, size = 38.dp)
+                            UserAvatar(
+                                peer.name,
+                                peer.profileImageUri,
+                                size = 38.dp,
+                                authorityCoins = peer.authorityCoins
+                            )
                             Column {
                                 Text(peer.name, style = MaterialTheme.typography.titleMedium, maxLines = 1)
                                 Text(

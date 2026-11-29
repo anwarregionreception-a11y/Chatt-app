@@ -21,7 +21,6 @@ import com.example.data.remote.StaffRole
 import com.example.data.remote.UserCard
 import com.example.domain.AuthorityEngine
 import com.example.domain.Countries
-import com.example.ui.components.AuthorityBadgesRow
 import com.example.ui.components.LevelPill
 import com.example.ui.components.UserAvatar
 
@@ -221,9 +220,8 @@ private fun ProfileDetails(card: UserCard) {
     InfoLine("Mobile", card.mobile ?: "Chhupa hua")
     InfoLine("Email", card.email ?: "Chhupi hui")
     InfoLine("Registration", formatDate(card.createdAt))
-    InfoLine("Authority", "${card.authority}  (Level ${AuthorityEngine.getLevel(card.authority)})")
+    InfoLine("Authority Level", AuthorityEngine.getLevel(card.authority).toString())
     InfoLine("Coins", card.coins?.toString() ?: "Chhupe hue")
-    AuthorityBadgesRow(authorityCoins = card.authority)
 }
 
 @Composable

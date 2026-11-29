@@ -33,7 +33,8 @@ class AuthorityAndSecurityTest {
     @Test
     fun authorityLevels_exactThresholds() {
         assertEquals(0, AuthorityEngine.getLevel(0L))
-        assertEquals(1, AuthorityEngine.getLevel(1L))
+        assertEquals(0, AuthorityEngine.getLevel(4L))
+        assertEquals(1, AuthorityEngine.getLevel(5L))
         assertEquals(1, AuthorityEngine.getLevel(67L))
         assertEquals(2, AuthorityEngine.getLevel(80L))
         assertEquals(3, AuthorityEngine.getLevel(500L))

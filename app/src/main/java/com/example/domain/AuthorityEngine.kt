@@ -47,7 +47,7 @@ object AuthorityEngine {
         LevelThreshold(4, 1_000L),
         LevelThreshold(3, 500L),
         LevelThreshold(2, 80L),
-        LevelThreshold(1, 1L)
+        LevelThreshold(1, 5L)
     )
 
     fun coinsToBadges(totalCoins: Long): List<BadgeCount> {
