@@ -471,7 +471,9 @@ service cloud.firestore {
           && request.resource.data.kick is bool
           && request.resource.data.black is bool
           && request.resource.data.white is bool
-          && existsAfter(/databases/$(database)/documents/groups/$(groupId)/members/$(userId));
+          && existsAfter(/databases/$(database)/documents/groups/$(groupId)/members/$(userId))
+          // Supervisors need Authority Level 2.
+          && (isOwner() || hasAuthority(userId, 80));
         allow delete: if signedIn()
           && (isOwner() || managesGroup(groupId) || request.auth.uid == userId);
       }
@@ -494,10 +496,13 @@ service cloud.firestore {
               // A supervisor cannot touch another supervisor or a whitelisted user ...
               || (supervisorMay(groupId, 'black')
                   && !isSupervisorUser(groupId, userId)
+                  // Level 15 and above: only the group owner.
+                  && !hasAuthority(userId, 276902725)
                   && !exists(/databases/$(database)/documents/groups/$(groupId)/whitelist/$(userId)))
               // ... except that the third kick moves a whitelisted user here.
               || (supervisorMay(groupId, 'kick')
                   && !isSupervisorUser(groupId, userId)
+                  && !hasAuthority(userId, 276902725)
                   && get(/databases/$(database)/documents/groups/$(groupId)/whitelist/$(userId)).data.kicks >= 2
                   && !existsAfter(/databases/$(database)/documents/groups/$(groupId)/whitelist/$(userId))
                   && !existsAfter(/databases/$(database)/documents/groups/$(groupId)/members/$(userId))));
@@ -574,6 +579,73 @@ service cloud.firestore {
           && ordinaryMember(groupId, memberId)
           && counterMoves(groupId, memberId, -1)
           && blacklistedAfter(groupId, memberId);
+        // An authority kick removes a member in the same write.
+        allow delete: if signedIn()
+          && authorityKicked(groupId, memberId)
+          && counterMoves(groupId, memberId, -1);
+      }
+
+      // Authority kicks (Level 3 and above) and the punishment of an unfair one. The user
+      // stays out until "minutes" after "at".
+      match /akicks/{targetId} {
+        allow read: if signedIn()
+          && (request.auth.uid == targetId || isOwner() || managesGroup(groupId));
+        // The kicker's cooldown and level are checked on powers/{uid}, written in the same batch.
+        allow create, update: if signedIn()
+          && request.resource.data.keys()
+             .hasOnly(['name', 'by', 'byName', 'level', 'minutes', 'at', 'kind'])
+          && request.resource.data.kind == 'authority'
+          && request.resource.data.by == request.auth.uid
+          && request.resource.data.at == request.time
+          && targetId != request.auth.uid
+          && targetId != 'AT0ZQHRqVIaSMHP2a8PYfU8MT7A2'
+          && targetId != get(/databases/$(database)/documents/groups/$(groupId)).data.ownerUid
+          && !isSupervisorUser(groupId, targetId)
+          && kickedNow(groupId, targetId)
+          && request.resource.data.minutes == kickMinutes(request.resource.data.level)
+          && request.resource.data.byName
+             == get(/databases/$(database)/documents/groups/$(groupId)/members/$(request.auth.uid)).data.name
+          && request.resource.data.name
+             == get(/databases/$(database)/documents/groups/$(groupId)/members/$(targetId)).data.name
+          && !existsAfter(/databases/$(database)/documents/groups/$(groupId)/members/$(targetId));
+        // The group owner punishes the kicker of a complaint with 24 hours.
+        allow create, update: if signedIn()
+          && (isOwner() || managesGroup(groupId))
+          && request.resource.data.keys()
+             .hasOnly(['name', 'by', 'byName', 'level', 'minutes', 'at', 'kind', 'complaint'])
+          && request.resource.data.kind == 'punish'
+          && request.resource.data.by == request.auth.uid
+          && request.resource.data.at == request.time
+          && request.resource.data.minutes == 1440
+          && punishedNow(groupId, targetId, request.resource.data.complaint)
+          && !existsAfter(/databases/$(database)/documents/groups/$(groupId)/members/$(targetId));
+        allow delete: if signedIn() && (isOwner() || managesGroup(groupId));
+      }
+
+      // Level 14 and above can mute the group owner in this group's chat.
+      match /chatbans/{targetId} {
+        allow read: if signedIn() && (isMember(groupId) || isOwner());
+        allow create: if signedIn() && ownerMute(groupId, targetId);
+        // Only after the earlier mute has ended.
+        allow update: if signedIn() && ownerMute(groupId, targetId)
+          && request.time >= resource.data.at + duration.value(resource.data.minutes, 'm');
+        allow delete: if isOwner();
+      }
+
+      // Level 16 buys one hour inside a group that blacklisted them.
+      match /passes/{userId} {
+        allow read: if signedIn() && (isSelf(userId) || isOwner() || managesGroup(groupId));
+        allow create: if buysPass(groupId, userId);
+        allow update: if buysPass(groupId, userId)
+          && request.time >= resource.data.at + duration.value(1, 'h');
+      }
+
+      // How many unfair authority kicks a user has made in this group.
+      match /unfair/{kickerId} {
+        allow read: if signedIn()
+          && (isSelf(kickerId) || isOwner() || managesGroup(groupId));
+        allow create: if signedIn() && countsUnfair(groupId, kickerId, 1);
+        allow update: if signedIn() && countsUnfair(groupId, kickerId, resource.data.count + 1);
       }
 
       match /requests/{memberId} {
@@ -591,7 +663,7 @@ service cloud.firestore {
       match /messages/{messageId} {
         allow read: if signedIn()
           && (isOwner() || hasStaffRole('MODERATOR')
-              || (isMember(groupId) && !isKicked(groupId)));
+              || (isMember(groupId) && !isKicked(groupId) && !shutOut(groupId)));
         allow create: if signedIn()
           && request.resource.data.keys().hasOnly(['senderId', 'senderName', 'text', 'sentAt', 'toId'])
           && request.resource.data.senderId == request.auth.uid
@@ -606,7 +678,9 @@ service cloud.firestore {
           && request.resource.data.get('toId', '') is string
           && request.resource.data.get('toId', '').size() <= 128
           && !isKicked(groupId)
-          && !groupBanned();
+          && !groupBanned()
+          && !chatMuted(groupId)
+          && !shutOut(groupId);
         allow delete: if signedIn()
           && (isOwner() || hasStaffRole('MODERATOR') || managesGroup(groupId));
       }
@@ -671,13 +745,18 @@ service cloud.firestore {
                     && exists(/databases/$(database)/documents/groups/$(groupId)/requests/$(memberId)))
                 // Whitelisted users enter even a private group.
                 || (memberId == request.auth.uid
-                    && exists(/databases/$(database)/documents/groups/$(groupId)/whitelist/$(memberId)))));
+                    && exists(/databases/$(database)/documents/groups/$(groupId)/whitelist/$(memberId)))
+                // And so does Authority Level 14 and above.
+                || (memberId == request.auth.uid && hasAuthority(memberId, 70701250))));
     }
 
-    // Never while blacklisted; not by oneself within an hour of a kick, unless whitelisted.
+    // Never while blacklisted (except a Level 16 pass); not by oneself within an hour of a
+    // kick, unless whitelisted; not by oneself during an authority kick.
     function mayEnter(groupId, memberId) {
       return !exists(/databases/$(database)/documents/groups/$(groupId))
-        || (!blacklisted(groupId, memberId)
+        || ((!blacklisted(groupId, memberId)
+             || (memberId == request.auth.uid && passActive(groupId, memberId)))
+            && (memberId != request.auth.uid || isOwner() || !authorityBlocked(groupId, memberId))
             && (memberId != request.auth.uid || isOwner()
                 || !recentlyRemoved(groupId, memberId)
                 || exists(/databases/$(database)/documents/groups/$(groupId)/whitelist/$(memberId))));
@@ -738,6 +817,228 @@ service cloud.firestore {
         && ((!exists(/databases/$(database)/documents/groups/$(groupId)) && step == 1)
             || after.memberCount
                == get(/databases/$(database)/documents/groups/$(groupId)).data.memberCount + step);
+    }
+
+    // ---------------------------------------------------------------- Authority powers
+
+    // The same numbers are in domain/AuthorityEngine.kt; change both together.
+    function hasAuthority(userId, amount) {
+      return exists(/databases/$(database)/documents/wallets/$(userId))
+        && get(/databases/$(database)/documents/wallets/$(userId)).data.authority >= amount;
+    }
+
+    function authorityFor(level) {
+      return [0, 5, 80, 500, 1000, 5000, 10000, 50000, 100000, 237500, 1000000, 3809375,
+              9716875, 50918375, 70701250, 276902725, 389357350][level];
+    }
+
+    function kickMinutes(level) {
+      return [0, 0, 0, 10, 40, 60, 70, 90, 140, 190, 250, 310, 370, 430, 490, 550, 610][level];
+    }
+
+    // Minutes until the next kick.
+    function kickCooldown(level) {
+      return [1440, 1440, 1320, 1200, 1080, 960, 840, 720, 600, 480, 360, 240, 180, 120, 60,
+              30, 1][level];
+    }
+
+    // How many unfair kicks cannot be punished.
+    function unfairAllowed(level) {
+      return [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 2, 3, 4, 5][level];
+    }
+
+    // The kicker's powers record was written for this kick in the same batch.
+    function kickedNow(groupId, targetId) {
+      let powers = getAfter(/databases/$(database)/documents/powers/$(request.auth.uid)).data;
+      return powers.lastKickAt == request.time
+        && powers.lastKickGroup == groupId
+        && powers.lastKickUser == targetId
+        && powers.lastKickLevel == request.resource.data.level;
+    }
+
+    function authorityKicked(groupId, userId) {
+      let kick = getAfter(/databases/$(database)/documents/groups/$(groupId)/akicks/$(userId)).data;
+      return kick.by == request.auth.uid && kick.at == request.time;
+    }
+
+    // An authority kick still running. Whitelisted users may return, but not from a punishment.
+    function authorityBlocked(groupId, userId) {
+      return exists(/databases/$(database)/documents/groups/$(groupId)/akicks/$(userId))
+        && runningKick(groupId, userId,
+             get(/databases/$(database)/documents/groups/$(groupId)/akicks/$(userId)).data);
+    }
+
+    function runningKick(groupId, userId, kick) {
+      return request.time < kick.at + duration.value(kick.minutes, 'm')
+        && (kick.kind == 'punish'
+            || !exists(/databases/$(database)/documents/groups/$(groupId)/whitelist/$(userId)));
+    }
+
+    function ownerMute(groupId, targetId) {
+      let powers = getAfter(/databases/$(database)/documents/powers/$(request.auth.uid)).data;
+      let data = request.resource.data;
+      return data.keys().hasOnly(['by', 'byName', 'level', 'minutes', 'at'])
+        && data.by == request.auth.uid
+        && data.at == request.time
+        && targetId != request.auth.uid
+        && targetId != 'AT0ZQHRqVIaSMHP2a8PYfU8MT7A2'
+        && targetId == get(/databases/$(database)/documents/groups/$(groupId)).data.ownerUid
+        && exists(/databases/$(database)/documents/groups/$(groupId)/members/$(targetId))
+        && data.byName
+           == get(/databases/$(database)/documents/groups/$(groupId)/members/$(request.auth.uid)).data.name
+        && powers.lastBanAt == request.time
+        && powers.lastBanGroup == groupId
+        && powers.lastBanLevel == data.level
+        && data.minutes == (data.level - 12) * 60;
+    }
+
+    function chatMuted(groupId) {
+      return exists(/databases/$(database)/documents/groups/$(groupId)/chatbans/$(request.auth.uid))
+        && request.time
+           < get(/databases/$(database)/documents/groups/$(groupId)/chatbans/$(request.auth.uid)).data.at
+             + duration.value(
+                 get(/databases/$(database)/documents/groups/$(groupId)/chatbans/$(request.auth.uid)).data.minutes,
+                 'm');
+    }
+
+    function passActive(groupId, userId) {
+      return exists(/databases/$(database)/documents/groups/$(groupId)/passes/$(userId))
+        && request.time
+           < get(/databases/$(database)/documents/groups/$(groupId)/passes/$(userId)).data.at
+             + duration.value(1, 'h');
+    }
+
+    // Blacklisted and without a running pass.
+    function shutOut(groupId) {
+      return blacklisted(groupId, request.auth.uid) && !passActive(groupId, request.auth.uid);
+    }
+
+    function buysPass(groupId, userId) {
+      return isSelf(userId)
+        && request.resource.data.keys().hasOnly(['at'])
+        && request.resource.data.at == request.time
+        && blacklisted(groupId, userId)
+        && hasAuthority(userId, 389357350)
+        && paidFor('pass/' + groupId + '/' + userId, 50);
+    }
+
+    // A complaint judged unfair adds one to the kicker's count, in the same write.
+    function countsUnfair(groupId, kickerId, count) {
+      let data = request.resource.data;
+      let complaint = get(/databases/$(database)/documents/complaints/$(data.lastComplaint)).data;
+      return (isOwner() || managesGroup(groupId))
+        && data.keys().hasOnly(['count', 'lastComplaint', 'at'])
+        && data.at == request.time
+        && data.count == count
+        && complaint.status == 'open'
+        && complaint.groupId == groupId
+        && complaint.kicker == kickerId
+        && getAfter(/databases/$(database)/documents/complaints/$(data.lastComplaint)).data.status
+           in ['protected', 'punished'];
+    }
+
+    function punishedNow(groupId, targetId, complaintId) {
+      let complaint = getAfter(/databases/$(database)/documents/complaints/$(complaintId)).data;
+      return complaint.status == 'punished'
+        && complaint.resolvedAt == request.time
+        && complaint.groupId == groupId
+        && complaint.kicker == targetId;
+    }
+
+    // What a user did with their powers last: it enforces the waiting times.
+    match /powers/{userId} {
+      allow read: if isSelf(userId) || isOwner();
+      allow create: if isSelf(userId)
+        && ((request.resource.data.keys()
+               .hasOnly(['lastKickAt', 'lastKickGroup', 'lastKickUser', 'lastKickLevel'])
+             && mayKick(request.resource.data))
+            || (request.resource.data.keys().hasOnly(['lastBanAt', 'lastBanGroup', 'lastBanLevel'])
+                && mayMute(request.resource.data)));
+      allow update: if isSelf(userId)
+        && request.resource.data.diff(resource.data).affectedKeys()
+             .hasOnly(['lastKickAt', 'lastKickGroup', 'lastKickUser', 'lastKickLevel'])
+        && mayKick(request.resource.data)
+        && (!('lastKickAt' in resource.data)
+            || request.time >= resource.data.lastKickAt
+                 + duration.value(kickCooldown(request.resource.data.lastKickLevel), 'm'));
+      allow update: if isSelf(userId)
+        && request.resource.data.diff(resource.data).affectedKeys()
+             .hasOnly(['lastBanAt', 'lastBanGroup', 'lastBanLevel'])
+        && mayMute(request.resource.data)
+        && (!('lastBanAt' in resource.data)
+            || request.time >= resource.data.lastBanAt + duration.value(24, 'h')
+            || (request.resource.data.lastBanLevel == 16
+                && request.time >= resource.data.lastBanAt + duration.value(12, 'h')));
+    }
+
+    // Level 3 and above, as a member who is not shut out of that group.
+    function mayKick(data) {
+      return data.lastKickAt == request.time
+        && data.lastKickLevel is int
+        && data.lastKickLevel >= 3
+        && data.lastKickLevel <= 16
+        && hasAuthority(request.auth.uid, authorityFor(data.lastKickLevel))
+        && isMember(data.lastKickGroup)
+        && !blacklisted(data.lastKickGroup, request.auth.uid)
+        && !isKicked(data.lastKickGroup);
+    }
+
+    function mayMute(data) {
+      return data.lastBanAt == request.time
+        && data.lastBanLevel is int
+        && data.lastBanLevel >= 14
+        && data.lastBanLevel <= 16
+        && hasAuthority(request.auth.uid, authorityFor(data.lastBanLevel))
+        && isMember(data.lastBanGroup)
+        && !blacklisted(data.lastBanGroup, request.auth.uid)
+        && !isKicked(data.lastBanGroup);
+    }
+
+    // A complaint of a kicked user, for the group owner. Its facts come from the kick record.
+    match /complaints/{complaintId} {
+      allow read: if signedIn()
+        && (isOwner() || resource.data.groupOwner == request.auth.uid
+            || resource.data.kicked == request.auth.uid);
+      allow create: if signedIn() && filesComplaint(complaintId);
+      // The group owner (or app Owner) ignores it, or judges the kick unfair: protected while
+      // the kicker's level covers it, punished after that.
+      allow update: if signedIn()
+        && (isOwner() || resource.data.groupOwner == request.auth.uid)
+        && resource.data.status == 'open'
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'resolvedAt'])
+        && request.resource.data.resolvedAt == request.time
+        && (request.resource.data.status == 'ignored' || judgedUnfair(complaintId));
+    }
+
+    function filesComplaint(complaintId) {
+      let data = request.resource.data;
+      let kick = get(/databases/$(database)/documents/groups/$(data.groupId)/akicks/$(request.auth.uid)).data;
+      let group = get(/databases/$(database)/documents/groups/$(data.groupId)).data;
+      return data.keys().hasOnly(['groupId', 'groupName', 'groupOwner', 'kicker', 'kickerName',
+                                  'kicked', 'kickedName', 'level', 'kickedAt', 'status', 'at'])
+        && data.kicked == request.auth.uid
+        && data.status == 'open'
+        && data.at == request.time
+        && kick.kind == 'authority'
+        && data.kicker == kick.by
+        && data.kickerName == kick.byName
+        && data.kickedName == kick.name
+        && data.level == kick.level
+        && data.kickedAt == kick.at
+        && data.groupOwner == group.ownerUid
+        && data.groupName == group.name
+        && complaintId
+           == data.groupId + '_' + request.auth.uid + '_' + string(kick.at.toMillis());
+    }
+
+    function judgedUnfair(complaintId) {
+      let record = getAfter(/databases/$(database)/documents/groups/$(resource.data.groupId)/unfair/$(resource.data.kicker)).data;
+      return record.lastComplaint == complaintId
+        && record.at == request.time
+        && ((request.resource.data.status == 'protected'
+             && record.count <= unfairAllowed(resource.data.level))
+            || (request.resource.data.status == 'punished'
+                && record.count > unfairAllowed(resource.data.level)));
     }
 
     // ---------------------------------------------------------------- Staff

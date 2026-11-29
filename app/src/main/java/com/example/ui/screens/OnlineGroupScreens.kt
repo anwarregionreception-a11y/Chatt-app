@@ -32,6 +32,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.domain.AuthorityEngine
 import com.example.data.local.AppConstants
 import com.example.data.local.FriendRelationEntity
 import com.example.data.remote.CloudGroup
@@ -322,12 +323,24 @@ private fun JoinPanel(group: CloudGroup, myUid: String) {
     val whitelisted = rememberLive(group.id, myUid) {
         viewModel.moderation.observeOwnWhitelist(group.id, myUid)
     }.data == true
+    val kick = rememberLive(group.id, myUid) { viewModel.powers.observeKick(group.id, myUid) }.data?.value
+    val passUntil = rememberLive(group.id, myUid) {
+        viewModel.powers.observePass(group.id, myUid)
+    }.data ?: 0L
+    val card = rememberLive(myUid) { viewModel.account.observeCard(myUid) }.data
+    val level = AuthorityEngine.getLevel(card?.authority ?: 0L)
+    var buyPass by remember { mutableStateOf(false) }
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) {
         while (true) {
             delay(15_000L)
             now = System.currentTimeMillis()
         }
+    }
+    // A whitelisted user may return after an authority kick, but not after a punishment
+    val kickedOut = kick != null && kick.until > now && (kick.isPunishment || !whitelisted)
+    val join = {
+        viewModel.runAction("You joined the group") { me -> viewModel.groups.join(group.id, me) }
     }
     Column(
         modifier = Modifier.fillMaxSize().padding(24.dp),
@@ -338,24 +351,70 @@ private fun JoinPanel(group: CloudGroup, myUid: String) {
         if (group.description.isNotBlank()) Text(group.description)
         Text("Group banane wala: ${group.ownerName}", style = MaterialTheme.typography.bodySmall)
         when {
-            blackUntil > now -> Text(
-                "Aap is group ki blacklist mein hain. ${formatDateTime(blackUntil)} tak andar nahi aa sakte.",
+            blackUntil > now && passUntil <= now -> {
+                Text(
+                    "You are blacklisted from this group until ${formatDateTime(blackUntil)}.",
+                    color = MaterialTheme.colorScheme.error
+                )
+                if (level >= AuthorityEngine.PASS_LEVEL) {
+                    Button(onClick = { buyPass = true }) {
+                        Text("Enter for 1 hour (${AuthorityEngine.PASS_PRICE} coins)")
+                    }
+                }
+            }
+            kickedOut -> Text(
+                (if (kick?.isPunishment == true) "The group owner kicked you for an unfair kick. "
+                else "${kick?.byName} (Level ${kick?.level}) kicked you. ") +
+                    "You can come back after ${formatDateTime(kick?.until ?: 0L)}.",
                 color = MaterialTheme.colorScheme.error
             )
             !whitelisted && waitUntil > now -> Text(
-                "Aap ko group se kick kiya gaya hai. ${formatDateTime(waitUntil)} ke baad dobara aa sakte hain.",
+                "You were kicked from this group. You can come back after ${formatDateTime(waitUntil)}.",
                 color = MaterialTheme.colorScheme.error
             )
-            group.isPublic || whitelisted -> Button(onClick = {
-                viewModel.runAction("Aap group mein shamil ho gaye") { me -> viewModel.groups.join(group.id, me) }
-            }) { Text("Join Group") }
-            request?.value != null -> Text("Request bhej di gayi. Group banane wale ke approve ka intezar karein.")
+            blackUntil > now -> Button(onClick = { join() }) { Text("Enter with visitor pass") }
+            group.isPublic || whitelisted -> Button(onClick = { join() }) { Text("Join Group") }
+            AuthorityEngine.canEnterPrivateGroup(level) -> Button(onClick = { join() }) {
+                Text("Enter private group (Authority Level $level)")
+            }
+            request?.value != null -> Text("Request sent. Wait for the group owner to approve it.")
             else -> Button(onClick = {
-                viewModel.runAction("Request bhej di gayi") { me ->
+                viewModel.runAction("Request sent") { me ->
                     viewModel.groups.requestToJoin(group.id, me)
                 }
-            }) { Text("Join Request bhejein (Private)") }
+            }) { Text("Send join request (Private)") }
         }
+        // Possible for a day after the kick, also when the kick itself was short
+        if (kick != null && !kick.isPunishment && now - kick.at < 24L * 60L * 60L * 1000L) {
+            OutlinedButton(onClick = {
+                viewModel.runAction("Complaint sent to the group owner") { me ->
+                    viewModel.powers.fileComplaint(group.id, me)
+                }
+            }) { Text("File complaint about the kick") }
+        }
+    }
+
+    if (buyPass) {
+        AlertDialog(
+            onDismissRequest = { buyPass = false },
+            title = { Text("Visitor pass?") },
+            text = {
+                Text(
+                    "${AuthorityEngine.PASS_PRICE} coins to be in this group for 1 hour. " +
+                        "Kick and mute powers do not work for you there."
+                )
+            },
+            confirmButton = {
+                Button(onClick = {
+                    buyPass = false
+                    viewModel.runAction("Visitor pass bought. You joined for 1 hour.") { me ->
+                        val bought = viewModel.powers.buyPass(group.id, me)
+                        if (bought.isSuccess) viewModel.groups.join(group.id, me) else bought
+                    }
+                }) { Text("Buy and enter") }
+            },
+            dismissButton = { TextButton(onClick = { buyPass = false }) { Text("Cancel") } }
+        )
     }
 }
 
@@ -395,6 +454,28 @@ private fun GroupMessages(
             modifier = Modifier.padding(24.dp),
             color = MaterialTheme.colorScheme.error
         )
+        return
+    }
+
+    // A blacklisted member is only here on a visitor pass, and leaves when it ends
+    val myBlack = rememberLive(group.id, myUid) {
+        viewModel.moderation.observeOwnBlacklist(group.id, myUid.orEmpty())
+    }.data ?: 0L
+    val myPass = rememberLive(group.id, myUid) {
+        viewModel.powers.observePass(group.id, myUid.orEmpty())
+    }.data
+    val mutedUntil = rememberLive(group.id, myUid) {
+        viewModel.powers.observeMute(group.id, myUid.orEmpty())
+    }.data ?: 0L
+    val visiting = memberName != null && myBlack > now
+    if (visiting && myPass != null && myPass <= now) {
+        val leaveContext = LocalContext.current
+        LaunchedEffect(group.id) {
+            StageRoom.leave(leaveContext)
+            viewModel.runAction("Your visitor pass has ended") { me ->
+                viewModel.groups.removeMember(group.id, me)
+            }
+        }
         return
     }
 
@@ -581,7 +662,20 @@ private fun GroupMessages(
                 }
             }
         }
+        if (visiting) {
+            Text(
+                "Visitor pass until ${formatDateTime(myPass ?: 0L)}",
+                color = MaterialTheme.colorScheme.primary,
+                style = MaterialTheme.typography.labelMedium,
+                modifier = Modifier.align(Alignment.CenterHorizontally)
+            )
+        }
         when {
+            memberName != null && mutedUntil > now -> Text(
+                "You are muted in this group's chat until ${formatDateTime(mutedUntil)}.",
+                modifier = Modifier.padding(16.dp).navigationBarsPadding(),
+                color = MaterialTheme.colorScheme.error
+            )
             memberName == null -> Text(
                 "Message bhejne ke liye pehle group join karein.",
                 modifier = Modifier.padding(16.dp).navigationBarsPadding()

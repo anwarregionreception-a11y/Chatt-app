@@ -114,6 +114,7 @@ fun RaabtaAppRoot(viewModel: RaabtaViewModel) {
     }
 
     CompositionLocalProvider(LocalAppViewModel provides viewModel) {
+    if (currentUser != null) KickNoticePopup()
     Scaffold(
         snackbarHost = { SnackbarHost(snackbarHostState, Modifier.imePadding()) },
         contentWindowInsets = WindowInsets(0, 0, 0, 0)
@@ -265,6 +266,7 @@ private fun AuthenticatedNavHost(
                             onViewProfile = viewModel::refreshProfile,
                             onOpenDirectChat = { peerId -> navController.navigate(Routes.directChat(peerId)) },
                             onOpenSystemInbox = { navController.navigate(Routes.ANNOUNCEMENTS) },
+                            onOpenGroup = { gid -> navController.navigate(Routes.groupChat(gid)) },
                             onOpenSuggestions = { navController.navigate(Routes.SUGGESTIONS) },
                             onAcceptFriend = { relId ->
                                 viewModel.runAction("Friend request accepted") {

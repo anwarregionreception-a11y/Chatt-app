@@ -2,11 +2,15 @@ package com.example.room
 
 import android.content.Context
 import android.content.Intent
+import com.example.data.remote.AuthorityKick
 import com.example.data.remote.CloudAccountService
+import com.example.data.remote.CloudPowerService
 import com.example.data.remote.CloudStageService
+import com.example.notify.Notifier
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.ListenerRegistration
+import com.google.firebase.firestore.Source
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -28,6 +32,16 @@ object StageRoom {
 
     /** A line in the chat about someone appearing or leaving. [time] is server time. */
     data class Note(val id: String, val text: String, val time: Long)
+
+    /** Shown as a popup to a user who has just been removed by an authority kick. */
+    data class KickNotice(val uid: String, val groupId: String, val groupName: String, val kick: AuthorityKick)
+
+    private val notice = MutableStateFlow<KickNotice?>(null)
+    val kickNotice: StateFlow<KickNotice?> = notice
+
+    fun dismissKickNotice() {
+        notice.value = null
+    }
 
     private val state = MutableStateFlow<Room?>(null)
     val current: StateFlow<Room?> = state
@@ -165,7 +179,9 @@ object StageRoom {
         val group = FirebaseFirestore.getInstance().collection("groups").document(room.groupId)
         watchers += group.collection("members").document(room.uid).addSnapshotListener { doc, _ ->
             if (doc != null && !doc.metadata.isFromCache && !doc.exists() && state.value == room) {
+                val entered = if (since.value > 0L) since.value else enteredAt
                 leave(context)
+                tellIfKicked(context, room, entered)
             }
         }
         watchers += group.collection("kicks").document(room.uid).addSnapshotListener { doc, _ ->
@@ -176,6 +192,26 @@ object StageRoom {
         }
     }
 
+    /** If the removal was an authority kick made during this visit, says so. */
+    private fun tellIfKicked(context: Context, room: Room, entered: Long) {
+        FirebaseFirestore.getInstance()
+            .collection("groups").document(room.groupId).collection("akicks").document(room.uid)
+            .get(Source.SERVER)
+            .addOnSuccessListener { doc ->
+                val kick = CloudPowerService.kickFrom(doc) ?: return@addOnSuccessListener
+                // A little room for the difference between the clocks
+                if (kick.at < entered - CLOCK_MARGIN_MS) return@addOnSuccessListener
+                notice.value = KickNotice(room.uid, room.groupId, room.groupName, kick)
+                Notifier.show(
+                    context,
+                    room.groupId.hashCode(),
+                    "You were removed from ${room.groupName}",
+                    "Kicked by ${kick.byName}. Open the app to send a complaint."
+                )
+            }
+    }
+
+    private const val CLOCK_MARGIN_MS = 60_000L
     private const val SERVER_WAIT_MS = 4000L
     private const val MAX_NOTES = 100
 }

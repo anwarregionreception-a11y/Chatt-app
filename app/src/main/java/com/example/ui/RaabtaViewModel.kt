@@ -75,6 +75,7 @@ class RaabtaViewModel(application: Application) : AndroidViewModel(application) 
     val stage = CloudStageService()
     val gifts = CloudGiftService()
     val moderation = com.example.data.remote.CloudModerationService()
+    val powers = com.example.data.remote.CloudPowerService()
     private val accounts = AccountStore(application)
     private val notices = application.getSharedPreferences("notices", Context.MODE_PRIVATE)
     private var syncJob: Job? = null

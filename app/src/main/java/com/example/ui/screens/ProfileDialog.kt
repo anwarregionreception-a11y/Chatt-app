@@ -45,7 +45,9 @@ fun ProfileDialog(
     isFriend: Boolean,
     onAddFriend: (() -> Unit)? = null,
     onStartChat: (() -> Unit)? = null,
-    group: GroupContext? = null
+    group: GroupContext? = null,
+    /** When given, the "online in a group" line opens that group. */
+    onOpenGroup: ((String) -> Unit)? = null
 ) {
     val viewModel = LocalAppViewModel.current
     val myUid by viewModel.currentUserId.collectAsStateWithLifecycle()
@@ -70,10 +72,12 @@ fun ProfileDialog(
                 if (activity != null && activity.groupName.isNotBlank() &&
                     System.currentTimeMillis() - activity.at < CloudAccountService.ACTIVITY_WINDOW_MS
                 ) {
+                    val open = onOpenGroup?.takeIf { activity.groupId.isNotBlank() }
                     Text(
-                        "● ${activity.groupName} group mein online hai",
+                        "● Online in ${activity.groupName}" + if (open != null) "  \u2022  Tap to open" else "",
                         style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.primary
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = if (open != null) Modifier.clickable { open(activity.groupId) } else Modifier
                     )
                 }
                 Row(
@@ -132,6 +136,14 @@ fun ProfileDialog(
                     val shownGroup = group?.group
                     if (group != null && shownGroup != null) {
                         GroupModeration(
+                            group = shownGroup,
+                            supervisors = group.supervisors,
+                            myUid = myUid.orEmpty(),
+                            targetUid = uid,
+                            targetName = card.name,
+                            onDone = onDismiss
+                        )
+                        AuthorityPowers(
                             group = shownGroup,
                             supervisors = group.supervisors,
                             myUid = myUid.orEmpty(),

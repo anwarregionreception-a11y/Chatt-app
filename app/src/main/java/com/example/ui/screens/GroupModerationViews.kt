@@ -210,6 +210,9 @@ fun AvatarActions(
                     onDone = onDismiss,
                     onAnnounce = { send(it) }
                 )
+                if (myName != null) {
+                    AuthorityPowers(group, supervisors, myUid, targetUid, targetName, onDismiss)
+                }
                 OutlinedButton(onClick = onProfile, modifier = Modifier.fillMaxWidth()) {
                     Text("Profile dekhein")
                 }

@@ -50,8 +50,18 @@ fun ChatsTab(
     onDeclineFriend: (String) -> Unit,
     onSendFriendRequest: (String) -> Unit,
     onOpenSuggestions: () -> Unit,
+    onOpenGroup: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val viewModel = LocalAppViewModel.current
+    // Complaints about authority kicks in the groups this user owns
+    val complaints = rememberLive("complaints", currentUser.id) {
+        viewModel.powers.observeComplaints(currentUser.id)
+    }.data.orEmpty()
+    var showComplaints by remember { mutableStateOf(false) }
+    if (showComplaints) {
+        ComplaintsInbox(complaints, onOpenGroup) { showComplaints = false }
+    }
     var search by remember { mutableStateOf("") }
     var showAddFriendDialog by remember { mutableStateOf(false) }
     var selectedProfileUser by remember { mutableStateOf<UserEntity?>(null) }
@@ -95,6 +105,19 @@ fun ChatsTab(
                     onClick = onOpenSystemInbox
                 ) {
                     Icon(Icons.Filled.Shield, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                }
+            }
+
+            if (complaints.isNotEmpty()) {
+                item {
+                    val fresh = complaints.count { it.status == "open" }
+                    PersonRow(
+                        name = "(System)",
+                        subtitle = "Kick complaints" + if (fresh > 0) " \u2022 $fresh new" else "",
+                        onClick = { showComplaints = true }
+                    ) {
+                        Icon(Icons.Filled.Gavel, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                    }
                 }
             }
 

@@ -1,6 +1,9 @@
 package com.example.data.remote
 
+import com.example.data.local.AppConstants
+import com.example.domain.AuthorityEngine
 import com.google.firebase.Timestamp
+import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.Source
@@ -54,6 +57,11 @@ class CloudModerationService {
     /** Appoints a supervisor, or changes their permissions. Group owner only. */
     suspend fun saveSupervisor(groupId: String, supervisor: Supervisor): Result<Unit> = cloudCall {
         withTimeout(CLOUD_TIMEOUT_MS) {
+            if (FirebaseAuth.getInstance().currentUser?.uid != AppConstants.OWNER_UID) {
+                check(AuthorityEngine.canBeSupervisor(levelOf(supervisor.uid))) {
+                    "A supervisor needs Authority Level 2"
+                }
+            }
             // The name must be the one the member joined with
             val member = inGroup(groupId, "members", supervisor.uid).get().await()
             check(member.exists()) { "Yeh user group ka member nahi hai" }
@@ -135,6 +143,7 @@ class CloudModerationService {
                 }
                 asOwner -> "$targetName kick ho gaya. Whitelist mein hai, dobara aa sakta hai."
                 kicks >= MAX_WHITE_KICKS -> {
+                    checkMayBlacklist(targetUid, asOwner)
                     batch.delete(white.reference)
                     batch.set(inGroup(groupId, "blacklist", targetUid), blackData(targetName, byUid))
                     "$targetName 3 dafa kick hua: ab 15 din ke liye blacklist mein hai."
@@ -158,6 +167,7 @@ class CloudModerationService {
         asOwner: Boolean
     ): Result<String> = cloudCall {
         withTimeout(CLOUD_TIMEOUT_MS * 2) {
+            checkMayBlacklist(targetUid, asOwner)
             val white = inGroup(groupId, "whitelist", targetUid).get(Source.SERVER).await()
             check(asOwner || !white.exists()) {
                 "Yeh user whitelist mein hai. Pehle whitelist se hatayen."
@@ -224,6 +234,17 @@ class CloudModerationService {
         withTimeout(CLOUD_TIMEOUT_MS) {
             inGroup(groupId, "whitelist", uid).delete().await()
             Unit
+        }
+    }
+
+    /** The level shown on the user's public card. */
+    private suspend fun levelOf(uid: String): Int = AuthorityEngine.getLevel(
+        db.collection("users").document(uid).get(Source.SERVER).await().getLong("authorityCoins") ?: 0L
+    )
+
+    private suspend fun checkMayBlacklist(targetUid: String, asOwner: Boolean) {
+        check(asOwner || !AuthorityEngine.onlyOwnerCanBlacklist(levelOf(targetUid))) {
+            "Only the group owner can blacklist a Level 15 or higher user"
         }
     }
 
