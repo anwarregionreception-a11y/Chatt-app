@@ -1,5 +1,11 @@
 package com.example.ui.components
-
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.border
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -157,41 +163,115 @@ fun RolePill(user: UserEntity, modifier: Modifier = Modifier) {
     }
 }
 
+
 @Composable
 fun UserAvatar(
     name: String,
     imageUri: String?,
     size: Dp = 44.dp,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    authorityCoins: Long = 0L
 ) {
-    val initials = name.trim().split(" ").filter { it.isNotBlank() }.take(2)
-        .joinToString("") { it.first().uppercaseChar().toString() }.ifBlank { "R" }
+    val initials = name.trim().split(" ")
+        .filter { it.isNotBlank() }
+        .take(2)
+        .joinToString("") { it.first().uppercaseChar().toString() }
+        .ifBlank { "R" }
+
     val palette = listOf(
-        Color(0xFF0B6E5B), Color(0xFF2563EB), Color(0xFF9333EA),
-        Color(0xFFD97706), Color(0xFFDC2626), Color(0xFF0D9488)
+        Color(0xFF0B6E5B), Color(0xFF2563EB),
+        Color(0xFF9333EA), Color(0xFFD97706),
+        Color(0xFFDC2626), Color(0xFF0D9488)
     )
+
     val bgColor = palette[kotlin.math.abs(name.hashCode()) % palette.size]
 
+    val level = AuthorityEngine.getLevel(authorityCoins)
+        .coerceIn(1, 16)
+
+    val auraColors = listOf(
+        Color(0xFF64748B), Color(0xFF22C55E),
+        Color(0xFF06B6D4), Color(0xFF3B82F6),
+        Color(0xFF8B5CF6), Color(0xFFD946EF),
+        Color(0xFFEC4899), Color(0xFFEF4444),
+        Color(0xFFF97316), Color(0xFFEAB308),
+        Color(0xFF84CC16), Color(0xFF14B8A6),
+        Color(0xFF0EA5E9), Color(0xFF6366F1),
+        Color(0xFFA855F7), Color(0xFFFFD700)
+    )
+
+    val aura = auraColors[level - 1]
+
+    val pulse = rememberInfiniteTransition(label = "avatarAura")
+
+    val pulseScale by pulse.animateFloat(
+        initialValue = 1f,
+        targetValue = 1.07f,
+        animationSpec = infiniteRepeatable(
+            tween(1000 + level * 45),
+            RepeatMode.Reverse
+        ),
+        label = "auraScale"
+    )
+
+    val pulseAlpha by pulse.animateFloat(
+        initialValue = 0.55f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            tween(900 + level * 35),
+            RepeatMode.Reverse
+        ),
+        label = "auraAlpha"
+    )
+
     Box(
-        modifier = modifier
-            .size(size)
-            .clip(CircleShape)
-            .background(bgColor),
+        modifier = modifier.size(size),
         contentAlignment = Alignment.Center
     ) {
-        if (!imageUri.isNullOrBlank()) {
-            AsyncImage(
-                model = imageUri,
-                contentDescription = "$name profile picture",
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize()
-            )
-        } else {
-            Text(
-                text = initials,
-                color = Color.White,
-                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
-            )
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    scaleX = pulseScale
+                    scaleY = pulseScale
+                }
+                .clip(CircleShape)
+                .background(aura.copy(alpha = 0.16f * pulseAlpha))
+                .border(
+                    2.dp,
+                    aura.copy(alpha = pulseAlpha),
+                    CircleShape
+                )
+        )
+
+        Box(
+            modifier = Modifier
+                .size(size * 0.88f)
+                .clip(CircleShape)
+                .background(bgColor)
+                .border(
+                    1.5.dp,
+                    aura.copy(alpha = pulseAlpha),
+                    CircleShape
+                ),
+            contentAlignment = Alignment.Center
+        ) {
+            if (!imageUri.isNullOrBlank()) {
+                AsyncImage(
+                    model = imageUri,
+                    contentDescription = "$name profile picture",
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+            } else {
+                Text(
+                    text = initials,
+                    color = Color.White,
+                    style = MaterialTheme.typography.titleSmall.copy(
+                        fontWeight = FontWeight.Bold
+                    )
+                )
+            }
         }
     }
 }
