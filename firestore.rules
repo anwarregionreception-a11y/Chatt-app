@@ -405,29 +405,7 @@ service cloud.firestore {
              == get(/databases/$(database)/documents/backgrounds/$(request.resource.data.bgId)).data.price
           && request.resource.data.days
              == get(/databases/$(database)/documents/backgrounds/$(request.resource.data.bgId)).data.days
-          && paidFor(purchaseId, request.resource.data.price);
-      }
-
-      // Who stands on the stage of the group, and where.
-      match /stage/{userId} {
-        allow read: if signedIn()
-          && (isOwner() || hasStaffRole('MODERATOR') || isMember(groupId));
-        allow create, update: if isSelf(userId)
-          && isMember(groupId)
-          && !isKicked(groupId)
-          && request.resource.data.keys().hasOnly(['name', 'x', 'at', 'since'])
-          && request.resource.data.name
-             == get(/databases/$(database)/documents/groups/$(groupId)/members/$(userId)).data.name
-          && request.resource.data.x is number
-          && request.resource.data.x >= -100
-          && request.resource.data.x <= 5
-          && request.resource.data.at == request.time
-          // "since" is when the user took this place: set on arriving and on moving.
-          && (request.resource.data.since == request.time
-              || (resource != null && request.resource.data.since == resource.data.get('since', null)));
-        allow delete: if signedIn()
-          && (request.auth.uid == userId || isOwner() || managesGroup(groupId)
-              || supervisorMay(groupId, 'kick'));
+          && paidFor('bg/' + groupId + '/' + purchaseId, request.resource.data.price);
       }
 
       // Supervisors of the group and what each of them may do. Set by the group owner.
@@ -600,7 +578,8 @@ service cloud.firestore {
       let before = get(/databases/$(database)/documents/wallets/$(request.auth.uid)).data;
       let after = getAfter(/databases/$(database)/documents/wallets/$(request.auth.uid)).data;
       return after.coins <= before.coins - 200 && after.lastGroupId == groupId
-        && after.get('lastPurchase', '') == before.get('lastPurchase', '');
+        && after.get('lastPurchase', '') == before.get('lastPurchase', '')
+        && after.authority == before.authority;
     }
 
     function isMember(groupId) {
@@ -757,11 +736,13 @@ service cloud.firestore {
       allow write: if isOwner();
     }
 
-    // The coins of one purchase: the wallet names the purchase, so they cannot pay for two.
-    function paidFor(purchaseId, price) {
+    // The coins of one purchase: the wallet names the purchase (kind and id), so one payment
+    // cannot pay for two things.
+    function paidFor(purchase, price) {
       let before = get(/databases/$(database)/documents/wallets/$(request.auth.uid)).data;
       let after = getAfter(/databases/$(database)/documents/wallets/$(request.auth.uid)).data;
-      return after.coins == before.coins - price && after.lastPurchase == purchaseId;
+      return after.coins == before.coins - price && after.lastPurchase == purchase
+        && after.authority == before.authority;
     }
 
     // ---------------------------------------------------------------- Avatars, shop
@@ -796,7 +777,7 @@ service cloud.firestore {
           && request.resource.data.name.size() <= 40
           && avatarOffer(request.resource.data.itemId, request.resource.data.price,
                          request.resource.data.days)
-          && paidFor(purchaseId, request.resource.data.price);
+          && paidFor('avatar/' + purchaseId, request.resource.data.price);
       }
     }
 
@@ -828,6 +809,58 @@ service cloud.firestore {
         && getAfter(/databases/$(database)/documents/avatars/$(request.auth.uid)/purchases/$(purchaseId)).data.itemId
            == request.resource.data.itemId
         && getAfter(/databases/$(database)/documents/avatars/$(request.auth.uid)/purchases/$(purchaseId)).data.price
+           == request.resource.data.price;
+    }
+
+    // ---------------------------------------------------------------- Gifts
+
+    // The gift shop (the small picture is inside the record).
+    match /gifts/{itemId} {
+      allow read: if signedIn();
+      allow write: if isOwner();
+    }
+
+    // Bought gifts. "holder" is the one person who has the gift. Giving it to a friend only
+    // changes the holder, so a gift can never be in two places.
+    match /ownedGifts/{giftId} {
+      allow read: if signedIn();
+      allow create: if signedIn()
+        && request.resource.data.keys().hasOnly(['holder', 'itemId', 'name', 'price', 'at'])
+        && request.resource.data.holder == request.auth.uid
+        && request.resource.data.at == request.time
+        && get(/databases/$(database)/documents/gifts/$(request.resource.data.itemId)).data.enabled == true
+        && request.resource.data.name
+           == get(/databases/$(database)/documents/gifts/$(request.resource.data.itemId)).data.name
+        && request.resource.data.price
+           == get(/databases/$(database)/documents/gifts/$(request.resource.data.itemId)).data.price
+        && request.resource.data.price > 0
+        && paidFor('gift/' + giftId, request.resource.data.price);
+      allow update: if signedIn()
+        && resource.data.holder == request.auth.uid
+        && request.resource.data.diff(resource.data).affectedKeys()
+           .hasOnly(['holder', 'from', 'fromName', 'pairId', 'at'])
+        && request.resource.data.holder != request.auth.uid
+        && request.resource.data.from == request.auth.uid
+        && request.resource.data.fromName
+           == get(/databases/$(database)/documents/users/$(request.auth.uid)).data.name
+        && request.resource.data.at == request.time
+        && isFriendPair(request.resource.data.pairId, request.auth.uid, request.resource.data.holder);
+      allow delete: if signedIn() && (resource.data.holder == request.auth.uid || isOwner());
+    }
+
+    // One sale record per gift bought, for the Owner.
+    match /giftSales/{purchaseId} {
+      allow read: if isOwner();
+      allow create: if signedIn()
+        && request.resource.data.keys().hasOnly(['userId', 'itemId', 'price', 'at'])
+        && request.resource.data.userId == request.auth.uid
+        && request.resource.data.at == request.time
+        && !exists(/databases/$(database)/documents/ownedGifts/$(purchaseId))
+        && getAfter(/databases/$(database)/documents/ownedGifts/$(purchaseId)).data.holder
+           == request.auth.uid
+        && getAfter(/databases/$(database)/documents/ownedGifts/$(purchaseId)).data.itemId
+           == request.resource.data.itemId
+        && getAfter(/databases/$(database)/documents/ownedGifts/$(purchaseId)).data.price
            == request.resource.data.price;
     }
 

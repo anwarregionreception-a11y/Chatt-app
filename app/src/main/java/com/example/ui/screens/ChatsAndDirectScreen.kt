@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -418,15 +419,19 @@ fun DirectChatScreen(
             }
         }
     ) { padding ->
+        val listState = rememberLazyListState()
+        val newestFirst = messages.asReversed()
+        Box(modifier = Modifier.fillMaxSize().padding(padding)) {
         LazyColumn(
+            state = listState,
+            reverseLayout = true,
             modifier = Modifier
                 .fillMaxSize()
-                .padding(padding)
                 .padding(horizontal = 14.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
             contentPadding = PaddingValues(vertical = 12.dp)
         ) {
-            items(messages, key = { it.id }) { msg ->
+            items(newestFirst, key = { it.id }) { msg ->
                 val isMine = msg.senderId == currentUser.id
                 Box(
                     modifier = Modifier.fillMaxWidth(),
@@ -460,6 +465,8 @@ fun DirectChatScreen(
                     }
                 }
             }
+        }
+        FollowNewest(listState, newestFirst.firstOrNull()?.id, newestFirst.firstOrNull()?.senderId == currentUser.id)
         }
     }
 

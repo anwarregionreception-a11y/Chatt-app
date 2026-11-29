@@ -1,0 +1,171 @@
+package com.example.data.remote
+
+import com.google.firebase.firestore.Blob
+import com.google.firebase.firestore.FieldValue
+import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.Query
+import com.google.firebase.firestore.SetOptions
+import com.google.firebase.firestore.Source
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.withTimeout
+
+/** A gift in the shop. The small picture is kept in the same record. */
+class Gift(
+    val id: String,
+    val name: String,
+    val price: Long,
+    val enabled: Boolean,
+    val image: ByteArray?
+)
+
+/** One gift that a user holds. The same record follows the gift when it is given away. */
+data class OwnedGift(val id: String, val itemId: String, val name: String, val fromName: String, val at: Long)
+
+data class GiftSale(val itemId: String, val price: Long)
+
+/**
+ * Gifts (see firestore.rules):
+ *   gifts/{itemId}       -> the shop, filled by the Owner
+ *   ownedGifts/{id}      -> a bought gift; "holder" is the one person who has it now
+ *   giftSales/{id}       -> one record per purchase, for the Owner
+ */
+class CloudGiftService {
+    private val db = FirebaseFirestore.getInstance()
+    private val shop = db.collection("gifts")
+    private val owned = db.collection("ownedGifts")
+    private val sales = db.collection("giftSales")
+
+    fun observeShop(): Flow<Live<List<Gift>>> =
+        shop.live { snapshot ->
+            snapshot.documents.mapNotNull { doc ->
+                val name = doc.getString("name") ?: return@mapNotNull null
+                Gift(
+                    id = doc.id,
+                    name = name,
+                    price = doc.getLong("price") ?: 1L,
+                    enabled = doc.getBoolean("enabled") ?: true,
+                    image = doc.getBlob("image")?.toBytes()
+                )
+            }.sortedBy { it.name.lowercase() }
+        }
+
+    fun observeOwned(uid: String): Flow<Live<List<OwnedGift>>> =
+        owned.whereEqualTo("holder", uid).limit(OWNED_LIMIT).live { snapshot ->
+            snapshot.documents.mapNotNull { doc ->
+                val itemId = doc.getString("itemId") ?: return@mapNotNull null
+                OwnedGift(
+                    id = doc.id,
+                    itemId = itemId,
+                    name = doc.getString("name").orEmpty(),
+                    fromName = doc.getString("fromName").orEmpty(),
+                    at = doc.timeOf("at")
+                )
+            }.sortedByDescending { it.at }
+        }
+
+    /** A gift stays for life. The coins are taken in the same write. */
+    suspend fun buy(uid: String, item: Gift): Result<Unit> = cloudCall {
+        withTimeout(CLOUD_TIMEOUT_MS * 3) {
+            val wallet = db.collection("wallets").document(uid)
+            val coins = wallet.get(Source.SERVER).await().getLong("coins") ?: 0L
+            check(coins >= item.price) { "Aap ke paas itne coins nahi hain. Chahiye: ${item.price}" }
+            val gift = owned.document()
+            db.runBatch { batch ->
+                batch.set(
+                    gift,
+                    mapOf(
+                        "holder" to uid,
+                        "itemId" to item.id,
+                        "name" to item.name,
+                        "price" to item.price,
+                        "at" to FieldValue.serverTimestamp()
+                    )
+                )
+                batch.set(
+                    sales.document(gift.id),
+                    mapOf(
+                        "userId" to uid,
+                        "itemId" to item.id,
+                        "price" to item.price,
+                        "at" to FieldValue.serverTimestamp()
+                    )
+                )
+                batch.update(
+                    wallet,
+                    mapOf("coins" to FieldValue.increment(-item.price), "lastPurchase" to "gift/${gift.id}")
+                )
+            }.await()
+            Unit
+        }
+    }
+
+    /** Gives a gift to a friend. Only the holder changes, so exactly one person ever has it. */
+    suspend fun give(fromUid: String, toUid: String, giftId: String): Result<Unit> = cloudCall {
+        withTimeout(CLOUD_TIMEOUT_MS * 2) {
+            val myName = db.collection("users").document(fromUid).get().await().getString("name")
+                ?: error("Aap ka profile online nahi mila")
+            owned.document(giftId).update(
+                mapOf(
+                    "holder" to toUid,
+                    "from" to fromUid,
+                    "fromName" to myName,
+                    "pairId" to listOf(fromUid, toUid).sorted().joinToString("_"),
+                    "at" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Unit
+        }
+    }
+
+    suspend fun delete(giftId: String): Result<Unit> = cloudCall {
+        withTimeout(CLOUD_TIMEOUT_MS) {
+            owned.document(giftId).delete().await()
+            Unit
+        }
+    }
+
+    // ------------------------------------------------------------ Owner
+
+    suspend fun saveItem(
+        id: String?,
+        name: String,
+        price: Long,
+        enabled: Boolean,
+        image: ByteArray?
+    ): Result<Unit> = cloudCall {
+        val cleanName = name.trim().take(40)
+        require(cleanName.isNotBlank()) { "Gift ka naam likhein" }
+        require(price >= 1L) { "Price kam az kam 1 coin ho" }
+        require(id != null || image != null) { "Picture chunein" }
+        withTimeout(CLOUD_TIMEOUT_MS * 3) {
+            val ref = if (id == null) shop.document() else shop.document(id)
+            val data = mutableMapOf<String, Any>("name" to cleanName, "price" to price, "enabled" to enabled)
+            if (image != null) data["image"] = Blob.fromBytes(image)
+            ref.set(data, SetOptions.merge()).await()
+            Unit
+        }
+    }
+
+    /** A gift that was ever bought cannot be deleted; it can only be disabled. */
+    suspend fun deleteItem(id: String): Result<Unit> = cloudCall {
+        withTimeout(CLOUD_TIMEOUT_MS * 2) {
+            val sold = sales.whereEqualTo("itemId", id).limit(1).get().await()
+            check(sold.isEmpty) { "Yeh gift khareeda ja chuka hai. Isay delete nahi, sirf disable karein." }
+            shop.document(id).delete().await()
+            Unit
+        }
+    }
+
+    suspend fun loadSales(): Result<List<GiftSale>> = cloudCall {
+        withTimeout(CLOUD_TIMEOUT_MS * 2) {
+            sales.orderBy("at", Query.Direction.DESCENDING).limit(SALES_LIMIT).get().await().documents.map {
+                GiftSale(it.getString("itemId").orEmpty(), it.getLong("price") ?: 0L)
+            }
+        }
+    }
+
+    private companion object {
+        const val OWNED_LIMIT = 200L
+        const val SALES_LIMIT = 500L
+    }
+}

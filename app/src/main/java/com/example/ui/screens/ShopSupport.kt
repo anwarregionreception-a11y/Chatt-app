@@ -94,19 +94,7 @@ object AvatarImageProcessor {
 
     /** Returns the full picture and the small preview. */
     fun process(context: Context, uri: Uri): Pair<ByteArray, ByteArray> {
-        val resolver = context.contentResolver
-        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
-        require(bounds.outWidth > 0 && bounds.outHeight > 0) { "Picture parh nahi sakay" }
-
-        var sample = 1
-        while (maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= MAX_H * 2) sample *= 2
-        val options = BitmapFactory.Options().apply {
-            inSampleSize = sample
-            inPreferredConfig = Bitmap.Config.ARGB_8888
-        }
-        val source = resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, options) }
-            ?: error("Picture parh nahi sakay")
+        val source = decode(context, uri, MAX_H)
 
         val trimmed = trim(source)
         val full = fit(trimmed, MAX_W, MAX_H)
@@ -114,7 +102,24 @@ object AvatarImageProcessor {
         return compress(full, FULL_MAX_BYTES) to compress(thumb, THUMB_MAX_BYTES)
     }
 
-    private fun trim(bitmap: Bitmap): Bitmap {
+    /** Reads a picture, shrunk while loading to about twice [target]. */
+    internal fun decode(context: Context, uri: Uri, target: Int): Bitmap {
+        val resolver = context.contentResolver
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+        require(bounds.outWidth > 0 && bounds.outHeight > 0) { "Picture parh nahi sakay" }
+
+        var sample = 1
+        while (maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= target * 2) sample *= 2
+        val options = BitmapFactory.Options().apply {
+            inSampleSize = sample
+            inPreferredConfig = Bitmap.Config.ARGB_8888
+        }
+        return resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, options) }
+            ?: error("Picture parh nahi sakay")
+    }
+
+    internal fun trim(bitmap: Bitmap): Bitmap {
         val row = IntArray(bitmap.width)
         var left = bitmap.width
         var right = -1
@@ -135,7 +140,7 @@ object AvatarImageProcessor {
         return Bitmap.createBitmap(bitmap, left, top, right - left + 1, bottom - top + 1)
     }
 
-    private fun fit(bitmap: Bitmap, maxWidth: Int, maxHeight: Int): Bitmap {
+    internal fun fit(bitmap: Bitmap, maxWidth: Int, maxHeight: Int): Bitmap {
         val scale = minOf(maxWidth.toFloat() / bitmap.width, maxHeight.toFloat() / bitmap.height)
         return Bitmap.createScaledBitmap(
             bitmap,
@@ -143,6 +148,17 @@ object AvatarImageProcessor {
             (bitmap.height * scale).toInt().coerceAtLeast(1),
             true
         )
+    }
+}
+
+/** A gift picture becomes small (at most 192 x 192) with its see-through parts kept. */
+object GiftImageProcessor {
+    private const val SIZE = 192
+    private const val MAX_BYTES = 25_000
+
+    fun process(context: Context, uri: Uri): ByteArray {
+        val trimmed = AvatarImageProcessor.trim(AvatarImageProcessor.decode(context, uri, SIZE))
+        return compress(AvatarImageProcessor.fit(trimmed, SIZE, SIZE), MAX_BYTES)
     }
 }
 

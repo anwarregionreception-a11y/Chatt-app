@@ -416,7 +416,14 @@ private fun AuthenticatedNavHost(
         }
 
         composable(Routes.AVATAR) {
-            AvatarScreen(currentUser = user, onBack = { navController.popBackStack() })
+            val friendIds = friendRelations.filter { it.status == "ACCEPTED" }
+                .map { if (it.userA == user.id) it.userB else it.userA }.toSet()
+            AvatarScreen(
+                currentUser = user,
+                friends = allUsers.filter { it.id in friendIds && it.id != user.id }
+                    .sortedBy { it.name.lowercase() },
+                onBack = { navController.popBackStack() }
+            )
         }
 
         composable(Routes.ANNOUNCEMENTS) {

@@ -137,7 +137,7 @@ fun MenuTab(
             MenuActionCard(
                 icon = Icons.Filled.Store,
                 title = "Shop",
-                subtitle = "Avatar khareedein",
+                subtitle = "Costume aur Gifts",
                 onClick = onOpenShop,
                 testTag = "menu_shop"
             )

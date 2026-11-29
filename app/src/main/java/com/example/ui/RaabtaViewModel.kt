@@ -16,8 +16,11 @@ import com.example.data.remote.CloudAccountService
 import com.example.data.remote.CloudAuthService
 import com.example.data.remote.CloudChatService
 import com.example.data.remote.CloudCommunityService
+import com.example.data.remote.CloudGiftService
 import com.example.data.remote.CloudGroupService
+import com.example.data.remote.CloudStageService
 import com.example.data.remote.CloudStoreService
+import com.example.room.StageRoom
 import com.example.data.remote.CloudPresenceService
 import com.example.data.remote.CloudUser
 import com.example.data.remote.PresenceUser
@@ -69,6 +72,8 @@ class RaabtaViewModel(application: Application) : AndroidViewModel(application) 
     val groups = CloudGroupService()
     val community = CloudCommunityService()
     val store = CloudStoreService()
+    val stage = CloudStageService()
+    val gifts = CloudGiftService()
     val moderation = com.example.data.remote.CloudModerationService()
     private val accounts = AccountStore(application)
     private val notices = application.getSharedPreferences("notices", Context.MODE_PRIVATE)
@@ -569,6 +574,7 @@ class RaabtaViewModel(application: Application) : AndroidViewModel(application) 
         viewModelScope.launch {
             _authState.value = AuthUiState(isLoading = true)
             syncJob?.cancel()
+            StageRoom.leave(getApplication<Application>())
             cloud.signIn(saved.email, password)
                 .onSuccess {
                     openSession(it)
@@ -651,6 +657,7 @@ class RaabtaViewModel(application: Application) : AndroidViewModel(application) 
 
     private fun signOutToLogin() {
         syncJob?.cancel()
+        StageRoom.leave(getApplication<Application>())
         _currentUserId.value?.let { account.clearActivity(it) }
         cloud.signOut()
         resetAccountState()

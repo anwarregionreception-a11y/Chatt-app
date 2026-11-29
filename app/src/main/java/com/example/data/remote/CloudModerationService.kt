@@ -124,7 +124,6 @@ class CloudModerationService {
             val batch = db.batch()
             batch.delete(member)
             batch.update(group(groupId), counter(targetUid))
-            batch.delete(inGroup(groupId, "stage", targetUid))
             if (asOwner) batch.delete(inGroup(groupId, "supervisors", targetUid))
             val message = when {
                 !white.exists() -> {
@@ -172,7 +171,6 @@ class CloudModerationService {
                 batch.delete(member)
                 batch.update(group(groupId), counter(targetUid))
                 if (asOwner) {
-                    batch.delete(inGroup(groupId, "stage", targetUid))
                     batch.delete(inGroup(groupId, "supervisors", targetUid))
                 }
             }

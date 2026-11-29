@@ -172,7 +172,7 @@ fun AvatarAdmin() {
 }
 
 @Composable
-private fun DigitsField(
+fun DigitsField(
     label: String,
     value: String,
     length: Int,

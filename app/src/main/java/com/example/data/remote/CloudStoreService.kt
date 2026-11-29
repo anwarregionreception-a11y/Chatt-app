@@ -84,17 +84,11 @@ data class AvatarPurchase(
 
 data class AvatarSale(val itemId: String, val price: Long)
 
-/**
- * A person standing on a group's stage. [x] is the wanted position of the left edge, in stage
- * widths from the left (below 0 for new arrivals, who stand first); [since] is when they
- * arrived or last moved.
- */
-data class StagePerson(val uid: String, val name: String, val x: Double, val at: Long, val since: Long)
 
 const val DAY_MS = 24L * 60L * 60L * 1000L
 
 /**
- * Favourite groups, recently visited groups, avatars, the group stage and the shops.
+ * Favourite groups, recently visited groups, avatars and the shops.
  *
  * Firestore layout (see firestore.rules):
  *   groups/{id}/favorites/{uid}          -> one record per favourite
@@ -105,7 +99,6 @@ const val DAY_MS = 24L * 60L * 60L * 1000L
  *   avatars/{uid}/purchases/{id}         -> bought avatars
  *   avatarShop/{id}, avatarImages/{id}   -> avatars uploaded by the Owner
  *   avatarSales/{purchaseId}             -> sale records for the Owner's reports
- *   groups/{id}/stage/{uid}              -> who stands on the stage, and where
  *   backgrounds/{id}                     -> catalogue entry with a small preview
  *   backgroundImages/{id}                -> the full picture, loaded only when needed
  *   bgSales/{purchaseId}                 -> sale records for the Owner's reports
@@ -295,7 +288,10 @@ class CloudStoreService {
                 // The purchase id in the wallet ties these coins to this purchase only
                 batch.update(
                     wallet,
-                    mapOf("coins" to FieldValue.increment(-item.price), "lastPurchase" to purchase.id)
+                    mapOf(
+                        "coins" to FieldValue.increment(-item.price),
+                        "lastPurchase" to "bg/$groupId/${purchase.id}"
+                    )
                 )
             }.await()
             activateNow(groupId, purchase.id)
@@ -468,7 +464,7 @@ class CloudStoreService {
                 )
                 batch.update(
                     wallet,
-                    mapOf("coins" to FieldValue.increment(-item.price), "lastPurchase" to purchase.id)
+                    mapOf("coins" to FieldValue.increment(-item.price), "lastPurchase" to "avatar/${purchase.id}")
                 )
             }.await()
             putOn(uid, purchase.id)
@@ -567,49 +563,6 @@ class CloudStoreService {
         }
     }
 
-    // ------------------------------------------------------------ Stage
-
-    fun observeStage(groupId: String): Flow<Live<List<StagePerson>>> =
-        group(groupId).collection("stage").orderBy("at", Query.Direction.DESCENDING).limit(STAGE_LIMIT)
-            .live { snapshot ->
-                snapshot.documents.mapNotNull { doc ->
-                    val name = doc.getString("name") ?: return@mapNotNull null
-                    StagePerson(
-                        doc.id, name, doc.getDouble("x") ?: 0.0,
-                        doc.timeOf("at"), doc.timeOf("since")
-                    )
-                }
-            }
-
-    /** Arrives on the stage, or moves to another place on it. */
-    suspend fun standOnStage(groupId: String, uid: String, name: String, x: Double): Result<Unit> = cloudCall {
-        withTimeout(CLOUD_TIMEOUT_MS) {
-            group(groupId).collection("stage").document(uid).set(
-                mapOf(
-                    "name" to name,
-                    "x" to x.coerceIn(MIN_STAGE_X, MAX_STAGE_X),
-                    "at" to FieldValue.serverTimestamp(),
-                    "since" to FieldValue.serverTimestamp()
-                )
-            ).await()
-            Unit
-        }
-    }
-
-    /** Says "still here" without changing the place. */
-    suspend fun stayOnStage(groupId: String, uid: String): Result<Unit> = cloudCall {
-        withTimeout(CLOUD_TIMEOUT_MS) {
-            group(groupId).collection("stage").document(uid)
-                .update("at", FieldValue.serverTimestamp()).await()
-            Unit
-        }
-    }
-
-    /** Not suspending, so that it also runs while a screen is closing. */
-    fun leaveStage(groupId: String, uid: String) {
-        group(groupId).collection("stage").document(uid).delete()
-    }
-
     // ------------------------------------------------------------ Mapping
 
     private fun DocumentSnapshot.toItem(): BackgroundItem? {
@@ -639,9 +592,6 @@ class CloudStoreService {
     }
 
     companion object {
-        private const val STAGE_LIMIT = 30L
-        private const val MIN_STAGE_X = -100.0
-        private const val MAX_STAGE_X = 5.0
         const val DEFAULT_DAYS = 15L
         private const val VISIT_LIMIT = 30L
         private const val PURCHASE_LIMIT = 50L

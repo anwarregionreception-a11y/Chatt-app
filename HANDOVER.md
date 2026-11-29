@@ -103,7 +103,7 @@ account deletion, report/block, and Google Play Billing for selling coins.
 - Group Info screen (tap the group name): stats, favourite, weather (free: simple/snow/rain), edit info, Buy Background, My Backgrounds.
 - Shop (Menu > Shop): free weather + paid backgrounds. Catalogue in backgrounds/{id} (small preview) and backgroundImages/{id} (picture, 720x480 WebP, made on the Owner's phone by BackgroundImageProcessor).
 - Purchase = one batch: coins taken, groups/{id}/purchases/{pid}, bgSales/{pid}; then the group is updated with bgId/bgPid/bgUntil. Expiry is bgUntil; after it the free blank stage shows again (no job needed).
-- Stage sits below the messages (720x312, hidden while the keyboard is open). It shows people who are in the group now (groups/{id}/stage/{uid}: name, x, at); places are in x.
+- Stage sits below the messages (720x312, hidden while the keyboard is open). Who is in the room lives in the Realtime Database (stage/{groupId}/{uid}: n, x, s; rules in database.rules.json). onDisconnect removes a person about a minute after the connection is lost.
 - Avatars: avatars/{uid}.n is the free choice, once for life. Other avatars cost coins for some days (built-in: 1 coin, 15 days; Owner uploads in avatarShop/avatarImages, sales in avatarSales). Expiry falls back to the free one.
 - Every purchase writes wallets/{uid}.lastPurchase so one payment cannot cover two purchases.
 - Profile has bio (no links) and gender. Sign-up suggests a free User ID from the email or name.
@@ -111,6 +111,12 @@ account deletion, report/block, and Google Play Billing for selling coins.
 - Not built: server-side expiry notifications and Cloud Functions (free plan), per-group online counts in the switcher list, Group Activity and Group Statistics screens.
 - The latest code is on branch spin-wheel-owner-wallet (newer than firebase-phase-1). Publish its firestore.rules.
 - Security rules have not been tested with an emulator or reviewed independently.
-- Tapping an avatar opens actions: greetings (message with toId, highlighted for that user), supervisor, kick, blacklist, whitelist, profile, Move (buttons or tap on the stage). Newest arrivals stand first with a teleport effect; the stage scrolls sideways. Crown = group owner, star = supervisor.
+- Tapping an avatar opens actions: greetings (message with toId, highlighted for that user), supervisor, kick, blacklist, whitelist, profile, and others at the same spot. A member swipes left or right on the stage to move (overlap allowed). x = -1 means "just arrived": newest first from the left. Arrivals teleport in; departures teleport out with "X left the group" over the chat. Crown = group owner, star = supervisor.
 - Group Settings (from Group Info): supervisors with permissions kick/black/white; blacklist 15 days; whitelist permanent, third supervisor kick blacklists. A kicked user who is not whitelisted waits 1 hour (our choice; REJOIN_WAIT_MS).
-- Menu > Shop sells avatars only; group backgrounds are bought from Group Info; weather is only in Group Info.
+- Menu > Shop has two tabs: Costume (avatars) and Gifts. Group backgrounds are bought from Group Info; weather is only in Group Info.
+- Room presence: com.example.room.StageRoom (one room at a time, outside the screens) plus RoomService (foreground service, quiet notification, partial wake lock). Leaving: exit button, other group, "Group chhorein", logout or account switch, app swiped away, removed or kicked.
+- Gifts: gifts/{itemId} (shop, small WebP inside, Owner panel tab "Gifts"), ownedGifts/{id} (holder; giving to an accepted friend changes only the holder), giftSales/{id}. Gifts show small in the profile Info.
+- Wallet.lastPurchase names the kind and id ("avatar/..", "bg/group/..", "gift/.."), so one payment cannot buy two things.
+- Chats follow new messages (ChatFollow.kt); a reader of older messages is not moved.
+- Setup needed once: create the Realtime Database in us-central1, publish database.rules.json there, and publish firestore.rules. Spark plan limit: 100 simultaneous Realtime Database connections.
+- Realtime Database rules cannot check group membership; the app shows only members. The branch claude-stage-costumes-gifts is an unmerged parallel attempt; its ideas were reworked here.

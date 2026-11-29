@@ -9,6 +9,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.example.data.local.AppConstants
 import com.example.data.remote.CloudGroup
+import com.example.data.remote.StagePerson
 import com.example.data.remote.Supervisor
 
 /** What a user may do in a group. [manages] is the group owner or the app Owner. */
@@ -153,8 +154,9 @@ fun AvatarActions(
     myName: String?,
     targetUid: String,
     targetName: String,
+    nearby: List<StagePerson>,
+    onSwitch: (StagePerson) -> Unit,
     onProfile: () -> Unit,
-    onMove: () -> Unit,
     onDismiss: () -> Unit
 ) {
     val viewModel = LocalAppViewModel.current
@@ -202,9 +204,12 @@ fun AvatarActions(
                 OutlinedButton(onClick = onProfile, modifier = Modifier.fillMaxWidth()) {
                     Text("Profile dekhein")
                 }
-                if (myName != null) {
-                    Button(onClick = onMove, modifier = Modifier.fillMaxWidth()) {
-                        Text("↔ Move (apna avatar)")
+                if (nearby.isNotEmpty()) {
+                    Text("Isi jagah aur:", style = MaterialTheme.typography.labelLarge)
+                    nearby.forEach { other ->
+                        TextButton(onClick = { onSwitch(other) }, modifier = Modifier.fillMaxWidth()) {
+                            Text(other.name)
+                        }
                     }
                 }
             }

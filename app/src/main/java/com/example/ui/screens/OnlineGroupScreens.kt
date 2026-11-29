@@ -6,6 +6,10 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material.icons.automirrored.filled.ExitToApp
+import com.example.data.remote.StagePerson
+import com.example.room.StageRoom
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -27,10 +31,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.repeatOnLifecycle
 import com.example.data.local.AppConstants
 import com.example.data.local.FriendRelationEntity
 import com.example.data.remote.CloudGroup
@@ -51,6 +52,7 @@ fun OnlineGroupsTab(onOpenGroup: (String) -> Unit, modifier: Modifier = Modifier
     )
     val isOwner = myUid == AppConstants.OWNER_UID
     var showCreate by remember { mutableStateOf(false) }
+    val room by StageRoom.current.collectAsStateWithLifecycle()
 
     Box(modifier = modifier.fillMaxSize()) {
         LazyColumn(
@@ -88,6 +90,13 @@ fun OnlineGroupsTab(onOpenGroup: (String) -> Unit, modifier: Modifier = Modifier
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
+                            if (room?.groupId == group.id) {
+                                Text(
+                                    "\u25CF Aap yahan online hain",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
                         }
                     }
                 }
@@ -172,29 +181,19 @@ fun OnlineGroupScreen(
     var showMembers by remember { mutableStateOf(false) }
     var showSwitcher by remember { mutableStateOf(false) }
     var selected by remember { mutableStateOf<Pair<String, String>?>(null) }
+    val context = LocalContext.current
+    val room by StageRoom.current.collectAsStateWithLifecycle()
+    // The stage can be read by members and staff only
+    val seesStage = member != null || isAppOwner || isModerator
+    val roomView = key(seesStage) {
+        if (seesStage) rememberRoomView(groupId) else RoomView(null, null)
+    }
+    val scene = rememberStageScene(groupId, roomView.people)
     val supervisors = rememberLive(groupId) { viewModel.moderation.observeSupervisors(groupId) }.data.orEmpty()
-    val online = rememberLoad(groupId) { viewModel.store.onlineIn(groupId) }.data
 
     // Remember the visit, for the "Last visited" list
     LaunchedEffect(group?.id) {
         if (group != null) viewModel.store.recordVisit(myUid, group.id, group.name)
-    }
-
-    // Tell others which public group this user is in while the screen is open
-    if (group != null && group.isPublic && member != null) {
-        val lifecycleOwner = LocalLifecycleOwner.current
-        LaunchedEffect(groupId, myUid, lifecycleOwner) {
-            lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
-                try {
-                    while (true) {
-                        viewModel.account.setActivity(myUid, groupId, group.name)
-                        delay(5L * 60L * 1000L)
-                    }
-                } finally {
-                    viewModel.account.clearActivity(myUid)
-                }
-            }
-        }
     }
 
     Scaffold(
@@ -210,7 +209,7 @@ fun OnlineGroupScreen(
                         Text(group?.name ?: "Group", style = MaterialTheme.typography.titleMedium, maxLines = 1)
                         if (group != null) {
                             Text(
-                                "${group.memberCount} members" + (online?.let { " • $it online" } ?: ""),
+                                "${group.memberCount} members" + (roomView.people?.let { " • ${it.size} online" } ?: ""),
                                 style = MaterialTheme.typography.labelSmall
                             )
                         }
@@ -219,6 +218,14 @@ fun OnlineGroupScreen(
                 actions = {
                     IconButton(onClick = { showSwitcher = true }) {
                         Icon(Icons.Filled.RocketLaunch, contentDescription = "Group Switcher")
+                    }
+                    if (room?.groupId == groupId) {
+                        IconButton(onClick = {
+                            StageRoom.leave(context)
+                            onBack()
+                        }) {
+                            Icon(Icons.AutoMirrored.Filled.ExitToApp, contentDescription = "Room se bahar")
+                        }
                     }
                     if (member != null || isAppOwner || isModerator) {
                         IconButton(onClick = { showMembers = true }) {
@@ -242,6 +249,8 @@ fun OnlineGroupScreen(
                     isStaff = isAppOwner || isModerator,
                     canDelete = manages || isModerator,
                     supervisors = supervisors,
+                    roomView = roomView,
+                    scene = scene,
                     onOpenProfile = { uid, name ->
                         viewModel.rememberPerson(uid, name)
                         selected = uid to name
@@ -353,6 +362,8 @@ private fun GroupMessages(
     isStaff: Boolean,
     canDelete: Boolean,
     supervisors: List<Supervisor>,
+    roomView: RoomView,
+    scene: StageScene,
     onOpenProfile: (String, String) -> Unit
 ) {
     val viewModel = LocalAppViewModel.current
@@ -389,83 +400,93 @@ private fun GroupMessages(
 
     val context = LocalContext.current
     val me = myUid.orEmpty()
-    val place = remember(group.id, me) { StagePlace(context, me, group.id) }
-    if (memberName != null && me.isNotEmpty()) StagePresence(group.id, me, memberName, place)
-    var actionFor by remember { mutableStateOf<Pair<String, String>?>(null) }
+    val room by StageRoom.current.collectAsStateWithLifecycle()
+    // Members stand on the stage until they leave the room, also with other screens open
+    if (memberName != null && me.isNotEmpty()) {
+        LaunchedEffect(group.id, me, memberName) {
+            StageRoom.enter(context, me, memberName, group.id, group.name, group.isPublic)
+        }
+    }
+    var actionFor by remember { mutableStateOf<Pair<StagePerson, List<StagePerson>>?>(null) }
+    val listState = rememberLazyListState()
+    val newest = messages.data?.firstOrNull()
     // The keyboard needs the room, so the stage hides while typing
     val typing = WindowInsets.ime.getBottom(LocalDensity.current) > 0
 
     Column(modifier = Modifier.fillMaxSize().imePadding()) {
-        LazyColumn(
-            modifier = Modifier.weight(1f).fillMaxWidth(),
-            contentPadding = PaddingValues(12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-            reverseLayout = true
-        ) {
-            liveStatus(messages, "Abhi koi message nahi")
-            items(messages.data.orEmpty(), key = { it.id }) { message ->
-                val mine = message.senderId == myUid
-                val forMe = !mine && message.toId.isNotBlank() && message.toId == myUid
-                Box(
-                    modifier = Modifier.fillMaxWidth(),
-                    contentAlignment = if (mine) Alignment.CenterEnd else Alignment.CenterStart
-                ) {
-                    Surface(
-                        shape = RoundedCornerShape(16.dp),
-                        color = when {
-                            forMe -> MaterialTheme.colorScheme.primaryContainer
-                            mine -> ChatSentBubble
-                            else -> MaterialTheme.colorScheme.surface
-                        },
-                        border = if (forMe) BorderStroke(2.dp, Color(0xFFFFD76A)) else null,
-                        tonalElevation = 1.dp,
-                        modifier = Modifier.widthIn(max = 300.dp)
+        Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+            LazyColumn(
+                state = listState,
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                reverseLayout = true
+            ) {
+                liveStatus(messages, "Abhi koi message nahi")
+                items(messages.data.orEmpty(), key = { it.id }) { message ->
+                    val mine = message.senderId == myUid
+                    val forMe = !mine && message.toId.isNotBlank() && message.toId == myUid
+                    Box(
+                        modifier = Modifier.fillMaxWidth(),
+                        contentAlignment = if (mine) Alignment.CenterEnd else Alignment.CenterStart
                     ) {
-                        Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
-                            if (!mine) {
-                                Text(
-                                    message.senderName,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.clickable {
-                                        onOpenProfile(message.senderId, message.senderName)
-                                    }
-                                )
-                            }
-                            if (forMe) {
-                                Text(
-                                    "\u2728 Aap ke liye",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = Color(0xFFFFD76A)
-                                )
-                                Text(
-                                    message.text,
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = MaterialTheme.colorScheme.onPrimaryContainer
-                                )
-                            } else {
-                                Text(message.text, color = MaterialTheme.colorScheme.onSurface)
-                            }
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(
-                                    formatTime(message.sentAt),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                                if (canDelete && !mine) {
-                                    IconButton(
-                                        onClick = {
-                                            viewModel.runAction("Message delete ho gaya") {
-                                                viewModel.groups.deleteMessage(group.id, message.id)
-                                            }
-                                        },
-                                        modifier = Modifier.size(28.dp)
-                                    ) {
-                                        Icon(
-                                            Icons.Filled.Delete,
-                                            contentDescription = "Delete",
-                                            modifier = Modifier.size(16.dp)
-                                        )
+                        Surface(
+                            shape = RoundedCornerShape(16.dp),
+                            color = when {
+                                forMe -> MaterialTheme.colorScheme.primaryContainer
+                                mine -> ChatSentBubble
+                                else -> MaterialTheme.colorScheme.surface
+                            },
+                            border = if (forMe) BorderStroke(2.dp, Color(0xFFFFD76A)) else null,
+                            tonalElevation = 1.dp,
+                            modifier = Modifier.widthIn(max = 300.dp)
+                        ) {
+                            Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+                                if (!mine) {
+                                    Text(
+                                        message.senderName,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.clickable {
+                                            onOpenProfile(message.senderId, message.senderName)
+                                        }
+                                    )
+                                }
+                                if (forMe) {
+                                    Text(
+                                        "\u2728 Aap ke liye",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = Color(0xFFFFD76A)
+                                    )
+                                    Text(
+                                        message.text,
+                                        style = MaterialTheme.typography.titleMedium,
+                                        color = MaterialTheme.colorScheme.onPrimaryContainer
+                                    )
+                                } else {
+                                    Text(message.text, color = MaterialTheme.colorScheme.onSurface)
+                                }
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(
+                                        formatTime(message.sentAt),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    if (canDelete && !mine) {
+                                        IconButton(
+                                            onClick = {
+                                                viewModel.runAction("Message delete ho gaya") {
+                                                    viewModel.groups.deleteMessage(group.id, message.id)
+                                                }
+                                            },
+                                            modifier = Modifier.size(28.dp)
+                                        ) {
+                                            Icon(
+                                                Icons.Filled.Delete,
+                                                contentDescription = "Delete",
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -473,15 +494,27 @@ private fun GroupMessages(
                     }
                 }
             }
+            FollowNewest(listState, newest?.id, newest?.senderId == me)
+            DepartureNotices(scene, Modifier.align(Alignment.TopCenter).padding(top = 6.dp))
+        }
+        if (!typing && memberName != null && room?.groupId != group.id) {
+            // After leaving from the notification while this screen stayed open
+            TextButton(
+                onClick = {
+                    StageRoom.enter(context, me, memberName, group.id, group.name, group.isPublic)
+                },
+                modifier = Modifier.align(Alignment.CenterHorizontally)
+            ) { Text("Stage par wapas aayen") }
         }
         if (!typing) {
             GroupStage(
                 group = group,
                 myUid = me,
                 myName = memberName,
-                place = place,
+                room = roomView,
+                scene = scene,
                 supervisors = supervisors,
-                onAvatarClick = { uid, name -> actionFor = uid to name },
+                onAvatarClick = { person, nearby -> actionFor = person to nearby },
                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
             )
         }
@@ -524,21 +557,19 @@ private fun GroupMessages(
         }
     }
 
-    actionFor?.let { (uid, name) ->
+    actionFor?.let { (person, nearby) ->
         AvatarActions(
             group = group,
             supervisors = supervisors,
             myUid = me,
             myName = memberName,
-            targetUid = uid,
-            targetName = name,
+            targetUid = person.uid,
+            targetName = person.name,
+            nearby = nearby,
+            onSwitch = { other -> actionFor = other to (nearby - other + person) },
             onProfile = {
                 actionFor = null
-                onOpenProfile(uid, name)
-            },
-            onMove = {
-                actionFor = null
-                place.moving = true
+                onOpenProfile(person.uid, person.name)
             },
             onDismiss = { actionFor = null }
         )
@@ -570,6 +601,7 @@ private fun MembersDialog(
     onDismiss: () -> Unit
 ) {
     val viewModel = LocalAppViewModel.current
+    val context = LocalContext.current
     val members = rememberLive(group.id) { viewModel.groups.observeMembers(group.id) }
     val requests = if (manages && !group.isPublic) {
         rememberLive(group.id) { viewModel.groups.observeRequests(group.id) }.data.orEmpty()
@@ -621,6 +653,8 @@ private fun MembersDialog(
         dismissButton = {
             if (amMember && group.ownerUid != myUid) {
                 TextButton(onClick = {
+                    // Leave the stage first, so others see the departure
+                    if (StageRoom.current.value?.groupId == group.id) StageRoom.leave(context)
                     viewModel.runAction("Aap ne group chhor diya") { me ->
                         viewModel.groups.removeMember(group.id, me)
                     }

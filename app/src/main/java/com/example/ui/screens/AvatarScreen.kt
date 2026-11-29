@@ -10,6 +10,9 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import com.example.data.remote.Gift
+import com.example.data.remote.OwnedGift
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -33,7 +36,7 @@ private val builtInAvatars = (1..AvatarLooks.COUNT).map { number ->
  * of days. Afterwards the free one comes back by itself.
  */
 @Composable
-fun AvatarScreen(currentUser: UserEntity, onBack: () -> Unit) {
+fun AvatarScreen(currentUser: UserEntity, friends: List<UserEntity>, onBack: () -> Unit) {
     val viewModel = LocalAppViewModel.current
     val myUid by viewModel.currentUserId.collectAsStateWithLifecycle()
     val me = myUid ?: return
@@ -54,7 +57,38 @@ fun AvatarScreen(currentUser: UserEntity, onBack: () -> Unit) {
     var confirm by remember { mutableStateOf<AvatarItem?>(null) }
     var busy by remember { mutableStateOf(false) }
 
+    // 0: Costume, 1: Gifts
+    var section by rememberSaveable { mutableIntStateOf(0) }
+    var showMyGifts by rememberSaveable { mutableStateOf(false) }
+    val giftShop = rememberLive("gift_shop") { viewModel.gifts.observeShop() }
+    val myGifts = rememberLive(me) { viewModel.gifts.observeOwned(me) }
+    var buyGift by remember { mutableStateOf<Gift?>(null) }
+    var giveGift by remember { mutableStateOf<OwnedGift?>(null) }
+    var deleteGift by remember { mutableStateOf<OwnedGift?>(null) }
+
     ListPage(title = "Shop", onBack = onBack) {
+        item {
+            TabRow(selectedTabIndex = section) {
+                listOf("Costume", "Gifts").forEachIndexed { index, title ->
+                    Tab(selected = section == index, onClick = { section = index }, text = { Text(title) })
+                }
+            }
+        }
+        if (section == 1) {
+            giftSection(
+                shop = giftShop,
+                mine = myGifts,
+                showMine = showMyGifts,
+                coins = currentUser.walletCoins.toLong(),
+                busy = busy,
+                onShowMine = { showMyGifts = it },
+                onBuy = { buyGift = it },
+                onGive = { giveGift = it },
+                onDelete = { deleteGift = it }
+            )
+            return@ListPage
+        }
+
         val avatar = state.data
         if (avatar == null) {
             item {
@@ -101,7 +135,7 @@ fun AvatarScreen(currentUser: UserEntity, onBack: () -> Unit) {
             }
         }
         item {
-            Text("Doosre Avatar", style = MaterialTheme.typography.titleMedium)
+            Text("Costume", style = MaterialTheme.typography.titleMedium)
             Text("Aap ke coins: ${currentUser.walletCoins}", style = MaterialTheme.typography.bodySmall)
         }
         shop.error?.let { error -> item { Text(error, color = MaterialTheme.colorScheme.error) } }
@@ -150,6 +184,43 @@ fun AvatarScreen(currentUser: UserEntity, onBack: () -> Unit) {
                 }
             }
         }
+    }
+
+    buyGift?.let { gift ->
+        AlertDialog(
+            onDismissRequest = { buyGift = null },
+            title = { Text("Gift khareedein?") },
+            text = { Text("${gift.name}\n${gift.price} Coin") },
+            confirmButton = {
+                Button(onClick = {
+                    buyGift = null
+                    if (!busy) {
+                        busy = true
+                        viewModel.runAction("Gift Mere Gifts mein aa gaya") { uid ->
+                            viewModel.gifts.buy(uid, gift).also { busy = false }
+                        }
+                    }
+                }) { Text("Khareedein") }
+            },
+            dismissButton = { TextButton(onClick = { buyGift = null }) { Text("Cancel") } }
+        )
+    }
+
+    giveGift?.let { gift -> GiveGiftDialog(gift, me, friends) { giveGift = null } }
+
+    deleteGift?.let { gift ->
+        AlertDialog(
+            onDismissRequest = { deleteGift = null },
+            title = { Text("Gift delete karein?") },
+            text = { Text("${gift.name} hamesha ke liye hat jayega. Coins wapas nahi milte.") },
+            confirmButton = {
+                Button(onClick = {
+                    deleteGift = null
+                    viewModel.runAction("Gift delete ho gaya") { viewModel.gifts.delete(gift.id) }
+                }) { Text("Delete") }
+            },
+            dismissButton = { TextButton(onClick = { deleteGift = null }) { Text("Cancel") } }
+        )
     }
 
     chooseFree?.let { number ->

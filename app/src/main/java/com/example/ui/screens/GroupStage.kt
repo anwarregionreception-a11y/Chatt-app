@@ -1,6 +1,5 @@
 package com.example.ui.screens
 
-import android.content.Context
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -8,21 +7,20 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
-import androidx.compose.material3.OutlinedButton
+import androidx.compose.foundation.systemGestureExclusion
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
+import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -36,20 +34,22 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.compose.LocalLifecycleOwner
-import androidx.lifecycle.repeatOnLifecycle
-import com.example.data.remote.CloudAccountService
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.remote.CloudGroup
 import com.example.data.remote.StagePerson
 import com.example.data.remote.Supervisor
 import com.example.domain.AvatarLooks
+import com.example.room.StageRoom
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.sin
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.launch
 
 private val StageGold = Color(0xFFFFD76A)
 private val TeleportBlue = Color(0xFF7FE7FF)
@@ -59,126 +59,168 @@ const val STAGE_RATIO = 720f / 312f
 
 private val AVATAR_HEIGHT = 93.dp
 private val AVATAR_WIDTH = 62.dp
-/** The least distance between two avatars, so that nobody is hidden behind another. */
+/** The usual distance between people who have just arrived. */
 private val AVATAR_GAP = 46.dp
-private const val RETURN_WINDOW_MS = 2L * 60L * 1000L
+/** People already in the room when the screen opens do not teleport in again. */
 private const val SETTLING_MS = 3000L
-/** 1 January 2026; later arrivals get a smaller place number, so they stand further left. */
-private const val PLACE_EPOCH_MS = 1_767_225_600_000L
+private const val ARRIVING_MS = 8000L
+private const val DEPARTURE_MS = 4000L
+private const val OFFLINE_HINT_MS = 8000L
+private const val MOVE_SEND_MS = 150L
 
-/** The user's own state on one group's stage. */
-class StagePlace(context: Context, uid: String, groupId: String) {
-    private val prefs = context.getSharedPreferences("stage", Context.MODE_PRIVATE)
-    private val key = "${uid}_$groupId"
+/** Who is on a stage, and why it may be incomplete. [people] is null while loading. */
+data class RoomView(val people: List<StagePerson>?, val problem: String?)
 
-    /** True while the user is choosing a new place. */
-    var moving by mutableStateOf(false)
-
-    /** People already shown, so that the teleport plays only for new arrivals. */
-    val present = mutableSetOf<String>()
-    val openedAt = System.currentTimeMillis()
-
-    /** The newest arrival stands first; a short absence keeps the old place. */
-    fun arrivalPlace(): Double {
-        val now = System.currentTimeMillis()
-        val away = now - prefs.getLong("left_$key", 0L)
-        if (away < RETURN_WINDOW_MS && prefs.contains("place_$key")) {
-            return Double.fromBits(prefs.getLong("place_$key", 0L))
-        }
-        return -((now - PLACE_EPOCH_MS) / 1000.0) * 0.0000003
-    }
-
-    fun rememberPlace(x: Double) {
-        prefs.edit().putLong("place_$key", x.toBits())
-            .putLong("left_$key", System.currentTimeMillis()).apply()
-    }
-
-    var lastX = 0.0
-}
-
-/**
- * Keeps the user on the stage while the group chat is open (also while the keyboard hides the
- * stage), and takes them off when it closes.
- */
+/** The live stage of a group. Only real members are shown, under their member names. */
 @Composable
-fun StagePresence(groupId: String, uid: String, name: String, place: StagePlace) {
+fun rememberRoomView(groupId: String): RoomView {
     val viewModel = LocalAppViewModel.current
-    val lifecycleOwner = LocalLifecycleOwner.current
-    LaunchedEffect(groupId, uid, name, lifecycleOwner) {
-        lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            try {
-                place.lastX = place.arrivalPlace()
-                viewModel.store.standOnStage(groupId, uid, name, place.lastX)
-                while (true) {
-                    delay(5L * 60L * 1000L)
-                    if (viewModel.store.stayOnStage(groupId, uid).isFailure) {
-                        viewModel.store.standOnStage(groupId, uid, name, place.lastX)
-                    }
-                }
-            } finally {
-                place.rememberPlace(place.lastX)
-                place.moving = false
-                viewModel.store.leaveStage(groupId, uid)
+
+    var denied by remember(groupId) { mutableStateOf(false) }
+    val raw by remember(groupId) {
+        viewModel.stage.observe(groupId).catch {
+            denied = true
+            emit(emptyList())
+        }
+    }.collectAsStateWithLifecycle<List<StagePerson>?>(initialValue = null)
+
+    val connected by remember { viewModel.stage.observeConnected() }
+        .collectAsStateWithLifecycle(initialValue = false)
+    var offline by remember { mutableStateOf(false) }
+    LaunchedEffect(connected) {
+        offline = false
+        if (!connected) {
+            delay(OFFLINE_HINT_MS)
+            offline = true
+        }
+    }
+
+    // Empty name: not a member
+    val names = remember(groupId) { mutableStateMapOf<String, String>() }
+    raw?.forEach { person ->
+        key(person.uid) {
+            val membership = rememberLive(groupId, person.uid) {
+                viewModel.groups.observeMembership(groupId, person.uid)
+            }.data
+            if (membership != null) {
+                SideEffect { names[person.uid] = membership.value?.name.orEmpty() }
             }
         }
     }
+
+    val people = raw?.mapNotNull { person ->
+        names[person.uid]?.takeIf { it.isNotEmpty() }?.let { person.copy(name = it) }
+    }
+    val problem = when {
+        denied -> "Live stage band hai: Realtime Database ke rules Publish karein."
+        offline -> "Live stage se connection nahi (internet ya Realtime Database check karein)."
+        else -> null
+    }
+    return RoomView(people, problem)
+}
+
+/** Someone who has just left, shown for a moment while teleporting away. */
+data class Departure(val person: StagePerson, val place: Float, val number: Long)
+
+/** What one group screen remembers about its stage, for arrivals and departures. */
+class StageScene {
+    val openedAt = System.currentTimeMillis()
+
+    /** People already drawn, so the teleport plays only for new arrivals. */
+    val present = mutableSetOf<String>()
+
+    /** Where each person was last drawn, 0 (left) to 1 (right). */
+    val drawn = mutableMapOf<String, Float>()
+
+    val departures: SnapshotStateList<Departure> = mutableStateListOf()
+    private var last = emptyMap<String, StagePerson>()
+    private var count = 0L
+
+    /** Takes the newest list and returns those who have just left. */
+    fun update(people: List<StagePerson>): List<Departure> {
+        val current = people.associateBy { it.uid }
+        departures.removeAll { it.person.uid in current }
+        val left = last.values.filter { it.uid !in current }
+            .map { Departure(it, drawn[it.uid] ?: 0f, ++count) }
+        left.forEach { present.remove(it.person.uid) }
+        departures.addAll(left)
+        last = current
+        return left
+    }
+}
+
+@Composable
+fun rememberStageScene(groupId: String, people: List<StagePerson>?): StageScene {
+    val scene = remember(groupId) { StageScene() }
+    val scope = rememberCoroutineScope()
+    LaunchedEffect(scene, people) {
+        if (people == null) return@LaunchedEffect
+        scene.update(people).forEach { departure ->
+            scope.launch {
+                delay(DEPARTURE_MS)
+                scene.departures.remove(departure)
+            }
+        }
+    }
+    return scene
+}
+
+/** "Anwar left the group", shown over the chat for a moment. */
+@Composable
+fun DepartureNotices(scene: StageScene, modifier: Modifier = Modifier) {
+    Column(
+        modifier = modifier,
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        scene.departures.takeLast(3).forEach { departure ->
+            Text(
+                "${departure.person.name} left the group",
+                color = TeleportBlue,
+                fontSize = 12.sp,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(Color(0xDD000000))
+                    .padding(horizontal = 10.dp, vertical = 3.dp)
+            )
+        }
+    }
 }
 
 /**
- * Where each avatar is drawn (left edges, in dp). Wanted places are kept where possible;
- * avatars that would hide each other are spread out. A crowd wider than the stage scrolls.
+ * Where everyone is drawn (left edges, in dp). A person who has moved stands exactly there, even
+ * over others. Those who only arrived line up from the left, the newest first.
  */
-private fun spread(wanted: List<Float>, viewport: Float, width: Float, gap: Float): List<Float> {
-    if (wanted.isEmpty()) return wanted
-    val places = wanted.toMutableList()
-    for (i in places.indices) {
-        val least = if (i == 0) 0f else places[i - 1] + gap
-        places[i] = maxOf(places[i], least)
-    }
-    // Pull people back from beyond the right edge
-    var limit = maxOf(viewport - width, gap * (places.size - 1))
-    for (i in places.indices.reversed()) {
-        places[i] = minOf(places[i], limit)
-        limit = places[i] - gap
-    }
+private fun placesFor(people: List<StagePerson>, travel: Float): Map<String, Float> {
+    val arrived = people.filter { it.x < 0f }.sortedByDescending { it.since }
+    val step = if (arrived.size > 1) minOf(AVATAR_GAP.value, travel / (arrived.size - 1)) else 0f
+    val places = mutableMapOf<String, Float>()
+    arrived.forEachIndexed { index, person -> places[person.uid] = index * step }
+    people.filter { it.x >= 0f }.forEach { places[it.uid] = it.x * travel }
     return places
 }
 
 /**
- * The place number that draws an avatar at [target]: between the numbers of the people drawn
- * on its left and right. [others] are everyone else with the position they are drawn at.
- */
-private fun placeFor(target: Float, others: List<Pair<StagePerson, Float>>, viewport: Float): Double {
-    val left = others.lastOrNull { it.second < target }?.first
-    val right = others.firstOrNull { it.second >= target }?.first
-    val x = target.toDouble() / viewport
-    return when {
-        right != null && x >= right.x ->
-            if (left != null) (left.x + right.x) / 2 else right.x - 0.01
-        left != null && x <= left.x ->
-            if (right != null) (left.x + right.x) / 2 else left.x + 0.002
-        else -> x
-    }
-}
-
-/**
  * The chat stage of a group: the active background (blank by default), the group's weather and
- * the avatars of the people who are in the group now. Swiping looks along the stage. Tapping
- * an avatar opens its actions; a member moves with the buttons under the stage or by tapping
- * a place while moving. [myName] is null for visitors, who only watch.
+ * the avatars of the people who are in the room now. A member swipes left or right anywhere on
+ * the stage to move their own avatar. Tapping an avatar opens its actions; [onAvatarClick] also
+ * gets the others standing at the same spot. [myName] is null for visitors, who only watch.
  */
 @Composable
 fun GroupStage(
     group: CloudGroup,
     myUid: String,
     myName: String?,
-    place: StagePlace,
+    room: RoomView,
+    scene: StageScene,
     supervisors: List<Supervisor>,
-    onAvatarClick: (String, String) -> Unit,
+    onAvatarClick: (StagePerson, List<StagePerson>) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val viewModel = LocalAppViewModel.current
     val context = LocalContext.current
+    val current by StageRoom.current.collectAsStateWithLifecycle()
+    val inRoom = myName != null && current?.groupId == group.id
 
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) {
@@ -195,142 +237,163 @@ fun GroupStage(
         picture = if (active) PictureCache.background(context, viewModel.store, group.bgId) else null
     }
 
-    val stage = rememberLive(group.id) { viewModel.store.observeStage(group.id) }
-    // Left to right; of two people wanting one spot, the later one stands first
-    val people = stage.data.orEmpty()
-        .filter { it.uid == myUid || now - it.at < CloudAccountService.ACTIVITY_WINDOW_MS }
-        .sortedWith(compareBy<StagePerson> { it.x }.thenByDescending { it.since })
-    val mine = people.indexOfFirst { it.uid == myUid }
-    if (mine >= 0) place.lastX = people[mine].x
-    if (stage.data != null) place.present.retainAll(people.map { it.uid }.toSet())
+    // Where my finger has put my avatar, while swiping
+    var dragX by remember(group.id) { mutableStateOf<Float?>(null) }
 
-    // Moves my avatar so that it is drawn at [target] (dp from the left)
-    fun moveTo(target: Float, places: List<Float>, viewport: Float) {
-        val name = myName ?: return
-        val others = people.zip(places).filter { it.first.uid != myUid }
-        place.lastX = placeFor(target, others, viewport)
-        val chosen = place.lastX
-        viewModel.runAction { me -> viewModel.store.standOnStage(group.id, me, name, chosen) }
+    var hint by remember(group.id) { mutableStateOf(true) }
+    LaunchedEffect(group.id) {
+        delay(6000L)
+        hint = false
     }
 
-    Column(modifier = modifier.fillMaxWidth()) {
-        BoxWithConstraints(
-            modifier = Modifier
-                .fillMaxWidth()
-                .aspectRatio(STAGE_RATIO)
-                .clip(RoundedCornerShape(16.dp))
-                .background(Color(0xFF0B0B12))
-                .border(1.dp, StageGold.copy(alpha = 0.5f), RoundedCornerShape(16.dp))
-        ) {
-            val viewport = maxWidth.value
-            val places = spread(
-                people.map { (it.x * viewport).toFloat() },
-                viewport, AVATAR_WIDTH.value, AVATAR_GAP.value
-            )
-            val contentWidth = maxOf(viewport, (places.lastOrNull() ?: 0f) + AVATAR_WIDTH.value).dp
-            // A tap always uses the latest positions
-            val tapMove by rememberUpdatedState<(Float) -> Unit> { moveTo(it, places, viewport) }
+    var people = room.people.orEmpty()
+    // Without a connection a member still sees their own avatar
+    if (inRoom && room.problem != null && people.none { it.uid == myUid }) {
+        people = people + StagePerson(myUid, myName.orEmpty(), StagePerson.ARRIVED, 0L)
+    }
 
-            picture?.let {
-                Image(
-                    bitmap = it,
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize()
-                )
-            }
-            WeatherLayer(group.weather)
+    BoxWithConstraints(
+        modifier = modifier
+            .fillMaxWidth()
+            .aspectRatio(STAGE_RATIO)
+            .clip(RoundedCornerShape(16.dp))
+            .background(Color(0xFF0B0B12))
+            .border(1.dp, StageGold.copy(alpha = 0.5f), RoundedCornerShape(16.dp))
+    ) {
+        val travel = (maxWidth - AVATAR_WIDTH).value.coerceAtLeast(1f)
+        val travelPx = with(LocalDensity.current) { travel.dp.toPx() }
+        val places = placesFor(people, travel)
+        val myPlace by rememberUpdatedState((places[myUid] ?: 0f) / travel)
 
-            val scroll = rememberScrollState()
-            val density = LocalDensity.current
-            val myLeft = places.getOrNull(mine)
-            LaunchedEffect(place.moving, myLeft) {
-                if (place.moving && myLeft != null) {
-                    val target = with(density) { (myLeft + AVATAR_WIDTH.value / 2 - viewport / 2).dp.toPx() }
-                    scroll.animateScrollTo(target.toInt().coerceAtLeast(0))
-                }
-            }
-
-            Box(modifier = Modifier.fillMaxSize().horizontalScroll(scroll)) {
-                Box(
-                    modifier = Modifier
-                        .width(contentWidth)
-                        .fillMaxHeight()
-                        .pointerInput(place.moving, viewport) {
-                            if (place.moving) {
-                                detectTapGestures { tap ->
-                                    tapMove(tap.x.toDp().value - AVATAR_WIDTH.value / 2)
-                                }
-                            }
-                        }
-                ) {
-                    people.forEachIndexed { index, person ->
-                        key(person.uid) {
-                            val left by animateFloatAsState(
-                                targetValue = places[index], animationSpec = tween(500), label = "walk"
-                            )
-                            val badge = when {
-                                person.uid == group.ownerUid -> "\uD83D\uDC51" // crown
-                                supervisors.any { it.uid == person.uid } -> "\u2B50" // star
-                                else -> ""
-                            }
-                            val arrives = remember {
-                                person.uid !in place.present && (person.uid == myUid ||
-                                    System.currentTimeMillis() - place.openedAt > SETTLING_MS)
-                            }
-                            SideEffect { place.present.add(person.uid) }
-                            var tapped = Modifier.align(Alignment.BottomStart).offset(x = left.dp)
-                            if (!place.moving) {
-                                tapped = tapped.clickable { onAvatarClick(person.uid, person.name) }
-                            }
-                            StageFigure(person.uid, person.name, badge, arrives, now, tapped)
+        val swipe = if (inRoom) {
+            Modifier
+                .systemGestureExclusion()
+                .pointerInput(group.id, travelPx) {
+                    var sentAt = 0L
+                    fun release() {
+                        dragX?.let { StageRoom.moveTo(it) }
+                        dragX = null
+                    }
+                    detectHorizontalDragGestures(
+                        onDragStart = { dragX = myPlace.coerceIn(0f, 1f) },
+                        onDragEnd = { release() },
+                        onDragCancel = { release() }
+                    ) { change, amount ->
+                        change.consume()
+                        val next = ((dragX ?: myPlace) + amount / travelPx).coerceIn(0f, 1f)
+                        dragX = next
+                        // Others see the walk while it happens
+                        val time = change.uptimeMillis
+                        if (time - sentAt >= MOVE_SEND_MS) {
+                            sentAt = time
+                            StageRoom.moveTo(next)
                         }
                     }
+                }
+        } else {
+            Modifier
+        }
+
+        picture?.let {
+            Image(
+                bitmap = it,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
+        }
+        WeatherLayer(group.weather)
+
+        Box(modifier = Modifier.fillMaxSize().then(swipe)) {
+            val ghosts = scene.departures.filter { it.person.uid !in places }
+            // The later arrival is drawn on top; my avatar is on top while I move it
+            val everyone = (people + ghosts.map { it.person })
+                .sortedWith(
+                    compareBy<StagePerson> { if (dragX != null && it.uid == myUid) 1 else 0 }
+                        .thenBy { it.since }
+                )
+            everyone.forEach { person ->
+                key(person.uid) {
+                    val ghost = ghosts.firstOrNull { it.person.uid == person.uid }
+                    val dragging = person.uid == myUid && dragX != null
+                    val target = when {
+                        ghost != null -> ghost.place * travel
+                        dragging -> (dragX ?: 0f) * travel
+                        else -> places[person.uid] ?: 0f
+                    }
+                    if (ghost == null) SideEffect { scene.drawn[person.uid] = target / travel }
+                    val left by animateFloatAsState(
+                        targetValue = target,
+                        animationSpec = if (dragging) snap() else tween(300),
+                        label = "walk"
+                    )
+                    val badge = when {
+                        person.uid == group.ownerUid -> "\uD83D\uDC51" // crown
+                        supervisors.any { it.uid == person.uid } -> "\u2B50" // star
+                        else -> ""
+                    }
+                    val arrives = remember {
+                        val opened = System.currentTimeMillis()
+                        person.uid !in scene.present && ghost == null &&
+                            if (person.uid == myUid) {
+                                opened - StageRoom.enteredAt < ARRIVING_MS
+                            } else {
+                                opened - scene.openedAt > SETTLING_MS
+                            }
+                    }
+                    if (ghost == null) SideEffect { scene.present.add(person.uid) }
+                    var tapped = Modifier.align(Alignment.BottomStart).offset(x = left.dp)
+                    if (ghost == null) {
+                        tapped = tapped.clickable {
+                            val here = people.filter {
+                                it.uid != person.uid &&
+                                    abs((places[it.uid] ?: 0f) - target) < AVATAR_WIDTH.value * 0.7f
+                            }
+                            onAvatarClick(person, here)
+                        }
+                    }
+                    StageFigure(person.uid, person.name, badge, arrives, ghost != null, now, tapped)
                 }
             }
         }
 
-        if (place.moving && mine >= 0) {
-            BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-                val viewport = maxWidth.value
-                val places = spread(
-                    people.map { (it.x * viewport).toFloat() },
-                    viewport, AVATAR_WIDTH.value, AVATAR_GAP.value
-                )
-
-                // One step passes at most one neighbour
-                fun step(direction: Int) {
-                    moveTo(places[mine] + direction * (AVATAR_GAP.value + 1f), places, viewport)
-                }
-
-                Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(onClick = { step(-1) }) { Text("\u25C0 Left") }
-                        Button(onClick = { place.moving = false }) { Text("Ho gaya") }
-                        OutlinedButton(onClick = { step(1) }) { Text("Right \u25B6") }
-                    }
-                    Text("Ya stage par jahan jana ho wahan tap karein", fontSize = 11.sp, color = StageGold)
-                }
-            }
+        val message = room.problem ?: if (hint && inRoom) "\u2194 Swipe karke apna avatar move karein" else null
+        if (message != null) {
+            Text(
+                message,
+                color = StageGold,
+                fontSize = 11.sp,
+                textAlign = TextAlign.Center,
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(6.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(Color(0xAA000000))
+                    .padding(horizontal = 8.dp, vertical = 2.dp)
+            )
         }
     }
 }
 
+/** One avatar. [arrives] plays the teleport in; [leaving] plays it backwards. */
 @Composable
 private fun StageFigure(
     uid: String,
     name: String,
     badge: String,
     arrives: Boolean,
+    leaving: Boolean,
     now: Long,
     modifier: Modifier = Modifier
 ) {
     val viewModel = LocalAppViewModel.current
     val avatar = rememberLive(uid) { viewModel.store.observeAvatar(uid) }.data
     val look = avatar?.look(uid, now) ?: AvatarLooks.builtin(AvatarLooks.defaultNumber(uid))
-    // 0 to 1: the teleport that brings a new arrival
+    // 0: away, 1: here
     val progress = remember { Animatable(if (arrives) 0f else 1f) }
-    LaunchedEffect(Unit) { progress.animateTo(1f, tween(1300, easing = LinearEasing)) }
+    LaunchedEffect(leaving) {
+        progress.animateTo(if (leaving) 0f else 1f, tween(1300, easing = LinearEasing))
+    }
     val shown = ((progress.value - 0.45f) / 0.55f).coerceIn(0f, 1f)
 
     Box(modifier = modifier.width(AVATAR_WIDTH).padding(bottom = 3.dp)) {
@@ -354,7 +417,7 @@ private fun StageFigure(
                     .padding(horizontal = 5.dp)
             )
         }
-        if (progress.value < 1f) {
+        if (progress.value > 0f && progress.value < 1f) {
             Canvas(modifier = Modifier.matchParentSize()) {
                 val p = progress.value
                 val fade = if (p < 0.6f) 1f else (1f - p) / 0.4f
