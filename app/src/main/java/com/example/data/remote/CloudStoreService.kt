@@ -1,6 +1,8 @@
 package com.example.data.remote
 
 import com.example.domain.AvatarLooks
+import com.example.domain.TeleportStyle
+import com.example.domain.Teleports
 import com.google.firebase.Timestamp
 import com.google.firebase.firestore.Blob
 import com.google.firebase.firestore.DocumentSnapshot
@@ -55,8 +57,19 @@ data class Donation(val id: String, val uid: String, val name: String, val coins
 data class VisitedGroup(val groupId: String, val name: String, val at: Long)
 
 /** [free] is the lifetime choice (0 = not chosen yet). A bought avatar replaces it until [until]. */
-data class AvatarState(val free: Int, val activeId: String, val purchaseId: String, val until: Long) {
+data class AvatarState(
+    val free: Int,
+    val activeId: String,
+    val purchaseId: String,
+    val until: Long,
+    val teleportId: String = "",
+    val teleportUntil: Long = 0L
+) {
     fun isBoughtActive(now: Long): Boolean = activeId.isNotBlank() && until > now
+
+    /** The teleport this user appears with: a bought one until it runs out, then the free one. */
+    fun teleport(now: Long): TeleportStyle =
+        (if (teleportUntil > now) Teleports.of(teleportId) else null) ?: Teleports.classic
 
     /** The id of the avatar to show for this user. */
     fun look(uid: String, now: Long): String = when {
@@ -95,6 +108,7 @@ const val DAY_MS = 24L * 60L * 60L * 1000L
  *
  * Firestore layout (see firestore.rules):
  *   groups/{id}/favorites/{uid}          -> one record per favourite
+ *   avatars/{uid}/teleports/{id}         -> bought teleports (the chosen one is in avatars/{uid})
  *   groups/{id}/purchases/{id}           -> bought backgrounds of a group
  *   users/{uid}/favoriteGroups/{groupId} -> the user's own favourite list
  *   users/{uid}/visits/{groupId}         -> recently visited groups
@@ -466,7 +480,9 @@ class CloudStoreService {
                             free = doc.getLong("n")?.toInt() ?: 0,
                             activeId = doc.getString("active").orEmpty(),
                             purchaseId = doc.getString("pid").orEmpty(),
-                            until = doc.timeOf("until")
+                            until = doc.timeOf("until"),
+                            teleportId = doc.getString("tp").orEmpty(),
+                            teleportUntil = doc.timeOf("tpUntil")
                         )
                     )
                 )
@@ -571,6 +587,92 @@ class CloudStoreService {
                 )
             ).await()
             Unit
+        }
+    }
+
+    // ------------------------------------------------------------ Teleports
+
+    fun observeTeleportPurchases(uid: String): Flow<Live<List<AvatarPurchase>>> =
+        db.collection("avatars").document(uid).collection("teleports")
+            .orderBy("boughtAt", Query.Direction.DESCENDING).limit(PURCHASE_LIMIT)
+            .live { snapshot ->
+                snapshot.documents.mapNotNull { doc ->
+                    val itemId = doc.getString("itemId") ?: return@mapNotNull null
+                    AvatarPurchase(doc.id, itemId, doc.getLong("days") ?: 0L, doc.timeOf("boughtAt"))
+                }
+            }
+
+    /** Buys a teleport for its number of days and puts it on. */
+    suspend fun buyTeleport(uid: String, style: TeleportStyle): Result<Unit> = cloudCall {
+        withTimeout(CLOUD_TIMEOUT_MS * 3) {
+            val wallet = db.collection("wallets").document(uid)
+            val coins = wallet.get(Source.SERVER).await().getLong("coins") ?: 0L
+            check(coins >= style.price) { "Aap ke paas itne coins nahi hain. Chahiye: ${style.price}" }
+            val purchase = db.collection("avatars").document(uid).collection("teleports").document()
+            db.runBatch { batch ->
+                batch.set(
+                    purchase,
+                    mapOf(
+                        "itemId" to style.id,
+                        "price" to style.price,
+                        "days" to Teleports.DAYS,
+                        "boughtAt" to FieldValue.serverTimestamp()
+                    )
+                )
+                batch.set(
+                    db.collection("teleportSales").document(purchase.id),
+                    mapOf(
+                        "userId" to uid,
+                        "itemId" to style.id,
+                        "price" to style.price,
+                        "at" to FieldValue.serverTimestamp()
+                    )
+                )
+                batch.update(
+                    wallet,
+                    mapOf(
+                        "coins" to FieldValue.increment(-style.price),
+                        "lastPurchase" to "teleport/${purchase.id}"
+                    )
+                )
+            }.await()
+            putOnTeleport(uid, purchase.id)
+        }
+    }
+
+    suspend fun wearTeleport(uid: String, purchaseId: String): Result<Unit> = cloudCall {
+        withTimeout(CLOUD_TIMEOUT_MS * 2) { putOnTeleport(uid, purchaseId) }
+    }
+
+    private suspend fun putOnTeleport(uid: String, purchaseId: String) {
+        val avatar = db.collection("avatars").document(uid)
+        val doc = avatar.collection("teleports").document(purchaseId).get(Source.SERVER).await()
+        val itemId = doc.getString("itemId") ?: error("Purchase nahi mili")
+        val boughtAt = doc.getTimestamp("boughtAt") ?: error("Purchase ka waqt nahi mila")
+        val until = Timestamp(boughtAt.seconds + (doc.getLong("days") ?: 0L) * 86_400L, boughtAt.nanoseconds)
+        check(until.seconds * 1000L > System.currentTimeMillis()) { "Yeh teleport expire ho chuka hai" }
+        avatar.update(mapOf("tp" to itemId, "tpPid" to purchaseId, "tpUntil" to until)).await()
+    }
+
+    suspend fun wearClassicTeleport(uid: String): Result<Unit> = cloudCall {
+        withTimeout(CLOUD_TIMEOUT_MS) {
+            db.collection("avatars").document(uid).update(
+                mapOf(
+                    "tp" to FieldValue.delete(),
+                    "tpPid" to FieldValue.delete(),
+                    "tpUntil" to FieldValue.delete()
+                )
+            ).await()
+            Unit
+        }
+    }
+
+    /** Owner only: teleports sold, as (number, coins). */
+    suspend fun loadTeleportSales(): Result<Pair<Int, Long>> = cloudCall {
+        withTimeout(CLOUD_TIMEOUT_MS) {
+            val sales = db.collection("teleportSales")
+                .orderBy("at", Query.Direction.DESCENDING).limit(500).get().await()
+            sales.size() to sales.documents.sumOf { it.getLong("price") ?: 0L }
         }
     }
 

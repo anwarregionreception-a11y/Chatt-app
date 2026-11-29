@@ -26,6 +26,7 @@ fun AvatarAdmin() {
     val shop = rememberLive("admin_avatars") { viewModel.store.observeAvatarShop() }
     var refresh by remember { mutableIntStateOf(0) }
     val sales = rememberLoad("admin_avatar_sales", refresh) { viewModel.store.loadAvatarSales() }
+    val teleportSales = rememberLoad("admin_teleport_sales", refresh) { viewModel.store.loadTeleportSales() }.data
 
     var name by remember { mutableStateOf("") }
     var price by remember { mutableStateOf("1") }
@@ -98,6 +99,9 @@ fun AvatarAdmin() {
             "App ke 6 avatars hamesha shop mein hain (1 coin, 15 din).",
             style = MaterialTheme.typography.bodySmall
         )
+        teleportSales?.let { (count, coins) ->
+            Text("Teleport sales: $count   Coins: $coins", style = MaterialTheme.typography.titleSmall)
+        }
         OutlinedButton(onClick = { refresh++ }) { Text("Sales refresh karein") }
         if (shop.data == null && shop.error == null) LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
         shop.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }

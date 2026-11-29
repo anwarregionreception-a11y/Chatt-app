@@ -1,5 +1,12 @@
 package com.example.ui.screens
 
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.flow.first
+import com.example.ui.components.TELEPORT_MS
+import com.example.ui.components.shownAt
+import com.example.ui.components.drawTeleport
+import com.example.domain.Teleports
+import com.example.data.remote.AvatarState
 import com.example.ui.components.AvatarAura
 import com.example.domain.AuthorityEngine
 import androidx.compose.ui.zIndex
@@ -55,20 +62,19 @@ import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.launch
 
 private val StageGold = Color(0xFFFFD76A)
-private val TeleportBlue = Color(0xFF7FE7FF)
 
-/** The stage is the full chat width and 65% of its earlier height; pictures are stored this size. */
-const val STAGE_RATIO = 720f / 312f
+/** The stage is the full chat width; background pictures are stored in this shape. */
+const val STAGE_RATIO = 720f / 400f
 
-private val AVATAR_HEIGHT = 93.dp
-private val AVATAR_WIDTH = 62.dp
+private val AVATAR_HEIGHT = 120.dp
+private val AVATAR_WIDTH = 80.dp
 /** The aura reaches only a little beyond the avatar. */
-private val AURA_WIDTH = 74.dp
-private val AURA_HEIGHT = 84.dp
+private val AURA_WIDTH = 96.dp
+private val AURA_HEIGHT = 108.dp
 /** From the bottom of the stage up to the feet: the room of the name label. */
 private val AURA_LIFT = 14.dp
 /** The usual distance between people who have just arrived. */
-private val AVATAR_GAP = 46.dp
+private val AVATAR_GAP = 58.dp
 /** People already in the room when the screen opens do not teleport in again. */
 private const val SETTLING_MS = 3000L
 private const val ARRIVING_MS = 8000L
@@ -314,8 +320,17 @@ fun GroupStage(
                     // 0: away, 1: here
                     val progress = remember { Animatable(if (arrives) 0f else 1f) }
                     val leaving = ghost != null
+                    val worn = rememberLive(person.uid) { viewModel.store.observeAvatar(person.uid) }
+                    val known by rememberUpdatedState(worn.data != null || worn.error != null)
                     LaunchedEffect(leaving) {
-                        progress.animateTo(if (leaving) 0f else 1f, tween(1300, easing = LinearEasing))
+                        // Wait a moment, so that the arrival plays this person's own teleport
+                        if (arrives && !leaving) {
+                            withTimeoutOrNull(1200L) { snapshotFlow { known }.first { it } }
+                        }
+                        progress.animateTo(
+                            if (leaving) 0f else 1f,
+                            tween(TELEPORT_MS, easing = LinearEasing)
+                        )
                     }
                     val card = rememberLive(person.uid) { viewModel.account.observeCard(person.uid) }.data
                     // Behind every avatar, so that no aura hides a neighbour
@@ -338,7 +353,7 @@ fun GroupStage(
                             onAvatarClick(person, here)
                         }
                     }
-                    StageFigure(person.uid, person.name, badge, progress.value, now, tapped)
+                    StageFigure(person.uid, person.name, badge, worn.data, progress.value, now, tapped)
                 }
             }
         }
@@ -364,21 +379,18 @@ fun GroupStage(
     }
 }
 
-/** How visible a person is while the teleport is at [progress]. */
-private fun shownAt(progress: Float): Float = ((progress - 0.45f) / 0.55f).coerceIn(0f, 1f)
-
 /** One avatar. [progress] runs from 0 (away) to 1 (here) while teleporting. */
 @Composable
 private fun StageFigure(
     uid: String,
     name: String,
     badge: String,
+    avatar: AvatarState?,
     progress: Float,
     now: Long,
     modifier: Modifier = Modifier
 ) {
-    val viewModel = LocalAppViewModel.current
-    val avatar = rememberLive(uid) { viewModel.store.observeAvatar(uid) }.data
+    val teleport = avatar?.teleport(now) ?: Teleports.classic
     val look = avatar?.look(uid, now) ?: AvatarLooks.builtin(AvatarLooks.defaultNumber(uid))
     val shown = shownAt(progress)
 
@@ -404,26 +416,7 @@ private fun StageFigure(
             )
         }
         if (progress > 0f && progress < 1f) {
-            Canvas(modifier = Modifier.matchParentSize()) {
-                val p = progress
-                val fade = if (p < 0.6f) 1f else (1f - p) / 0.4f
-                val beam = size.width * 0.55f * sin((p * PI).toFloat())
-                drawRect(
-                    color = TeleportBlue.copy(alpha = 0.35f * fade),
-                    topLeft = Offset((size.width - beam) / 2f, 0f),
-                    size = Size(beam, size.height)
-                )
-                for (ring in 0..3) {
-                    val rise = (p * 1.6f - ring * 0.18f).coerceIn(0f, 1f)
-                    val width = size.width * 0.8f
-                    drawOval(
-                        color = TeleportBlue.copy(alpha = 0.9f * fade),
-                        topLeft = Offset((size.width - width) / 2f, size.height * (0.88f - rise * 0.8f)),
-                        size = Size(width, size.height * 0.07f),
-                        style = Stroke(width = 3f)
-                    )
-                }
-            }
+            Canvas(modifier = Modifier.matchParentSize()) { drawTeleport(teleport, progress) }
         }
     }
 }

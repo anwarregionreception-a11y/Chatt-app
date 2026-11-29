@@ -35,11 +35,11 @@ object AvatarRes {
 
 /**
  * Turns any picture picked by the Owner into a background of the exact stage size:
- * centre-cropped, resized to 720 x 312, saved as WebP and kept small.
+ * centre-cropped, resized to 720 x 400, saved as WebP and kept small.
  */
 object BackgroundImageProcessor {
     const val STAGE_W = 720
-    const val STAGE_H = 312
+    const val STAGE_H = 400
     private const val THUMB_W = 240
     private const val THUMB_H = 104
     private const val FULL_MAX_BYTES = 180_000

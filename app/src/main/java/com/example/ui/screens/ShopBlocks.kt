@@ -1,0 +1,67 @@
+package com.example.ui.screens
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.*
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+
+/** One block of the shop's front page. */
+data class ShopBlock(val title: String, val picture: String, val count: Int?, val accent: Color)
+
+/** The blocks side by side; [onOpen] gets the position of the tapped one. */
+@Composable
+fun ShopBlocks(blocks: List<ShopBlock>, onOpen: (Int) -> Unit) {
+    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        blocks.forEachIndexed { index, block ->
+            val shape = RoundedCornerShape(22.dp)
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(shape)
+                    .background(
+                        Brush.verticalGradient(listOf(block.accent.copy(alpha = 0.28f), Color(0xFF151520)))
+                    )
+                    .clickable { onOpen(index) }
+                    .testTag("shop_block_$index")
+                    .padding(vertical = 18.dp, horizontal = 4.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Surface(
+                    shape = CircleShape,
+                    color = block.accent.copy(alpha = 0.22f),
+                    border = BorderStroke(1.5.dp, block.accent)
+                ) {
+                    Box(modifier = Modifier.size(58.dp), contentAlignment = Alignment.Center) {
+                        Text(block.picture, fontSize = 28.sp)
+                    }
+                }
+                Text(
+                    block.title,
+                    color = Color.White,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 13.sp,
+                    maxLines = 1
+                )
+                Text(
+                    block.count?.let { "Total $it" } ?: "...",
+                    color = Color.White.copy(alpha = 0.6f),
+                    style = MaterialTheme.typography.labelSmall
+                )
+            }
+        }
+    }
+}

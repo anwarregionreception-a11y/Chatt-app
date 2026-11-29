@@ -842,7 +842,28 @@ service cloud.firestore {
                 && get(/databases/$(database)/documents/avatars/$(userId)/purchases/$(request.resource.data.pid)).data.boughtAt
                    + duration.value(get(/databases/$(database)/documents/avatars/$(userId)/purchases/$(request.resource.data.pid)).data.days, 'd')
                    == request.resource.data.until));
+      // The chosen teleport: a bought one until it runs out, or none for the free one.
+      allow update: if isSelf(userId)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['tp', 'tpPid', 'tpUntil'])
+        && ((request.resource.data.get('tpPid', '') == ''
+             && request.resource.data.get('tp', '') == '')
+            || (get(/databases/$(database)/documents/avatars/$(userId)/teleports/$(request.resource.data.tpPid)).data.itemId
+                  == request.resource.data.tp
+                && get(/databases/$(database)/documents/avatars/$(userId)/teleports/$(request.resource.data.tpPid)).data.boughtAt
+                   + duration.value(get(/databases/$(database)/documents/avatars/$(userId)/teleports/$(request.resource.data.tpPid)).data.days, 'd')
+                   == request.resource.data.tpUntil));
       allow delete: if isOwner();
+
+      match /teleports/{purchaseId} {
+        allow read: if isSelf(userId) || isOwner();
+        allow create: if isSelf(userId)
+          && exists(/databases/$(database)/documents/avatars/$(userId))
+          && request.resource.data.keys().hasOnly(['itemId', 'price', 'days', 'boughtAt'])
+          && request.resource.data.boughtAt == request.time
+          && teleportOffer(request.resource.data.itemId, request.resource.data.price,
+                           request.resource.data.days)
+          && paidFor('teleport/' + purchaseId, request.resource.data.price);
+      }
 
       match /purchases/{purchaseId} {
         allow read: if isSelf(userId) || isOwner();
@@ -865,6 +886,28 @@ service cloud.firestore {
         || (get(/databases/$(database)/documents/avatarShop/$(itemId)).data.enabled == true
             && get(/databases/$(database)/documents/avatarShop/$(itemId)).data.price == price
             && get(/databases/$(database)/documents/avatarShop/$(itemId)).data.days == days);
+    }
+
+    // The 20 teleports of the app (domain/Teleports.kt): fixed prices, 15 days.
+    function teleportOffer(itemId, price, days) {
+      return days == 15
+        && ((itemId in ['tp_01', 'tp_02', 'tp_03', 'tp_04', 'tp_05'] && price == 1)
+            || (itemId in ['tp_06', 'tp_07', 'tp_08', 'tp_09', 'tp_10'] && price == 2)
+            || (itemId in ['tp_11', 'tp_12', 'tp_13', 'tp_14', 'tp_15'] && price == 3)
+            || (itemId in ['tp_16', 'tp_17', 'tp_18', 'tp_19', 'tp_20'] && price == 5));
+    }
+
+    match /teleportSales/{purchaseId} {
+      allow read: if isOwner();
+      allow create: if signedIn()
+        && request.resource.data.keys().hasOnly(['userId', 'itemId', 'price', 'at'])
+        && request.resource.data.userId == request.auth.uid
+        && request.resource.data.at == request.time
+        && !exists(/databases/$(database)/documents/avatars/$(request.auth.uid)/teleports/$(purchaseId))
+        && getAfter(/databases/$(database)/documents/avatars/$(request.auth.uid)/teleports/$(purchaseId)).data.itemId
+           == request.resource.data.itemId
+        && getAfter(/databases/$(database)/documents/avatars/$(request.auth.uid)/teleports/$(purchaseId)).data.price
+           == request.resource.data.price;
     }
 
     match /avatarShop/{itemId} {

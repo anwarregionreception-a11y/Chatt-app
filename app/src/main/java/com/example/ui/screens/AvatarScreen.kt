@@ -2,6 +2,7 @@
 
 package com.example.ui.screens
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
@@ -23,6 +24,8 @@ import com.example.data.local.UserEntity
 import com.example.data.remote.AvatarItem
 import com.example.data.remote.CloudStoreService
 import com.example.domain.AvatarLooks
+import com.example.domain.TeleportStyle
+import com.example.domain.Teleports
 import kotlinx.coroutines.delay
 
 private val AvatarGold = Color(0xFFFFD76A)
@@ -57,8 +60,11 @@ fun AvatarScreen(currentUser: UserEntity, friends: List<UserEntity>, onBack: () 
     var confirm by remember { mutableStateOf<AvatarItem?>(null) }
     var busy by remember { mutableStateOf(false) }
 
-    // 0: Costume, 1: Gifts
-    var section by rememberSaveable { mutableIntStateOf(0) }
+    // -1: the three blocks, 0: Costume, 1: Gifts, 2: Teleportation
+    var section by rememberSaveable { mutableIntStateOf(-1) }
+    BackHandler(enabled = section >= 0) { section = -1 }
+    val teleports = rememberLive(me) { viewModel.store.observeTeleportPurchases(me) }.data.orEmpty()
+    var buyTeleport by remember { mutableStateOf<TeleportStyle?>(null) }
     var showMyGifts by rememberSaveable { mutableStateOf(false) }
     val giftShop = rememberLive("gift_shop") { viewModel.gifts.observeShop() }
     val myGifts = rememberLive(me) { viewModel.gifts.observeOwned(me) }
@@ -66,13 +72,48 @@ fun AvatarScreen(currentUser: UserEntity, friends: List<UserEntity>, onBack: () 
     var giveGift by remember { mutableStateOf<OwnedGift?>(null) }
     var deleteGift by remember { mutableStateOf<OwnedGift?>(null) }
 
-    ListPage(title = "Shop", onBack = onBack) {
-        item {
-            TabRow(selectedTabIndex = section) {
-                listOf("Costume", "Gifts").forEachIndexed { index, title ->
-                    Tab(selected = section == index, onClick = { section = index }, text = { Text(title) })
-                }
+    val title = listOf("Costume", "Gifts", "Teleportation").getOrNull(section) ?: "Shop"
+    // Each page keeps its own scroll position
+    key(section) {
+    ListPage(title = title, onBack = { if (section >= 0) section = -1 else onBack() }) {
+        if (section < 0) {
+            item {
+                Text("Aap ke coins: ${currentUser.walletCoins}", style = MaterialTheme.typography.titleMedium)
             }
+            item {
+                val costumes = shop.data?.let { list -> builtInAvatars.size + list.count { it.enabled } }
+                val gifts = giftShop.data?.count { it.enabled }
+                ShopBlocks(
+                    listOf(
+                        ShopBlock("Costume", "\uD83D\uDC55", costumes, Color(0xFF3AA8FF)),
+                        ShopBlock("Gifts", "\uD83C\uDF81", gifts, Color(0xFFFF4F9A)),
+                        ShopBlock("Teleportation", "\uD83C\uDF00", Teleports.shop.size, Color(0xFFA24BFF))
+                    )
+                ) { section = it }
+            }
+            return@ListPage
+        }
+        if (section == 2) {
+            teleportSection(
+                me = me,
+                state = state,
+                purchases = teleports,
+                now = now,
+                coins = currentUser.walletCoins.toLong(),
+                busy = busy,
+                onBuy = { buyTeleport = it },
+                onWear = { owned ->
+                    viewModel.runAction("Teleport lag gaya") { uid ->
+                        viewModel.store.wearTeleport(uid, owned.id)
+                    }
+                },
+                onClassic = {
+                    viewModel.runAction("Free teleport lag gaya") { uid ->
+                        viewModel.store.wearClassicTeleport(uid)
+                    }
+                }
+            )
+            return@ListPage
         }
         if (section == 1) {
             giftSection(
@@ -184,6 +225,28 @@ fun AvatarScreen(currentUser: UserEntity, friends: List<UserEntity>, onBack: () 
                 }
             }
         }
+    }
+
+    }
+
+    buyTeleport?.let { style ->
+        AlertDialog(
+            onDismissRequest = { buyTeleport = null },
+            title = { Text("Teleport khareedein?") },
+            text = { Text("${style.name}\n${style.price} Coin • ${Teleports.DAYS} Days") },
+            confirmButton = {
+                Button(onClick = {
+                    buyTeleport = null
+                    if (!busy) {
+                        busy = true
+                        viewModel.runAction("Teleport khareed liya gaya") { uid ->
+                            viewModel.store.buyTeleport(uid, style).also { busy = false }
+                        }
+                    }
+                }) { Text("Khareedein") }
+            },
+            dismissButton = { TextButton(onClick = { buyTeleport = null }) { Text("Cancel") } }
+        )
     }
 
     buyGift?.let { gift ->

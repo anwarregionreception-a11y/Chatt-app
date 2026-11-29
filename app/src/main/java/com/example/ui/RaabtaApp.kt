@@ -115,10 +115,11 @@ fun RaabtaAppRoot(viewModel: RaabtaViewModel) {
 
     CompositionLocalProvider(LocalAppViewModel provides viewModel) {
     Scaffold(
-        snackbarHost = { SnackbarHost(snackbarHostState) },
+        snackbarHost = { SnackbarHost(snackbarHostState, Modifier.imePadding()) },
         contentWindowInsets = WindowInsets(0, 0, 0, 0)
     ) { innerPadding ->
-        Box(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
+        // The screens end above the keyboard; the window itself must not be pushed up
+        Box(modifier = Modifier.fillMaxSize().padding(innerPadding).imePadding()) {
             when {
                 currentUser == null -> {
                     LoginScreen(

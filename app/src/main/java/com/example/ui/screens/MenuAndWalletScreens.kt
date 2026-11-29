@@ -1,5 +1,9 @@
 package com.example.ui.screens
 
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.background
+import com.example.ui.components.AvatarAura
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -332,6 +336,7 @@ fun AuthorityGuideScreen(
                 ) {
                     Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text("Your Current Authority: Level $myLevel", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                        Text("Har level ka aura group mein aap ke avatar ke peeche nazar aata hai.", style = MaterialTheme.typography.bodySmall)
                         AuthorityBadgesRow(authorityCoins = currentUser.authorityCoins)
                     }
                 }
@@ -359,6 +364,17 @@ fun AuthorityGuideScreen(
                             )
                         }
                         AuthorityBadgesRow(authorityCoins = item.minCoins)
+                        // The aura of this level, moving as it does on the group stage
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(Color(0xFF0B0B12))
+                                .padding(vertical = 12.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            AvatarAura(item.level, Modifier.size(128.dp, 144.dp))
+                        }
                     }
                 }
             }

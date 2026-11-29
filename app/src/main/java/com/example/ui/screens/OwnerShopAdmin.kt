@@ -117,7 +117,7 @@ fun BackgroundAdmin() {
         SectionCard {
             Text("Naya Background", style = MaterialTheme.typography.titleMedium)
             Text(
-                "Koi bhi picture chunein. App khud usay stage ke size (720x312) mein crop aur chhota kar degi. Chaori (landscape) picture behtar hai; upar aur neeche ka hissa kat sakta hai.",
+                "Koi bhi picture chunein. App khud usay stage ke size (720x400) mein crop aur chhota kar degi. Chaori (landscape) picture behtar hai; upar aur neeche ka hissa kat sakta hai.",
                 style = MaterialTheme.typography.bodySmall
             )
             OutlinedButton(onClick = { picker.launch("image/*") }) {

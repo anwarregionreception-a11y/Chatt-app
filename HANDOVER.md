@@ -125,3 +125,7 @@ account deletion, report/block, and Google Play Billing for selling coins.
 - Group Info > Group Fund: groups/{id}.fund and fundPublic, donations in groups/{id}/donations. Only the group owner spends it, on backgrounds (purchase with fromFund).
 - Suggestions: sent from Support, stored in suggestions/{id}; the Owner reads them in the Chat tab > Suggestions Box.
 - Auras: res/drawable-nodpi/aura_01..16.webp (Owner's art, centre softened; 16 is the black one), styles in domain/AuraStyles.kt. Shown behind avatars on the group stage only (ui/components/AvatarAura.kt), level from users/{uid}.authorityCoins. Level 1 now starts at 5 authority. The round profile pictures keep the Owner's pulsing ring (none at level 0). Profile Info shows only the authority level.
+- Shop front page has three blocks (ShopBlocks.kt): Costume, Gifts, Teleportation.
+- Teleports: 20 fixed styles in domain/Teleports.kt (prices 1/2/3/5, 15 days; same numbers in firestore.rules teleportOffer), drawn by ui/components/TeleportEffect.kt. Bought ones in avatars/{uid}/teleports, sale records teleportSales, chosen one in avatars/{uid} tp/tpPid/tpUntil (needs the free avatar first). wallet lastPurchase "teleport/{id}".
+- Stage pictures are now 720x400 (STAGE_RATIO). The activity uses adjustResize and RaabtaApp applies imePadding once; do not add window panning.
+- Authority guide shows each level's animated aura.
