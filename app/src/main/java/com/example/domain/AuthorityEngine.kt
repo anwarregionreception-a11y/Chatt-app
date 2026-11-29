@@ -78,6 +78,16 @@ object AuthorityEngine {
         return levelThresholds.firstOrNull { it.level == currentLevel + 1 }?.minCoins
     }
 
+    /** The authority needed for a level. The same numbers are in firestore.rules. */
+    fun minimumFor(level: Int): Long = levelThresholds.first { it.level == level }.minCoins
+
+    /** From this level only a group owner, not a supervisor, can blacklist a user. */
+    fun onlyOwnerCanBlacklist(level: Int): Boolean = level >= 15
+
+    /** This level can buy a one hour entry into a group that blacklisted them. */
+    const val PASS_LEVEL = 16
+    const val PASS_PRICE = 50L
+
     fun canBeSupervisor(level: Int): Boolean = level >= 2
 
     fun canEnterPrivateGroup(level: Int): Boolean = level >= 14

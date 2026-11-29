@@ -852,7 +852,24 @@ service cloud.firestore {
                 && get(/databases/$(database)/documents/avatars/$(userId)/teleports/$(request.resource.data.tpPid)).data.boughtAt
                    + duration.value(get(/databases/$(database)/documents/avatars/$(userId)/teleports/$(request.resource.data.tpPid)).data.days, 'd')
                    == request.resource.data.tpUntil));
+      // The crown worn in groups: one the user has bought, or none.
+      allow update: if isSelf(userId)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['crown'])
+        && (request.resource.data.get('crown', '') == ''
+            || exists(/databases/$(database)/documents/avatars/$(userId)/crowns/$(request.resource.data.crown)));
       allow delete: if isOwner();
+
+      // Crowns are bought once and kept for life; the record's id is the crown.
+      match /crowns/{crownId} {
+        allow read: if isSelf(userId) || isOwner();
+        allow create: if isSelf(userId)
+          && exists(/databases/$(database)/documents/avatars/$(userId))
+          && crownId.matches('cr_(0[1-9]|[1-3][0-9]|40)')
+          && request.resource.data.keys().hasOnly(['price', 'at'])
+          && request.resource.data.price == 1
+          && request.resource.data.at == request.time
+          && paidFor('crown/' + crownId, 1);
+      }
 
       match /teleports/{purchaseId} {
         allow read: if isSelf(userId) || isOwner();
@@ -908,6 +925,18 @@ service cloud.firestore {
            == request.resource.data.itemId
         && getAfter(/databases/$(database)/documents/avatars/$(request.auth.uid)/teleports/$(purchaseId)).data.price
            == request.resource.data.price;
+    }
+
+    match /crownSales/{saleId} {
+      allow read: if isOwner();
+      allow create: if signedIn()
+        && request.resource.data.keys().hasOnly(['userId', 'itemId', 'price', 'at'])
+        && request.resource.data.userId == request.auth.uid
+        && saleId == request.auth.uid + '_' + request.resource.data.itemId
+        && request.resource.data.price == 1
+        && request.resource.data.at == request.time
+        && !exists(/databases/$(database)/documents/avatars/$(request.auth.uid)/crowns/$(request.resource.data.itemId))
+        && existsAfter(/databases/$(database)/documents/avatars/$(request.auth.uid)/crowns/$(request.resource.data.itemId));
     }
 
     match /avatarShop/{itemId} {

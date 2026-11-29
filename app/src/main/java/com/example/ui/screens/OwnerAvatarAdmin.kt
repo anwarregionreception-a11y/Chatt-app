@@ -28,6 +28,8 @@ fun AvatarAdmin() {
     val sales = rememberLoad("admin_avatar_sales", refresh) { viewModel.store.loadAvatarSales() }
     val teleportSales = rememberLoad("admin_teleport_sales", refresh) { viewModel.store.loadTeleportSales() }.data
 
+    val crownSales = rememberLoad("admin_crown_sales", refresh) { viewModel.store.loadCrownSales() }.data
+
     var name by remember { mutableStateOf("") }
     var price by remember { mutableStateOf("1") }
     var days by remember { mutableStateOf("15") }
@@ -101,6 +103,9 @@ fun AvatarAdmin() {
         )
         teleportSales?.let { (count, coins) ->
             Text("Teleport sales: $count   Coins: $coins", style = MaterialTheme.typography.titleSmall)
+        }
+        crownSales?.let { (count, coins) ->
+            Text("Crown sales: $count   Coins: $coins", style = MaterialTheme.typography.titleSmall)
         }
         OutlinedButton(onClick = { refresh++ }) { Text("Sales refresh karein") }
         if (shop.data == null && shop.error == null) LinearProgressIndicator(modifier = Modifier.fillMaxWidth())

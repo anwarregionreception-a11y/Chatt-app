@@ -375,6 +375,8 @@ fun AuthorityGuideScreen(
                         ) {
                             AvatarAura(item.level, Modifier.size(128.dp, 144.dp))
                         }
+                        Text("Benefits", style = MaterialTheme.typography.titleSmall)
+                        BenefitList(item.level)
                     }
                 }
             }

@@ -1,6 +1,8 @@
 package com.example.data.remote
 
 import com.example.domain.AvatarLooks
+import com.example.domain.CrownStyle
+import com.example.domain.Crowns
 import com.example.domain.TeleportStyle
 import com.example.domain.Teleports
 import com.google.firebase.Timestamp
@@ -63,7 +65,8 @@ data class AvatarState(
     val purchaseId: String,
     val until: Long,
     val teleportId: String = "",
-    val teleportUntil: Long = 0L
+    val teleportUntil: Long = 0L,
+    val crown: String = ""
 ) {
     fun isBoughtActive(now: Long): Boolean = activeId.isNotBlank() && until > now
 
@@ -109,6 +112,7 @@ const val DAY_MS = 24L * 60L * 60L * 1000L
  * Firestore layout (see firestore.rules):
  *   groups/{id}/favorites/{uid}          -> one record per favourite
  *   avatars/{uid}/teleports/{id}         -> bought teleports (the chosen one is in avatars/{uid})
+ *   avatars/{uid}/crowns/{crownId}       -> bought crowns (the one worn is in avatars/{uid})
  *   groups/{id}/purchases/{id}           -> bought backgrounds of a group
  *   users/{uid}/favoriteGroups/{groupId} -> the user's own favourite list
  *   users/{uid}/visits/{groupId}         -> recently visited groups
@@ -482,7 +486,8 @@ class CloudStoreService {
                             purchaseId = doc.getString("pid").orEmpty(),
                             until = doc.timeOf("until"),
                             teleportId = doc.getString("tp").orEmpty(),
-                            teleportUntil = doc.timeOf("tpUntil")
+                            teleportUntil = doc.timeOf("tpUntil"),
+                            crown = doc.getString("crown").orEmpty()
                         )
                     )
                 )
@@ -671,6 +676,64 @@ class CloudStoreService {
     suspend fun loadTeleportSales(): Result<Pair<Int, Long>> = cloudCall {
         withTimeout(CLOUD_TIMEOUT_MS) {
             val sales = db.collection("teleportSales")
+                .orderBy("at", Query.Direction.DESCENDING).limit(500).get().await()
+            sales.size() to sales.documents.sumOf { it.getLong("price") ?: 0L }
+        }
+    }
+
+    // ------------------------------------------------------------ Crowns
+
+    /** The ids of the crowns this user has bought. */
+    fun observeCrowns(uid: String): Flow<Live<Set<String>>> =
+        db.collection("avatars").document(uid).collection("crowns")
+            .live { snapshot -> snapshot.documents.map { it.id }.toSet() }
+
+    /** Buys a crown for life and puts it on. The record's id is the crown, so none is bought twice. */
+    suspend fun buyCrown(uid: String, crown: CrownStyle): Result<Unit> = cloudCall {
+        withTimeout(CLOUD_TIMEOUT_MS * 3) {
+            val wallet = db.collection("wallets").document(uid)
+            val coins = wallet.get(Source.SERVER).await().getLong("coins") ?: 0L
+            check(coins >= Crowns.PRICE) { "Not enough coins. You need: ${Crowns.PRICE}" }
+            val avatar = db.collection("avatars").document(uid)
+            val owned = avatar.collection("crowns").document(crown.id)
+            check(!owned.get(Source.SERVER).await().exists()) { "You already have this crown" }
+            db.runBatch { batch ->
+                batch.set(owned, mapOf("price" to Crowns.PRICE, "at" to FieldValue.serverTimestamp()))
+                batch.set(
+                    db.collection("crownSales").document("${uid}_${crown.id}"),
+                    mapOf(
+                        "userId" to uid,
+                        "itemId" to crown.id,
+                        "price" to Crowns.PRICE,
+                        "at" to FieldValue.serverTimestamp()
+                    )
+                )
+                batch.update(
+                    wallet,
+                    mapOf(
+                        "coins" to FieldValue.increment(-Crowns.PRICE),
+                        "lastPurchase" to "crown/${crown.id}"
+                    )
+                )
+            }.await()
+            avatar.update("crown", crown.id).await()
+            Unit
+        }
+    }
+
+    /** Puts on a bought crown, or takes the crown off with an empty id. */
+    suspend fun wearCrown(uid: String, crownId: String): Result<Unit> = cloudCall {
+        withTimeout(CLOUD_TIMEOUT_MS) {
+            val value: Any = crownId.ifEmpty { FieldValue.delete() }
+            db.collection("avatars").document(uid).update("crown", value).await()
+            Unit
+        }
+    }
+
+    /** Owner only: crowns sold, as (number, coins). */
+    suspend fun loadCrownSales(): Result<Pair<Int, Long>> = cloudCall {
+        withTimeout(CLOUD_TIMEOUT_MS) {
+            val sales = db.collection("crownSales")
                 .orderBy("at", Query.Direction.DESCENDING).limit(500).get().await()
             sales.size() to sales.documents.sumOf { it.getLong("price") ?: 0L }
         }

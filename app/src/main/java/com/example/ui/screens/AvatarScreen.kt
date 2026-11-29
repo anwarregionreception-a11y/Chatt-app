@@ -24,6 +24,8 @@ import com.example.data.local.UserEntity
 import com.example.data.remote.AvatarItem
 import com.example.data.remote.CloudStoreService
 import com.example.domain.AvatarLooks
+import com.example.domain.CrownStyle
+import com.example.domain.Crowns
 import com.example.domain.TeleportStyle
 import com.example.domain.Teleports
 import kotlinx.coroutines.delay
@@ -60,11 +62,14 @@ fun AvatarScreen(currentUser: UserEntity, friends: List<UserEntity>, onBack: () 
     var confirm by remember { mutableStateOf<AvatarItem?>(null) }
     var busy by remember { mutableStateOf(false) }
 
-    // -1: the three blocks, 0: Costume, 1: Gifts, 2: Teleportation
+    // -1: the blocks, 0: Costume, 1: Gifts, 2: Teleportation, 3: Crown
     var section by rememberSaveable { mutableIntStateOf(-1) }
     BackHandler(enabled = section >= 0) { section = -1 }
     val teleports = rememberLive(me) { viewModel.store.observeTeleportPurchases(me) }.data.orEmpty()
     var buyTeleport by remember { mutableStateOf<TeleportStyle?>(null) }
+    val crowns = rememberLive("crowns_$me") { viewModel.store.observeCrowns(me) }
+    var buyCrown by remember { mutableStateOf<CrownStyle?>(null) }
+    var showMyCrowns by rememberSaveable { mutableStateOf(false) }
     var showMyGifts by rememberSaveable { mutableStateOf(false) }
     val giftShop = rememberLive("gift_shop") { viewModel.gifts.observeShop() }
     val myGifts = rememberLive(me) { viewModel.gifts.observeOwned(me) }
@@ -72,7 +77,7 @@ fun AvatarScreen(currentUser: UserEntity, friends: List<UserEntity>, onBack: () 
     var giveGift by remember { mutableStateOf<OwnedGift?>(null) }
     var deleteGift by remember { mutableStateOf<OwnedGift?>(null) }
 
-    val title = listOf("Costume", "Gifts", "Teleportation").getOrNull(section) ?: "Shop"
+    val title = listOf("Costume", "Gifts", "Teleportation", "Crown").getOrNull(section) ?: "Shop"
     // Each page keeps its own scroll position
     key(section) {
     ListPage(title = title, onBack = { if (section >= 0) section = -1 else onBack() }) {
@@ -87,10 +92,31 @@ fun AvatarScreen(currentUser: UserEntity, friends: List<UserEntity>, onBack: () 
                     listOf(
                         ShopBlock("Costume", "\uD83D\uDC55", costumes, Color(0xFF3AA8FF)),
                         ShopBlock("Gifts", "\uD83C\uDF81", gifts, Color(0xFFFF4F9A)),
-                        ShopBlock("Teleportation", "\uD83C\uDF00", Teleports.shop.size, Color(0xFFA24BFF))
+                        ShopBlock("Teleportation", "\uD83C\uDF00", Teleports.shop.size, Color(0xFFA24BFF)),
+                        ShopBlock("Crown", "\uD83D\uDC51", Crowns.shop.size, Color(0xFFFFB300))
                     )
                 ) { section = it }
             }
+            return@ListPage
+        }
+        if (section == 3) {
+            crownSection(
+                me = me,
+                state = state,
+                owned = crowns,
+                now = now,
+                coins = currentUser.walletCoins.toLong(),
+                busy = busy,
+                showMine = showMyCrowns,
+                onShowMine = { showMyCrowns = it },
+                onBuy = { buyCrown = it },
+                onWear = { crown ->
+                    viewModel.runAction("Crown put on") { uid -> viewModel.store.wearCrown(uid, crown.id) }
+                },
+                onTakeOff = {
+                    viewModel.runAction("Crown taken off") { uid -> viewModel.store.wearCrown(uid, "") }
+                }
+            )
             return@ListPage
         }
         if (section == 2) {
@@ -227,6 +253,26 @@ fun AvatarScreen(currentUser: UserEntity, friends: List<UserEntity>, onBack: () 
         }
     }
 
+    }
+
+    buyCrown?.let { crown ->
+        AlertDialog(
+            onDismissRequest = { buyCrown = null },
+            title = { Text("Buy crown?") },
+            text = { Text("${crown.name}\n${Crowns.PRICE} Coin • Lifetime") },
+            confirmButton = {
+                Button(onClick = {
+                    buyCrown = null
+                    if (!busy) {
+                        busy = true
+                        viewModel.runAction("Crown bought and put on") { uid ->
+                            viewModel.store.buyCrown(uid, crown).also { busy = false }
+                        }
+                    }
+                }) { Text("Buy") }
+            },
+            dismissButton = { TextButton(onClick = { buyCrown = null }) { Text("Cancel") } }
+        )
     }
 
     buyTeleport?.let { style ->

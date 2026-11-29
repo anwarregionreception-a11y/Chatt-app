@@ -5,6 +5,7 @@ import kotlinx.coroutines.flow.first
 import com.example.ui.components.TELEPORT_MS
 import com.example.ui.components.shownAt
 import com.example.ui.components.drawTeleport
+import com.example.domain.Crowns
 import com.example.domain.Teleports
 import com.example.data.remote.AvatarState
 import com.example.ui.components.AvatarAura
@@ -399,10 +400,14 @@ private fun StageFigure(
             modifier = Modifier.fillMaxWidth().graphicsLayer { alpha = shown },
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Box(modifier = Modifier.height(16.dp), contentAlignment = Alignment.BottomCenter) {
+            // Room above the head: the badge on top, a crown below it
+            Box(modifier = Modifier.height(26.dp), contentAlignment = Alignment.TopCenter) {
                 if (badge.isNotEmpty()) Text(badge, fontSize = 11.sp, lineHeight = 13.sp)
             }
-            AvatarImage(look, uid, name, Modifier.fillMaxWidth().height(AVATAR_HEIGHT))
+            CrownedAvatar(
+                look, uid, avatar?.let { Crowns.of(it.crown) }, name,
+                Modifier.fillMaxWidth().height(AVATAR_HEIGHT)
+            )
             Text(
                 name,
                 color = StageGold,

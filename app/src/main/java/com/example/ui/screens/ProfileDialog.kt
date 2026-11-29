@@ -2,6 +2,7 @@
 
 package com.example.ui.screens
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
@@ -10,6 +11,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -220,19 +222,30 @@ private fun ProfileDetails(card: UserCard) {
     InfoLine("Mobile", card.mobile ?: "Chhupa hua")
     InfoLine("Email", card.email ?: "Chhupi hui")
     InfoLine("Registration", formatDate(card.createdAt))
-    InfoLine("Authority Level", AuthorityEngine.getLevel(card.authority).toString())
+    val level = AuthorityEngine.getLevel(card.authority)
+    var showBenefits by remember { mutableStateOf(false) }
+    InfoLine("Authority Level", "$level  \u2022  View benefits") { showBenefits = true }
+    if (showBenefits) BenefitsDialog(level) { showBenefits = false }
     InfoLine("Coins", card.coins?.toString() ?: "Chhupe hue")
 }
 
 @Composable
-private fun InfoLine(label: String, value: String) {
-    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+private fun InfoLine(label: String, value: String, onClick: (() -> Unit)? = null) {
+    val tap = if (onClick != null) Modifier.clickable(onClick = onClick).padding(vertical = 4.dp) else Modifier
+    Row(
+        modifier = Modifier.fillMaxWidth().then(tap),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
         Text(
             "$label:",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
-        Text(value, style = MaterialTheme.typography.bodyMedium)
+        Text(
+            value,
+            style = MaterialTheme.typography.bodyMedium,
+            color = if (onClick != null) MaterialTheme.colorScheme.primary else Color.Unspecified
+        )
     }
 }
 

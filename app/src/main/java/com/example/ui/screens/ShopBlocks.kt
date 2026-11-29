@@ -21,47 +21,56 @@ import androidx.compose.ui.unit.sp
 /** One block of the shop's front page. */
 data class ShopBlock(val title: String, val picture: String, val count: Int?, val accent: Color)
 
-/** The blocks side by side; [onOpen] gets the position of the tapped one. */
+/** The blocks two in a row; [onOpen] gets the position of the tapped one. */
 @Composable
 fun ShopBlocks(blocks: List<ShopBlock>, onOpen: (Int) -> Unit) {
-    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        blocks.forEachIndexed { index, block ->
-            val shape = RoundedCornerShape(22.dp)
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .clip(shape)
-                    .background(
-                        Brush.verticalGradient(listOf(block.accent.copy(alpha = 0.28f), Color(0xFF151520)))
-                    )
-                    .clickable { onOpen(index) }
-                    .testTag("shop_block_$index")
-                    .padding(vertical = 18.dp, horizontal = 4.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Surface(
-                    shape = CircleShape,
-                    color = block.accent.copy(alpha = 0.22f),
-                    border = BorderStroke(1.5.dp, block.accent)
-                ) {
-                    Box(modifier = Modifier.size(58.dp), contentAlignment = Alignment.Center) {
-                        Text(block.picture, fontSize = 28.sp)
-                    }
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        blocks.chunked(2).forEachIndexed { rowNumber, row ->
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                row.forEachIndexed { column, block ->
+                    val index = rowNumber * 2 + column
+                    Block(block, Modifier.weight(1f).testTag("shop_block_$index")) { onOpen(index) }
                 }
-                Text(
-                    block.title,
-                    color = Color.White,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 13.sp,
-                    maxLines = 1
-                )
-                Text(
-                    block.count?.let { "Total $it" } ?: "...",
-                    color = Color.White.copy(alpha = 0.6f),
-                    style = MaterialTheme.typography.labelSmall
-                )
+                if (row.size == 1) Spacer(Modifier.weight(1f))
             }
         }
+    }
+}
+
+@Composable
+private fun Block(block: ShopBlock, modifier: Modifier, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(22.dp)
+    Column(
+        modifier = modifier
+            .clip(shape)
+            .background(
+                Brush.verticalGradient(listOf(block.accent.copy(alpha = 0.28f), Color(0xFF151520)))
+            )
+            .clickable(onClick = onClick)
+            .padding(vertical = 18.dp, horizontal = 4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Surface(
+            shape = CircleShape,
+            color = block.accent.copy(alpha = 0.22f),
+            border = BorderStroke(1.5.dp, block.accent)
+        ) {
+            Box(modifier = Modifier.size(58.dp), contentAlignment = Alignment.Center) {
+                Text(block.picture, fontSize = 28.sp)
+            }
+        }
+        Text(
+            block.title,
+            color = Color.White,
+            fontWeight = FontWeight.Bold,
+            fontSize = 13.sp,
+            maxLines = 1
+        )
+        Text(
+            block.count?.let { "Total $it" } ?: "...",
+            color = Color.White.copy(alpha = 0.6f),
+            style = MaterialTheme.typography.labelSmall
+        )
     }
 }
