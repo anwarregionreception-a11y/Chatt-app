@@ -118,106 +118,51 @@ fun MenuTab(
         }
 
         item {
-            MenuActionCard(
-                icon = Icons.Filled.Person,
-                title = "My Profile",
-                subtitle = "User ID, country, mobile, email and privacy",
-                onClick = onOpenProfile,
-                testTag = "menu_profile"
+            val blocks = listOfNotNull(
+                MenuBlock(
+                    ShopBlock("My Profile", "👤", null, Color(0xFF3AA8FF), "ID, country, privacy", "menu_profile"),
+                    onOpenProfile
+                ),
+                MenuBlock(
+                    ShopBlock("App Users", "👥", null, Color(0xFF22C9A8), "By country", "menu_people"),
+                    onOpenPeople
+                ),
+                MenuBlock(
+                    ShopBlock("Shop", "🛍️", null, Color(0xFFFF4F9A), "Costumes and crowns", "menu_shop"),
+                    onOpenShop
+                ),
+                MenuBlock(
+                    ShopBlock("Games", "🎮", null, Color(0xFFA24BFF), "Spin and Knife", "menu_games"),
+                    onOpenGames
+                ),
+                MenuBlock(
+                    ShopBlock("Support", "🎧", null, Color(0xFF4CD964), "Contact or apply", "menu_support"),
+                    onOpenSupport
+                ),
+                MenuBlock(
+                    ShopBlock("ID Switch", "🔄", null, Color(0xFF5C7CFF), "Add or switch IDs", "menu_accounts"),
+                    onOpenAccounts
+                ),
+                MenuBlock(
+                    ShopBlock("Top-up", "💰", null, Color(0xFFFFB300), "Buy coins", "menu_buy_coins"),
+                    onOpenBuyCoins
+                ),
+                MenuBlock(
+                    ShopBlock("Authority Levels", "🏅", null, Color(0xFFFF7A29), "16 levels and benefits", "menu_authority_guide"),
+                    onOpenAuthorityGuide
+                ),
+                MenuBlock(
+                    ShopBlock("FAQ", "❓", null, Color(0xFF8FA3B8), "Questions and answers", "menu_faq"),
+                    onOpenFaq
+                ),
+                if (isStaff) {
+                    MenuBlock(
+                        ShopBlock("Owner Panel", "🛡️", null, Color(0xFFFF5252), "Admin tools", "menu_admin_panel"),
+                        onOpenAdminPanel
+                    )
+                } else null
             )
-        }
-
-        item {
-            MenuActionCard(
-                icon = Icons.Filled.People,
-                title = "App Users",
-                subtitle = "Everyone, by country",
-                onClick = onOpenPeople,
-                testTag = "menu_people"
-            )
-        }
-
-        item {
-            MenuActionCard(
-                icon = Icons.Filled.Store,
-                title = "Shop",
-                subtitle = "Costumes, gifts, teleports and crowns",
-                onClick = onOpenShop,
-                testTag = "menu_shop"
-            )
-        }
-
-        item {
-            MenuActionCard(
-                icon = Icons.Filled.Casino,
-                title = "Games",
-                subtitle = "Spin Game and upcoming games",
-                onClick = onOpenGames,
-                testTag = "menu_games"
-            )
-        }
-
-        item {
-            MenuActionCard(
-                icon = Icons.Filled.SupportAgent,
-                title = "Support",
-                subtitle = "Moderator, Cop, Mentor: contact or apply",
-                onClick = onOpenSupport,
-                testTag = "menu_support"
-            )
-        }
-
-        item {
-            MenuActionCard(
-                icon = Icons.Filled.SwitchAccount,
-                title = "ID Switch",
-                subtitle = "Add or switch IDs",
-                onClick = onOpenAccounts,
-                testTag = "menu_accounts"
-            )
-        }
-
-        item {
-            MenuActionCard(
-                icon = Icons.Filled.AccountBalanceWallet,
-                title = "Top-up (Buy Coins)",
-                subtitle = "1 Coin = 50 PKR",
-                onClick = onOpenBuyCoins,
-                testTag = "menu_buy_coins"
-            )
-        }
-
-        item {
-            MenuActionCard(
-                icon = Icons.Filled.MilitaryTech,
-                title = "16 Authority Levels & Badges",
-                subtitle = "Badges, required authority and benefits of each level",
-                onClick = onOpenAuthorityGuide,
-                testTag = "menu_authority_guide"
-            )
-        }
-
-        item {
-            MenuActionCard(
-                icon = Icons.Filled.Info,
-                title = "FAQ",
-                subtitle = "Questions and answers about the app",
-                onClick = onOpenFaq,
-                testTag = "menu_faq"
-            )
-        }
-
-        if (isStaff) {
-            item {
-                MenuActionCard(
-                    icon = Icons.Filled.AdminPanelSettings,
-                    title = "Owner Admin Panel",
-                    subtitle = "Users, reports, staff, top-up, messages",
-                    onClick = onOpenAdminPanel,
-                    highlighted = true,
-                    testTag = "menu_admin_panel"
-                )
-            }
+            ShopBlocks(blocks.map { it.block }) { index -> blocks[index].open() }
         }
 
         item {
@@ -271,39 +216,8 @@ fun MenuTab(
     }
 }
 
-@Composable
-private fun MenuActionCard(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    title: String,
-    subtitle: String,
-    onClick: () -> Unit,
-    highlighted: Boolean = false,
-    testTag: String
-) {
-    Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .testTag(testTag),
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = if (highlighted) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface
-        )
-    ) {
-        Row(
-            modifier = Modifier.padding(16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(14.dp)
-        ) {
-            Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-            Column(modifier = Modifier.weight(1f)) {
-                Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            Icon(Icons.Filled.ChevronRight, contentDescription = null)
-        }
-    }
-}
+/** A block of the menu and what tapping it does. */
+private class MenuBlock(val block: ShopBlock, val open: () -> Unit)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable

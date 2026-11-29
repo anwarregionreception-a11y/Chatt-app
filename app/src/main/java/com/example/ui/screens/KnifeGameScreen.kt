@@ -2,6 +2,7 @@
 
 package com.example.ui.screens
 
+import android.view.ViewGroup
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.compose.foundation.layout.*
@@ -24,6 +25,11 @@ fun KnifeGameScreen(onBack: () -> Unit) {
         WebView(context).apply {
             settings.javaScriptEnabled = true
             settings.domStorageEnabled = true
+            // Without a full size here the page is given no height and stays blank
+            layoutParams = ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
             setBackgroundColor(0xFF0D0826.toInt())
             webViewClient = WebViewClient()
             loadUrl("file:///android_asset/games/knife_hit.html")

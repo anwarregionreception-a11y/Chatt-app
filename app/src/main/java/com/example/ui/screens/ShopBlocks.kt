@@ -15,13 +15,24 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-/** One block of the shop's front page. */
-data class ShopBlock(val title: String, val picture: String, val count: Int?, val accent: Color)
+/**
+ * One block of the Shop, Games or Menu page. The small line under the title is [note], or else
+ * the number of items [count].
+ */
+data class ShopBlock(
+    val title: String,
+    val picture: String,
+    val count: Int?,
+    val accent: Color,
+    val note: String? = null,
+    val tag: String? = null
+)
 
-/** The blocks two in a row; [onOpen] gets the position of the tapped one. */
+/** The blocks two in a row (a last single one is wide); [onOpen] gets the tapped position. */
 @Composable
 fun ShopBlocks(blocks: List<ShopBlock>, onOpen: (Int) -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -29,9 +40,9 @@ fun ShopBlocks(blocks: List<ShopBlock>, onOpen: (Int) -> Unit) {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 row.forEachIndexed { column, block ->
                     val index = rowNumber * 2 + column
-                    Block(block, Modifier.weight(1f).testTag("shop_block_$index")) { onOpen(index) }
+                    val tag = block.tag ?: "shop_block_$index"
+                    Block(block, Modifier.weight(1f).testTag(tag)) { onOpen(index) }
                 }
-                if (row.size == 1) Spacer(Modifier.weight(1f))
             }
         }
     }
@@ -68,9 +79,11 @@ private fun Block(block: ShopBlock, modifier: Modifier, onClick: () -> Unit) {
             maxLines = 1
         )
         Text(
-            block.count?.let { "Total $it" } ?: "...",
+            block.note ?: block.count?.let { "Total $it" } ?: "...",
             color = Color.White.copy(alpha = 0.6f),
-            style = MaterialTheme.typography.labelSmall
+            style = MaterialTheme.typography.labelSmall,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
         )
     }
 }

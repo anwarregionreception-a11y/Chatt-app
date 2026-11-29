@@ -1,30 +1,32 @@
 package com.example.ui.screens
 
-import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 
-/** All games of the app. New games are added here as further cards. */
+/** All games of the app, one block each. New games are added here as further blocks. */
 @Composable
 fun GamesScreen(onBack: () -> Unit, onOpenSpin: () -> Unit, onOpenKnife: () -> Unit) {
     ListPage(title = "Games", onBack = onBack) {
         item {
-            SectionCard {
-                Text("Spin Game", style = MaterialTheme.typography.titleLarge)
-                Text("One spin every 24 hours", style = MaterialTheme.typography.bodyMedium)
-                Button(onClick = onOpenSpin, modifier = Modifier.fillMaxWidth()) { Text("Play") }
-            }
+            ShopBlocks(
+                listOf(
+                    ShopBlock(
+                        "Spin Game", "\uD83C\uDFA1", null, Color(0xFF3AA8FF),
+                        note = "1 spin in 24 hours", tag = "game_spin"
+                    ),
+                    ShopBlock(
+                        "Crazy Knife", "\uD83D\uDD2A", null, Color(0xFFFF5252),
+                        note = "Boss: Tire", tag = "game_knife"
+                    )
+                )
+            ) { index -> if (index == 0) onOpenSpin() else onOpenKnife() }
         }
         item {
-            SectionCard {
-                Text("Crazy Knife", style = MaterialTheme.typography.titleLarge)
-                Text(
-                    "Throw knives at the spinning Tire boss. Do not hit another knife, and slice apples to raise your score.",
-                    style = MaterialTheme.typography.bodyMedium
-                )
-                Button(onClick = onOpenKnife, modifier = Modifier.fillMaxWidth()) { Text("Play") }
-            }
+            Text(
+                "Crazy Knife: tap to throw. Do not hit another knife, and slice apples to raise your score.",
+                style = MaterialTheme.typography.bodySmall
+            )
         }
     }
 }

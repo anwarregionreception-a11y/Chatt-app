@@ -23,8 +23,15 @@
     const ctx = canvas.getContext('2d');
 
     // The picture is always drawn at 400 x 750 and scaled to fit the screen without stretching.
+    // A WebView may not know its size yet when the page starts, so this is checked every frame.
+    let fittedSize = '';
     function fitCanvas() {
-        const scale = Math.min(window.innerWidth / canvas.width, window.innerHeight / canvas.height);
+        const width = window.innerWidth || document.documentElement.clientWidth;
+        const height = window.innerHeight || document.documentElement.clientHeight;
+        // Never shrink the picture to nothing
+        if (!width || !height || fittedSize === width + 'x' + height) return;
+        fittedSize = width + 'x' + height;
+        const scale = Math.min(width / canvas.width, height / canvas.height);
         canvas.style.width = Math.floor(canvas.width * scale) + 'px';
         canvas.style.height = Math.floor(canvas.height * scale) + 'px';
     }
@@ -386,6 +393,7 @@
     }
 
     function loop() {
+        fitCanvas();
         update();
         draw();
         requestAnimationFrame(loop);
