@@ -377,6 +377,54 @@ service cloud.firestore {
                    + duration.value(get(/databases/$(database)/documents/groups/$(groupId)/purchases/$(request.resource.data.bgPid)).data.days, 'd')
                    == request.resource.data.bgUntil));
 
+      // Group fund: it grows only together with a donation that was paid from a wallet.
+      allow update: if signedIn()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['fund', 'lastDonation'])
+        && !exists(/databases/$(database)/documents/groups/$(groupId)/donations/$(request.resource.data.lastDonation))
+        && getAfter(/databases/$(database)/documents/groups/$(groupId)/donations/$(request.resource.data.lastDonation)).data.uid
+           == request.auth.uid
+        && request.resource.data.fund
+           == resource.data.get('fund', 0)
+              + getAfter(/databases/$(database)/documents/groups/$(groupId)/donations/$(request.resource.data.lastDonation)).data.coins;
+
+      // It shrinks only when the group owner buys a background with it.
+      allow update: if signedIn()
+        && resource.data.ownerUid == request.auth.uid
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['fund', 'lastFundUse'])
+        && !exists(/databases/$(database)/documents/groups/$(groupId)/purchases/$(request.resource.data.lastFundUse))
+        && getAfter(/databases/$(database)/documents/groups/$(groupId)/purchases/$(request.resource.data.lastFundUse)).data.fromFund
+           == true
+        && request.resource.data.fund >= 0
+        && request.resource.data.fund
+           == resource.data.get('fund', 0)
+              - getAfter(/databases/$(database)/documents/groups/$(groupId)/purchases/$(request.resource.data.lastFundUse)).data.price;
+
+      // The group owner shows or hides who donated.
+      allow update: if signedIn()
+        && resource.data.ownerUid == request.auth.uid
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['fundPublic'])
+        && request.resource.data.fundPublic is bool;
+
+      // Who added coins to the fund, how many and when.
+      match /donations/{donationId} {
+        allow read: if signedIn()
+          && (isOwner() || managesGroup(groupId)
+              || get(/databases/$(database)/documents/groups/$(groupId)).data.get('fundPublic', false) == true);
+        allow create: if signedIn()
+          && request.resource.data.keys().hasOnly(['uid', 'name', 'coins', 'at'])
+          && request.resource.data.uid == request.auth.uid
+          && request.resource.data.name
+             == get(/databases/$(database)/documents/users/$(request.auth.uid)).data.name
+          && request.resource.data.coins is int
+          && request.resource.data.coins > 0
+          && request.resource.data.at == request.time
+          && getAfter(/databases/$(database)/documents/groups/$(groupId)).data.lastDonation == donationId
+          && getAfter(/databases/$(database)/documents/groups/$(groupId)).data.fund
+             == get(/databases/$(database)/documents/groups/$(groupId)).data.get('fund', 0)
+                + request.resource.data.coins
+          && paidFor('fund/' + groupId + '/' + donationId, request.resource.data.coins);
+      }
+
       // One record per user who made the group a favourite.
       match /favorites/{favUid} {
         allow read: if signedIn();
@@ -390,12 +438,14 @@ service cloud.firestore {
              == get(/databases/$(database)/documents/groups/$(groupId)).data.get('favoriteCount', 0) - 1;
       }
 
-      // Background purchases of this group. Coins are taken in the same write.
+      // Background purchases of this group. Coins are taken in the same write, from the
+      // buyer's wallet or (group owner only) from the group fund.
       match /purchases/{purchaseId} {
         allow read: if signedIn() && (isOwner() || managesGroup(groupId));
         allow create: if signedIn()
           && (isOwner() || managesGroup(groupId))
-          && request.resource.data.keys().hasOnly(['bgId', 'bgName', 'userId', 'price', 'days', 'boughtAt'])
+          && request.resource.data.keys()
+             .hasOnly(['bgId', 'bgName', 'userId', 'price', 'days', 'boughtAt', 'fromFund'])
           && request.resource.data.userId == request.auth.uid
           && request.resource.data.boughtAt == request.time
           && request.resource.data.bgName is string
@@ -405,7 +455,9 @@ service cloud.firestore {
              == get(/databases/$(database)/documents/backgrounds/$(request.resource.data.bgId)).data.price
           && request.resource.data.days
              == get(/databases/$(database)/documents/backgrounds/$(request.resource.data.bgId)).data.days
-          && paidFor('bg/' + groupId + '/' + purchaseId, request.resource.data.price);
+          && ((!('fromFund' in request.resource.data)
+               && paidFor('bg/' + groupId + '/' + purchaseId, request.resource.data.price))
+              || paidFromFund(groupId, purchaseId));
       }
 
       // Supervisors of the group and what each of them may do. Set by the group owner.
@@ -582,6 +634,17 @@ service cloud.firestore {
         && after.authority == before.authority;
     }
 
+    // The group owner pays with the group fund: it drops by the price in the same write.
+    function paidFromFund(groupId, purchaseId) {
+      let before = get(/databases/$(database)/documents/groups/$(groupId)).data;
+      let after = getAfter(/databases/$(database)/documents/groups/$(groupId)).data;
+      return request.resource.data.get('fromFund', false) == true
+        && before.ownerUid == request.auth.uid
+        && after.lastFundUse == purchaseId
+        && after.fund >= 0
+        && after.fund == before.get('fund', 0) - request.resource.data.price;
+    }
+
     function isMember(groupId) {
       return exists(/databases/$(database)/documents/groups/$(groupId)/members/$(request.auth.uid));
     }
@@ -731,6 +794,20 @@ service cloud.firestore {
     }
 
     // Messages from the Owner to everyone.
+    // Suggestions of users, read by the Owner only.
+    match /suggestions/{suggestionId} {
+      allow read, delete: if isOwner();
+      allow create: if signedIn()
+        && request.resource.data.keys().hasOnly(['uid', 'name', 'text', 'at'])
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.name
+           == get(/databases/$(database)/documents/users/$(request.auth.uid)).data.name
+        && request.resource.data.text is string
+        && request.resource.data.text.size() >= 1
+        && request.resource.data.text.size() <= 1000
+        && request.resource.data.at == request.time;
+    }
+
     match /announcements/{announcementId} {
       allow read: if signedIn();
       allow write: if isOwner();

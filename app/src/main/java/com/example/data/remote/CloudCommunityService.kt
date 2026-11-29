@@ -88,6 +88,9 @@ data class Buyer(val uid: String, val name: String, val totalCoins: Long)
 data class SpinStatus(val lastSpin: Long, val claimed: Boolean)
 
 /** Staff, reports, bans, Owner messages, top-ups and the daily spin (see firestore.rules). */
+/** A user's suggestion to the Owner. */
+data class Suggestion(val id: String, val uid: String, val name: String, val text: String, val at: Long)
+
 class CloudCommunityService {
     private val db = FirebaseFirestore.getInstance()
 
@@ -183,6 +186,41 @@ class CloudCommunityService {
             pair.update("status", "ACCEPTED").await()
         }
         Unit
+    }
+
+    // --- Suggestions ---
+
+    suspend fun sendSuggestion(uid: String, text: String): Result<Unit> = cloudCall {
+        val clean = text.trim().take(1000)
+        require(clean.isNotBlank()) { "Suggestion likhein" }
+        withTimeout(CLOUD_TIMEOUT_MS) {
+            val name = db.collection("users").document(uid).get().await().getString("name")
+                ?: error("Aap ka profile online nahi mila")
+            db.collection("suggestions").document().set(
+                mapOf("uid" to uid, "name" to name, "text" to clean, "at" to FieldValue.serverTimestamp())
+            ).await()
+            Unit
+        }
+    }
+
+    /** Owner only. Newest first. */
+    fun observeSuggestions(): Flow<Live<List<Suggestion>>> =
+        db.collection("suggestions").orderBy("at", Query.Direction.DESCENDING).limit(100)
+            .live { snapshot ->
+                snapshot.documents.mapNotNull { doc ->
+                    val sender = doc.getString("uid") ?: return@mapNotNull null
+                    Suggestion(
+                        doc.id, sender, doc.getString("name").orEmpty(),
+                        doc.getString("text").orEmpty(), doc.timeOf("at")
+                    )
+                }
+            }
+
+    suspend fun deleteSuggestion(id: String): Result<Unit> = cloudCall {
+        withTimeout(CLOUD_TIMEOUT_MS) {
+            db.collection("suggestions").document(id).delete().await()
+            Unit
+        }
     }
 
     // --- Reports and bans ---

@@ -35,6 +35,10 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.local.AppConstants
 import com.example.data.local.FriendRelationEntity
 import com.example.data.remote.CloudGroup
+import com.example.data.remote.GroupChatMessage
+import com.example.data.remote.Live
+import androidx.compose.ui.text.style.TextAlign
+import kotlinx.coroutines.flow.flowOf
 import com.example.data.remote.StaffRole
 import com.example.ui.theme.ChatSentBubble
 import kotlinx.coroutines.delay
@@ -394,7 +398,21 @@ private fun GroupMessages(
         return
     }
 
-    val messages = rememberLive(group.id, kickedUntil) { viewModel.groups.observeMessages(group.id) }
+    // A member sees only what is said while they are in the group; staff visitors see all
+    val inGroup by StageRoom.current.collectAsStateWithLifecycle()
+    val chatSince by StageRoom.chatSince.collectAsStateWithLifecycle()
+    val roomNotes by StageRoom.notes.collectAsStateWithLifecycle()
+    val amInRoom = inGroup?.groupId == group.id
+    val from: Long? = when {
+        memberName == null -> 0L
+        amInRoom && chatSince > 0L -> chatSince
+        else -> null
+    }
+    val messages = rememberLive(group.id, kickedUntil, from) {
+        if (from == null) flowOf(Live<List<GroupChatMessage>>())
+        else viewModel.groups.observeMessages(group.id, from)
+    }
+    val notes = if (memberName != null && amInRoom) roomNotes else emptyList()
     var input by remember { mutableStateOf("") }
     val banned = ban?.let { it.until > now } == true
 
@@ -408,8 +426,17 @@ private fun GroupMessages(
         }
     }
     var actionFor by remember { mutableStateOf<Pair<StagePerson, List<StagePerson>>?>(null) }
+    // Move mode: the chosen spot is only mine until Done
+    var moving by remember(group.id) { mutableStateOf(false) }
+    var draft by remember(group.id) { mutableStateOf<Float?>(null) }
     val listState = rememberLazyListState()
-    val newest = messages.data?.firstOrNull()
+    // Messages and notes together, newest first
+    val timeline: List<ChatLine> = remember(messages.data, notes) {
+        (messages.data.orEmpty().map { ChatLine(it.id, it.sentAt, it, "") } +
+            notes.map { ChatLine(it.id, it.time, null, it.text) })
+            .sortedByDescending { it.time }
+    }
+    val newest = timeline.firstOrNull()
     // The keyboard needs the room, so the stage hides while typing
     val typing = WindowInsets.ime.getBottom(LocalDensity.current) > 0
 
@@ -422,8 +449,23 @@ private fun GroupMessages(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
                 reverseLayout = true
             ) {
-                liveStatus(messages, "Abhi koi message nahi")
-                items(messages.data.orEmpty(), key = { it.id }) { message ->
+                if (memberName != null && !amInRoom) {
+                    item { Text("Chat dekhne ke liye group mein wapas aayen.") }
+                } else if (messages.error != null || timeline.isEmpty()) {
+                    liveStatus(messages, "Abhi koi message nahi")
+                }
+                items(timeline, key = { it.id }) { line ->
+                    val message = line.message
+                    if (message == null) {
+                        Text(
+                            line.note,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = Color(0xFF7FE7FF),
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        return@items
+                    }
                     val mine = message.senderId == myUid
                     val forMe = !mine && message.toId.isNotBlank() && message.toId == myUid
                     Box(
@@ -494,17 +536,16 @@ private fun GroupMessages(
                     }
                 }
             }
-            FollowNewest(listState, newest?.id, newest?.senderId == me)
-            DepartureNotices(scene, Modifier.align(Alignment.TopCenter).padding(top = 6.dp))
+            FollowNewest(listState, newest?.id, newest?.message?.senderId == me)
         }
-        if (!typing && memberName != null && room?.groupId != group.id) {
+        if (memberName != null && room?.groupId != group.id) {
             // After leaving from the notification while this screen stayed open
             TextButton(
                 onClick = {
                     StageRoom.enter(context, me, memberName, group.id, group.name, group.isPublic)
                 },
                 modifier = Modifier.align(Alignment.CenterHorizontally)
-            ) { Text("Stage par wapas aayen") }
+            ) { Text("Group mein wapas aayen") }
         }
         if (!typing) {
             GroupStage(
@@ -514,9 +555,31 @@ private fun GroupMessages(
                 room = roomView,
                 scene = scene,
                 supervisors = supervisors,
+                moving = moving,
+                draft = draft,
+                onDraft = { draft = it },
                 onAvatarClick = { person, nearby -> actionFor = person to nearby },
                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
             )
+            if (moving) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedButton(onClick = {
+                        moving = false
+                        draft = null
+                    }) { Text("Cancel") }
+                    Button(
+                        onClick = {
+                            draft?.let { StageRoom.moveTo(it) }
+                            moving = false
+                            draft = null
+                        },
+                        modifier = Modifier.weight(1f)
+                    ) { Text("\u2714 Done") }
+                }
+            }
         }
         when {
             memberName == null -> Text(
@@ -571,6 +634,11 @@ private fun GroupMessages(
                 actionFor = null
                 onOpenProfile(person.uid, person.name)
             },
+            onMove = {
+                actionFor = null
+                draft = null
+                moving = true
+            },
             onDismiss = { actionFor = null }
         )
     }
@@ -589,6 +657,14 @@ private fun GroupMessages(
         }
     }
 }
+
+/** One line of a group chat: a message, or a note about someone coming or going. */
+private data class ChatLine(
+    val id: String,
+    val time: Long,
+    val message: GroupChatMessage?,
+    val note: String
+)
 
 @Composable
 private fun MembersDialog(

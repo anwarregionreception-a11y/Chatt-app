@@ -49,6 +49,9 @@ data class BgSale(
     val at: Long
 )
 
+/** Coins that one user added to a group's fund. */
+data class Donation(val id: String, val uid: String, val name: String, val coins: Long, val at: Long)
+
 data class VisitedGroup(val groupId: String, val name: String, val at: Long)
 
 /** [free] is the lifetime choice (0 = not chosen yet). A bought avatar replaces it until [until]. */
@@ -254,25 +257,32 @@ class CloudStoreService {
         groupId: String,
         groupName: String,
         uid: String,
-        item: BackgroundItem
+        item: BackgroundItem,
+        /** Pay from the group fund (group owner only) instead of the own wallet. */
+        fromFund: Boolean = false
     ): Result<Unit> = cloudCall {
         withTimeout(CLOUD_TIMEOUT_MS * 3) {
             val wallet = db.collection("wallets").document(uid)
-            val coins = wallet.get(Source.SERVER).await().getLong("coins") ?: 0L
-            check(coins >= item.price) { "Aap ke paas itne coins nahi hain. Chahiye: ${item.price}" }
+            val target = db.collection("groups").document(groupId)
+            if (fromFund) {
+                val fund = target.get(Source.SERVER).await().getLong("fund") ?: 0L
+                check(fund >= item.price) { "Group fund mein itne coins nahi. Chahiye: ${item.price}" }
+            } else {
+                val coins = wallet.get(Source.SERVER).await().getLong("coins") ?: 0L
+                check(coins >= item.price) { "Aap ke paas itne coins nahi hain. Chahiye: ${item.price}" }
+            }
             val purchase = purchases(groupId).document()
             db.runBatch { batch ->
-                batch.set(
-                    purchase,
-                    mapOf(
-                        "bgId" to item.id,
-                        "bgName" to item.name.take(40),
-                        "userId" to uid,
-                        "price" to item.price,
-                        "days" to item.days,
-                        "boughtAt" to FieldValue.serverTimestamp()
-                    )
+                val record = mutableMapOf<String, Any>(
+                    "bgId" to item.id,
+                    "bgName" to item.name.take(40),
+                    "userId" to uid,
+                    "price" to item.price,
+                    "days" to item.days,
+                    "boughtAt" to FieldValue.serverTimestamp()
                 )
+                if (fromFund) record["fromFund"] = true
+                batch.set(purchase, record)
                 batch.set(
                     db.collection("bgSales").document(purchase.id),
                     mapOf(
@@ -286,15 +296,81 @@ class CloudStoreService {
                     )
                 )
                 // The purchase id in the wallet ties these coins to this purchase only
+                if (fromFund) {
+                    batch.update(
+                        target,
+                        mapOf("fund" to FieldValue.increment(-item.price), "lastFundUse" to purchase.id)
+                    )
+                } else {
+                    batch.update(
+                        wallet,
+                        mapOf(
+                            "coins" to FieldValue.increment(-item.price),
+                            "lastPurchase" to "bg/$groupId/${purchase.id}"
+                        )
+                    )
+                }
+            }.await()
+            activateNow(groupId, purchase.id)
+        }
+    }
+
+    // ------------------------------------------------------------ Group fund
+
+    fun observeDonations(groupId: String): Flow<Live<List<Donation>>> =
+        db.collection("groups").document(groupId).collection("donations")
+            .orderBy("at", Query.Direction.DESCENDING).limit(DONATION_LIMIT)
+            .live { snapshot ->
+                snapshot.documents.mapNotNull { doc ->
+                    val donor = doc.getString("uid") ?: return@mapNotNull null
+                    Donation(
+                        doc.id, donor, doc.getString("name").orEmpty(),
+                        doc.getLong("coins") ?: 0L, doc.timeOf("at")
+                    )
+                }
+            }
+
+    /** Moves coins from the user's wallet into the group fund, with a record of who and when. */
+    suspend fun donate(groupId: String, uid: String, coins: Long): Result<Unit> = cloudCall {
+        require(coins > 0L) { "Coins likhein" }
+        withTimeout(CLOUD_TIMEOUT_MS * 2) {
+            val wallet = db.collection("wallets").document(uid)
+            val have = wallet.get(Source.SERVER).await().getLong("coins") ?: 0L
+            check(have >= coins) { "Aap ke paas sirf $have coins hain" }
+            val name = db.collection("users").document(uid).get().await().getString("name")
+                ?: error("Aap ka profile online nahi mila")
+            val target = db.collection("groups").document(groupId)
+            val donation = target.collection("donations").document()
+            db.runBatch { batch ->
+                batch.set(
+                    donation,
+                    mapOf(
+                        "uid" to uid,
+                        "name" to name,
+                        "coins" to coins,
+                        "at" to FieldValue.serverTimestamp()
+                    )
+                )
+                batch.update(
+                    target,
+                    mapOf("fund" to FieldValue.increment(coins), "lastDonation" to donation.id)
+                )
                 batch.update(
                     wallet,
                     mapOf(
-                        "coins" to FieldValue.increment(-item.price),
-                        "lastPurchase" to "bg/$groupId/${purchase.id}"
+                        "coins" to FieldValue.increment(-coins),
+                        "lastPurchase" to "fund/$groupId/${donation.id}"
                     )
                 )
             }.await()
-            activateNow(groupId, purchase.id)
+            Unit
+        }
+    }
+
+    suspend fun setFundPublic(groupId: String, public: Boolean): Result<Unit> = cloudCall {
+        withTimeout(CLOUD_TIMEOUT_MS) {
+            db.collection("groups").document(groupId).update("fundPublic", public).await()
+            Unit
         }
     }
 
@@ -594,6 +670,7 @@ class CloudStoreService {
     companion object {
         const val DEFAULT_DAYS = 15L
         private const val VISIT_LIMIT = 30L
+        private const val DONATION_LIMIT = 100L
         private const val PURCHASE_LIMIT = 50L
         private const val SALES_LIMIT = 500L
     }

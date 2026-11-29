@@ -159,27 +159,39 @@ fun ShopScreen(currentUser: UserEntity, initialGroupId: String?, onBack: () -> U
 
     confirm?.let { item ->
         val target = group
+        // The group owner may pay from the group fund
+        val fundEnough = target != null && target.ownerUid == me && item.price > 0L && target.fund >= item.price
+
+        fun buy(fromFund: Boolean) {
+            confirm = null
+            if (target != null && !busy) {
+                busy = true
+                viewModel.runAction { uid ->
+                    viewModel.store.buyBackground(target.id, target.name, uid, item, fromFund)
+                        .onSuccess { bought = item }
+                        .also { busy = false }
+                }
+            }
+        }
+
         AlertDialog(
             onDismissRequest = { confirm = null },
             title = { Text("Background khareedein?") },
             text = {
-                Text("${item.name}\n${item.price} Coin • ${item.days} Days\nGroup: ${target?.name.orEmpty()}")
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("${item.name}\n${item.price} Coin • ${item.days} Days\nGroup: ${target?.name.orEmpty()}")
+                    if (target != null && target.ownerUid == me) {
+                        Text("Group Fund: ${target.fund} coins", color = ShopGold)
+                        OutlinedButton(
+                            onClick = { buy(true) },
+                            enabled = fundEnough && !busy,
+                            modifier = Modifier.fillMaxWidth()
+                        ) { Text("Group Fund se khareedein") }
+                    }
+                }
             },
             confirmButton = {
-                Button(
-                    onClick = {
-                        confirm = null
-                        if (target != null && !busy) {
-                            busy = true
-                            viewModel.runAction { uid ->
-                                viewModel.store.buyBackground(target.id, target.name, uid, item)
-                                    .onSuccess { bought = item }
-                                    .also { busy = false }
-                            }
-                        }
-                    },
-                    enabled = target != null && !busy
-                ) { Text("Buy") }
+                Button(onClick = { buy(false) }, enabled = target != null && !busy) { Text("Apne coins se") }
             },
             dismissButton = { TextButton(onClick = { confirm = null }) { Text("Cancel") } }
         )

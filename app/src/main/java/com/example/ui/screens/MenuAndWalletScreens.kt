@@ -32,7 +32,7 @@ fun MenuTab(
     userId: String,
     onOpenProfile: () -> Unit,
     onOpenPeople: () -> Unit,
-    onOpenSpin: () -> Unit,
+    onOpenGames: () -> Unit,
     onOpenShop: () -> Unit,
     onOpenSupport: () -> Unit,
     onOpenAccounts: () -> Unit,
@@ -146,10 +146,10 @@ fun MenuTab(
         item {
             MenuActionCard(
                 icon = Icons.Filled.Casino,
-                title = "Spin Game",
-                subtitle = "Har 24 ghante mein ek spin",
-                onClick = onOpenSpin,
-                testTag = "menu_spin"
+                title = "Games",
+                subtitle = "Spin Game aur aane wale games",
+                onClick = onOpenGames,
+                testTag = "menu_games"
             )
         }
 

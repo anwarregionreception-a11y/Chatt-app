@@ -111,7 +111,7 @@ account deletion, report/block, and Google Play Billing for selling coins.
 - Not built: server-side expiry notifications and Cloud Functions (free plan), per-group online counts in the switcher list, Group Activity and Group Statistics screens.
 - The latest code is on branch spin-wheel-owner-wallet (newer than firebase-phase-1). Publish its firestore.rules.
 - Security rules have not been tested with an emulator or reviewed independently.
-- Tapping an avatar opens actions: greetings (message with toId, highlighted for that user), supervisor, kick, blacklist, whitelist, profile, and others at the same spot. A member swipes left or right on the stage to move (overlap allowed). x = -1 means "just arrived": newest first from the left. Arrivals teleport in; departures teleport out with "X left the group" over the chat. Crown = group owner, star = supervisor.
+- Tapping an avatar opens actions: greetings (message with toId, highlighted for that user), supervisor, kick, blacklist, whitelist, profile, others at the same spot, and Move (swipe on the stage, then Done; overlap allowed). x = -1 means "just arrived": newest first from the left. Arrivals teleport in; departures teleport out with "X left the group" over the chat. Crown = group owner, star = supervisor.
 - Group Settings (from Group Info): supervisors with permissions kick/black/white; blacklist 15 days; whitelist permanent, third supervisor kick blacklists. A kicked user who is not whitelisted waits 1 hour (our choice; REJOIN_WAIT_MS).
 - Menu > Shop has two tabs: Costume (avatars) and Gifts. Group backgrounds are bought from Group Info; weather is only in Group Info.
 - Room presence: com.example.room.StageRoom (one room at a time, outside the screens) plus RoomService (foreground service, quiet notification, partial wake lock). Leaving: exit button, other group, "Group chhorein", logout or account switch, app swiped away, removed or kicked.
@@ -120,3 +120,7 @@ account deletion, report/block, and Google Play Billing for selling coins.
 - Chats follow new messages (ChatFollow.kt); a reader of older messages is not moved.
 - Setup needed once: create the Realtime Database in us-central1, publish database.rules.json there, and publish firestore.rules. Spark plan limit: 100 simultaneous Realtime Database connections.
 - Realtime Database rules cannot check group membership; the app shows only members. The branch claude-stage-costumes-gifts is an unmerged parallel attempt; its ideas were reworked here.
+- Group chat shows only messages sent since the user entered the room (StageRoom.chatSince); leaving gives a fresh chat next time. Staff visitors who are not members see all. "X appeared in the group" / "X left the group" notes are made on each phone from the stage list (not stored). This is an app behaviour: the rules still let members read older messages.
+- Menu > Games lists the games (Spin for now); add new ones in GamesScreen.
+- Group Info > Group Fund: groups/{id}.fund and fundPublic, donations in groups/{id}/donations. Only the group owner spends it, on backgrounds (purchase with fromFund).
+- Suggestions: sent from Support, stored in suggestions/{id}; the Owner reads them in the Chat tab > Suggestions Box.

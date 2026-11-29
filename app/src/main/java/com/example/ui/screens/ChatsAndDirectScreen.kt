@@ -48,6 +48,7 @@ fun ChatsTab(
     onAcceptFriend: (String) -> Unit,
     onDeclineFriend: (String) -> Unit,
     onSendFriendRequest: (String) -> Unit,
+    onOpenSuggestions: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     var search by remember { mutableStateOf("") }
@@ -93,6 +94,17 @@ fun ChatsTab(
                     onClick = onOpenSystemInbox
                 ) {
                     Icon(Icons.Filled.Shield, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                }
+            }
+
+            // Suggestions of users arrive in the Owner's inbox
+            if (currentUser.id == AppConstants.OWNER_UID) {
+                item {
+                    PersonRow(
+                        name = "\uD83D\uDCE5 Suggestions Box",
+                        subtitle = "Users ke mashware",
+                        onClick = onOpenSuggestions
+                    )
                 }
             }
 

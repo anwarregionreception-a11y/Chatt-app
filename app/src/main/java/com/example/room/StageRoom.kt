@@ -14,6 +14,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.launch
 
 /**
@@ -25,8 +26,22 @@ import kotlinx.coroutines.launch
 object StageRoom {
     data class Room(val groupId: String, val groupName: String, val uid: String)
 
+    /** A line in the chat about someone appearing or leaving. [time] is server time. */
+    data class Note(val id: String, val text: String, val time: Long)
+
     private val state = MutableStateFlow<Room?>(null)
     val current: StateFlow<Room?> = state
+
+    private val since = MutableStateFlow(0L)
+
+    /**
+     * When the user entered the current room (server time), or 0 while not yet known. The chat
+     * shows only what was said after this, so leaving a group gives a fresh chat next time.
+     */
+    val chatSince: StateFlow<Long> = since
+
+    private val noteList = MutableStateFlow<List<Note>>(emptyList())
+    val notes: StateFlow<List<Note>> = noteList
 
     /** When the current room was entered (phone time). */
     var enteredAt = 0L
@@ -37,6 +52,10 @@ object StageRoom {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var session: CloudStageService.Session? = null
     private var activityJob: Job? = null
+    private var peopleJob: Job? = null
+    private var sinceJob: Job? = null
+    private var clockOffset = 0L
+    private var noteNumber = 0L
     private val watchers = mutableListOf<ListenerRegistration>()
 
     fun enter(context: Context, uid: String, name: String, groupId: String, groupName: String, isPublic: Boolean) {
@@ -44,9 +63,28 @@ object StageRoom {
         if (now != null && now.groupId == groupId && now.uid == uid) return
         leave(context)
         val room = Room(groupId, groupName, uid)
-        session = stage.Session(groupId, uid, name)
         enteredAt = System.currentTimeMillis()
+        clockOffset = 0L
+        since.value = 0L
+        noteList.value = emptyList()
         state.value = room
+
+        // The server time of arriving starts the chat; the phone's time if the server is silent.
+        fun start(time: Long) {
+            if (state.value != room || since.value != 0L) return
+            since.value = time
+            addNote("$name appeared in the group", time + 1)
+        }
+        session = stage.Session(groupId, uid, name) { serverTime ->
+            clockOffset = serverTime - System.currentTimeMillis()
+            // A small margin, as the chat and the stage keep their own clocks
+            start(serverTime - 1000L)
+        }
+        sinceJob = scope.launch {
+            delay(SERVER_WAIT_MS)
+            start(enteredAt - 5000L)
+        }
+        watchPeople(room)
         // Others see "online in this group" in the profile, for public groups.
         if (isPublic) {
             activityJob = scope.launch {
@@ -73,11 +111,52 @@ object StageRoom {
         watchers.clear()
         activityJob?.cancel()
         activityJob = null
+        peopleJob?.cancel()
+        peopleJob = null
+        sinceJob?.cancel()
+        sinceJob = null
+        since.value = 0L
+        noteList.value = emptyList()
         account.clearActivity(room.uid)
         session?.close()
         session = null
         runCatching {
             context.applicationContext.stopService(Intent(context.applicationContext, RoomService::class.java))
+        }
+    }
+
+    private fun addNote(text: String, time: Long) {
+        noteList.value = (noteList.value + Note("note_${++noteNumber}", text, time)).takeLast(MAX_NOTES)
+    }
+
+    /** Writes a note when another member appears in the room or leaves it. */
+    private fun watchPeople(room: Room) {
+        val members = FirebaseFirestore.getInstance()
+            .collection("groups").document(room.groupId).collection("members")
+        // Names of the members seen in the room
+        val names = mutableMapOf<String, String>()
+        var before: Set<String>? = null
+        peopleJob = scope.launch {
+            stage.observe(room.groupId).catch { }.collect { people ->
+                val others = people.filter { it.uid != room.uid }
+                val old = before
+                before = others.map { it.uid }.toSet()
+                others.filter { old == null || it.uid !in old }.forEach { person ->
+                    members.document(person.uid).get().addOnSuccessListener { doc ->
+                        val name = doc.getString("name")
+                        if (name != null && state.value == room) {
+                            names[person.uid] = name
+                            // Those already here when I came get no note
+                            if (old != null) addNote("$name appeared in the group", person.since)
+                        }
+                    }
+                }
+                old?.filter { uid -> others.none { it.uid == uid } }?.forEach { uid ->
+                    names.remove(uid)?.let { name ->
+                        addNote("$name left the group", System.currentTimeMillis() + clockOffset)
+                    }
+                }
+            }
         }
     }
 
@@ -96,4 +175,7 @@ object StageRoom {
             }
         }
     }
+
+    private const val SERVER_WAIT_MS = 4000L
+    private const val MAX_NOTES = 100
 }

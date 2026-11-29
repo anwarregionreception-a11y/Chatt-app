@@ -6,6 +6,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.example.data.local.AppConstants
 import com.example.data.remote.CloudGroup
@@ -132,8 +133,8 @@ fun GroupModeration(
 private val Greetings = listOf(
     "👋 Hi" to "👋 Hi %s!",
     "Hello" to "Hello %s!",
-    "🎉 Welcome" to "🎉 Welcome to the group, %s!",
-    "✨ Amazing" to "✨ %s, you look amazing!",
+    "🎉 Welcome to group" to "🎉 Welcome to the group, %s!",
+    "✨ You look amazing" to "✨ %s, you look amazing!",
     "☀️ Good morning" to "☀️ Good morning %s",
     "🌙 Good night" to "🌙 Good night %s",
     "How are you?" to "How are you, %s?",
@@ -157,6 +158,7 @@ fun AvatarActions(
     nearby: List<StagePerson>,
     onSwitch: (StagePerson) -> Unit,
     onProfile: () -> Unit,
+    onMove: () -> Unit,
     onDismiss: () -> Unit
 ) {
     val viewModel = LocalAppViewModel.current
@@ -187,7 +189,14 @@ fun AvatarActions(
                                     },
                                     contentPadding = PaddingValues(horizontal = 6.dp),
                                     modifier = Modifier.weight(1f)
-                                ) { Text(label, maxLines = 1, style = MaterialTheme.typography.labelMedium) }
+                                ) {
+                                    Text(
+                                        label,
+                                        maxLines = 2,
+                                        textAlign = TextAlign.Center,
+                                        style = MaterialTheme.typography.labelMedium
+                                    )
+                                }
                             }
                         }
                     }
@@ -210,6 +219,11 @@ fun AvatarActions(
                         TextButton(onClick = { onSwitch(other) }, modifier = Modifier.fillMaxWidth()) {
                             Text(other.name)
                         }
+                    }
+                }
+                if (myName != null) {
+                    Button(onClick = onMove, modifier = Modifier.fillMaxWidth()) {
+                        Text("\u2194 Move (apna avatar)")
                     }
                 }
             }

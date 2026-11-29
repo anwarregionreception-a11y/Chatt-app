@@ -11,6 +11,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.local.AppConstants
+import com.example.data.local.FriendRelationEntity
 import com.example.data.remote.BgPurchase
 import com.example.data.remote.DAY_MS
 import com.example.data.remote.Live
@@ -25,7 +26,9 @@ fun GroupInfoScreen(
     groupId: String,
     onBack: () -> Unit,
     onOpenShop: (String) -> Unit,
-    onOpenSettings: (String) -> Unit
+    onOpenSettings: (String) -> Unit,
+    friendRelations: List<FriendRelationEntity>,
+    onOpenChat: (String) -> Unit
 ) {
     val viewModel = LocalAppViewModel.current
     val myUid by viewModel.currentUserId.collectAsStateWithLifecycle()
@@ -53,6 +56,8 @@ fun GroupInfoScreen(
     val amSupervisor = supervisors.any { it.uid == me }
     var showMine by remember { mutableStateOf(false) }
     var showEdit by remember { mutableStateOf(false) }
+    // A donor whose profile is open
+    var selected by remember { mutableStateOf<Pair<String, String>?>(null) }
 
     ListPage(title = "Group Info", onBack = onBack) {
         if (groupState.error != null) item { Text(groupState.error, color = MaterialTheme.colorScheme.error) }
@@ -110,6 +115,13 @@ fun GroupInfoScreen(
                 },
                 modifier = Modifier.fillMaxWidth()
             ) { Text(if (isFavourite) "Remove from Favourites" else "Add to Favourites") }
+        }
+
+        item {
+            GroupFundSection(group, me) { uid, name ->
+                viewModel.rememberPerson(uid, name)
+                selected = uid to name
+            }
         }
 
         if (manages || amSupervisor) {
@@ -203,6 +215,19 @@ fun GroupInfoScreen(
                 }
             }
         }
+    }
+
+    selected?.let { (uid, name) ->
+        UserProfileFor(
+            uid = uid,
+            name = name,
+            friendRelations = friendRelations,
+            onDismiss = { selected = null },
+            onChat = {
+                selected = null
+                onOpenChat(uid)
+            }
+        )
     }
 
     if (showEdit && group != null) {

@@ -28,6 +28,7 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import com.example.data.local.AppConstants
 import com.example.data.local.UserEntity
 import com.example.data.local.UserRoles
 import com.example.data.remote.CloudPresenceService
@@ -43,6 +44,8 @@ object Routes {
     const val PROFILE = "profile"
     const val PEOPLE = "people"
     const val SPIN = "spin"
+    const val GAMES = "games"
+    const val SUGGESTIONS = "suggestions"
     const val SUPPORT = "support"
     const val ACCOUNTS = "accounts"
     const val AUTHORITY_GUIDE = "authority_guide"
@@ -261,6 +264,7 @@ private fun AuthenticatedNavHost(
                             onViewProfile = viewModel::refreshProfile,
                             onOpenDirectChat = { peerId -> navController.navigate(Routes.directChat(peerId)) },
                             onOpenSystemInbox = { navController.navigate(Routes.ANNOUNCEMENTS) },
+                            onOpenSuggestions = { navController.navigate(Routes.SUGGESTIONS) },
                             onAcceptFriend = { relId ->
                                 viewModel.runAction("Friend request accepted") {
                                     viewModel.respondFriendRequest(relId, true)
@@ -290,7 +294,7 @@ private fun AuthenticatedNavHost(
                             userId = myUserId.orEmpty(),
                             onOpenProfile = { navController.navigate(Routes.PROFILE) },
                             onOpenPeople = { navController.navigate(Routes.PEOPLE) },
-                            onOpenSpin = { navController.navigate(Routes.SPIN) },
+                            onOpenGames = { navController.navigate(Routes.GAMES) },
                             onOpenShop = { navController.navigate(Routes.AVATAR) },
                             onOpenSupport = { navController.navigate(Routes.SUPPORT) },
                             onOpenAccounts = { navController.navigate(Routes.ACCOUNTS) },
@@ -386,7 +390,9 @@ private fun AuthenticatedNavHost(
                 groupId = groupId,
                 onBack = { navController.popBackStack() },
                 onOpenShop = { id -> navController.navigate(Routes.shop(id)) },
-                onOpenSettings = { id -> navController.navigate(Routes.groupSettings(id)) }
+                onOpenSettings = { id -> navController.navigate(Routes.groupSettings(id)) },
+                friendRelations = friendRelations,
+                onOpenChat = { peerId -> navController.navigate(Routes.directChat(peerId)) }
             )
         }
 
@@ -448,6 +454,38 @@ private fun AuthenticatedNavHost(
 
         composable(Routes.SPIN) {
             SpinScreen(currentUser = user, onBack = { navController.popBackStack() })
+        }
+
+        composable(Routes.GAMES) {
+            GamesScreen(
+                onBack = { navController.popBackStack() },
+                onOpenSpin = { navController.navigate(Routes.SPIN) }
+            )
+        }
+
+        composable(Routes.SUGGESTIONS) {
+            if (user.id == AppConstants.OWNER_UID) {
+                var selected by remember { mutableStateOf<Pair<String, String>?>(null) }
+                SuggestionsScreen(
+                    onBack = { navController.popBackStack() },
+                    onOpenProfile = { uid, name ->
+                        viewModel.rememberPerson(uid, name)
+                        selected = uid to name
+                    }
+                )
+                selected?.let { (uid, name) ->
+                    UserProfileFor(
+                        uid = uid,
+                        name = name,
+                        friendRelations = friendRelations,
+                        onDismiss = { selected = null },
+                        onChat = {
+                            selected = null
+                            navController.navigate(Routes.directChat(uid))
+                        }
+                    )
+                }
+            }
         }
 
         composable(Routes.SUPPORT) {

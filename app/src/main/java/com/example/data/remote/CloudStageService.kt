@@ -71,11 +71,18 @@ class CloudStageService {
     }
 
     /** A person's presence in one room. Call [close] to leave the room. */
-    inner class Session(groupId: String, uid: String, private val name: String) {
+    inner class Session(
+        groupId: String,
+        uid: String,
+        private val name: String,
+        /** Called once with the server time of arriving in the room. */
+        private val onArrived: (Long) -> Unit
+    ) {
         private val mine = room(groupId).child(uid)
         private val connected = database.getReference(".info/connected")
         private var x = StagePerson.ARRIVED
         private var closed = false
+        private var reported = false
 
         // Listening to the own record keeps the connection open while the app is minimised.
         private val keepOpen = object : ValueEventListener {
@@ -91,12 +98,23 @@ class CloudStageService {
                     if (!closed) {
                         mine.setValue(
                             mapOf("n" to name.take(50), "x" to x.toDouble(), "s" to ServerValue.TIMESTAMP)
-                        )
+                        ).addOnSuccessListener { reportArrival() }
                     }
                 }
             }
 
             override fun onCancelled(error: DatabaseError) = Unit
+        }
+
+        private fun reportArrival() {
+            if (reported || closed) return
+            mine.child("s").get().addOnSuccessListener { snapshot ->
+                val time = (snapshot.value as? Number)?.toLong()
+                if (time != null && !reported && !closed) {
+                    reported = true
+                    onArrived(time)
+                }
+            }
         }
 
         init {

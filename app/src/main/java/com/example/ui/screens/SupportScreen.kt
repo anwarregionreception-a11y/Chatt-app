@@ -31,6 +31,7 @@ fun SupportScreen(onBack: () -> Unit, onOpenChat: (String) -> Unit) {
     ) {
         myRole?.let { item { Text("Aap is app ke ${it.title} hain.", color = MaterialTheme.colorScheme.primary) } }
         if (role == null) {
+            if (myUid != com.example.data.local.AppConstants.OWNER_UID) item { SuggestionCard() }
             items(StaffRole.entries.toList(), key = { it.name }) { entry ->
                 SectionCard {
                     Text(entry.title, style = MaterialTheme.typography.titleLarge)

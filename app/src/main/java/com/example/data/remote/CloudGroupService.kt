@@ -24,7 +24,11 @@ data class CloudGroup(
     /** The bought background that is active; empty means the free blank background. */
     val bgId: String = "",
     val bgPid: String = "",
-    val bgUntil: Long = 0L
+    val bgUntil: Long = 0L,
+    /** Coins donated to the group, spent only on its backgrounds. */
+    val fund: Long = 0L,
+    /** Whether everyone may see who donated. */
+    val fundPublic: Boolean = false
 )
 
 data class GroupPerson(val uid: String, val name: String, val time: Long)
@@ -90,9 +94,12 @@ class CloudGroupService {
             snapshot.documents.mapNotNull { it.toPerson("at") }.sortedBy { it.time }
         }
 
-    fun observeMessages(groupId: String): Flow<Live<List<GroupChatMessage>>> =
+    /** Newest first. With [since] above 0, only messages from that time on. */
+    fun observeMessages(groupId: String, since: Long = 0L): Flow<Live<List<GroupChatMessage>>> =
         group(groupId).collection("messages")
             .orderBy("sentAt", Query.Direction.DESCENDING)
+            // A bound (not a filter), so that my own message shows before the server confirms it
+            .let { if (since > 0L) it.endAt(Timestamp(Date(since))) else it }
             .limit(MESSAGE_LIMIT)
             .live { snapshot ->
                 snapshot.documents.mapNotNull { doc ->
@@ -276,7 +283,9 @@ class CloudGroupService {
             weather = getString("weather") ?: "simple",
             bgId = getString("bgId").orEmpty(),
             bgPid = getString("bgPid").orEmpty(),
-            bgUntil = timeOf("bgUntil")
+            bgUntil = timeOf("bgUntil"),
+            fund = getLong("fund") ?: 0L,
+            fundPublic = getBoolean("fundPublic") ?: false
         )
     }
 

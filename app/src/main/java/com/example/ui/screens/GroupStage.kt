@@ -66,7 +66,6 @@ private const val SETTLING_MS = 3000L
 private const val ARRIVING_MS = 8000L
 private const val DEPARTURE_MS = 4000L
 private const val OFFLINE_HINT_MS = 8000L
-private const val MOVE_SEND_MS = 150L
 
 /** Who is on a stage, and why it may be incomplete. [people] is null while loading. */
 data class RoomView(val people: List<StagePerson>?, val problem: String?)
@@ -165,28 +164,6 @@ fun rememberStageScene(groupId: String, people: List<StagePerson>?): StageScene 
     return scene
 }
 
-/** "Anwar left the group", shown over the chat for a moment. */
-@Composable
-fun DepartureNotices(scene: StageScene, modifier: Modifier = Modifier) {
-    Column(
-        modifier = modifier,
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(4.dp)
-    ) {
-        scene.departures.takeLast(3).forEach { departure ->
-            Text(
-                "${departure.person.name} left the group",
-                color = TeleportBlue,
-                fontSize = 12.sp,
-                modifier = Modifier
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(Color(0xDD000000))
-                    .padding(horizontal = 10.dp, vertical = 3.dp)
-            )
-        }
-    }
-}
-
 /**
  * Where everyone is drawn (left edges, in dp). A person who has moved stands exactly there, even
  * over others. Those who only arrived line up from the left, the newest first.
@@ -202,8 +179,8 @@ private fun placesFor(people: List<StagePerson>, travel: Float): Map<String, Flo
 
 /**
  * The chat stage of a group: the active background (blank by default), the group's weather and
- * the avatars of the people who are in the room now. A member swipes left or right anywhere on
- * the stage to move their own avatar. Tapping an avatar opens its actions; [onAvatarClick] also
+ * the avatars of the people who are in the room now. In move mode ([moving]) a member swipes
+ * left or right to choose a spot ([draft]). Otherwise tapping an avatar opens its actions; [onAvatarClick] also
  * gets the others standing at the same spot. [myName] is null for visitors, who only watch.
  */
 @Composable
@@ -214,6 +191,9 @@ fun GroupStage(
     room: RoomView,
     scene: StageScene,
     supervisors: List<Supervisor>,
+    moving: Boolean,
+    draft: Float?,
+    onDraft: (Float) -> Unit,
     onAvatarClick: (StagePerson, List<StagePerson>) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -237,15 +217,6 @@ fun GroupStage(
         picture = if (active) PictureCache.background(context, viewModel.store, group.bgId) else null
     }
 
-    // Where my finger has put my avatar, while swiping
-    var dragX by remember(group.id) { mutableStateOf<Float?>(null) }
-
-    var hint by remember(group.id) { mutableStateOf(true) }
-    LaunchedEffect(group.id) {
-        delay(6000L)
-        hint = false
-    }
-
     var people = room.people.orEmpty()
     // Without a connection a member still sees their own avatar
     if (inRoom && room.problem != null && people.none { it.uid == myUid }) {
@@ -265,29 +236,19 @@ fun GroupStage(
         val places = placesFor(people, travel)
         val myPlace by rememberUpdatedState((places[myUid] ?: 0f) / travel)
 
-        val swipe = if (inRoom) {
+        val move by rememberUpdatedState(onDraft)
+        val chosen by rememberUpdatedState(draft)
+        val swipe = if (inRoom && moving) {
             Modifier
                 .systemGestureExclusion()
                 .pointerInput(group.id, travelPx) {
-                    var sentAt = 0L
-                    fun release() {
-                        dragX?.let { StageRoom.moveTo(it) }
-                        dragX = null
-                    }
+                    var at = 0f
                     detectHorizontalDragGestures(
-                        onDragStart = { dragX = myPlace.coerceIn(0f, 1f) },
-                        onDragEnd = { release() },
-                        onDragCancel = { release() }
+                        onDragStart = { at = (chosen ?: myPlace).coerceIn(0f, 1f) }
                     ) { change, amount ->
                         change.consume()
-                        val next = ((dragX ?: myPlace) + amount / travelPx).coerceIn(0f, 1f)
-                        dragX = next
-                        // Others see the walk while it happens
-                        val time = change.uptimeMillis
-                        if (time - sentAt >= MOVE_SEND_MS) {
-                            sentAt = time
-                            StageRoom.moveTo(next)
-                        }
+                        at = (at + amount / travelPx).coerceIn(0f, 1f)
+                        move(at)
                     }
                 }
         } else {
@@ -309,16 +270,16 @@ fun GroupStage(
             // The later arrival is drawn on top; my avatar is on top while I move it
             val everyone = (people + ghosts.map { it.person })
                 .sortedWith(
-                    compareBy<StagePerson> { if (dragX != null && it.uid == myUid) 1 else 0 }
+                    compareBy<StagePerson> { if (moving && it.uid == myUid) 1 else 0 }
                         .thenBy { it.since }
                 )
             everyone.forEach { person ->
                 key(person.uid) {
                     val ghost = ghosts.firstOrNull { it.person.uid == person.uid }
-                    val dragging = person.uid == myUid && dragX != null
+                    val dragging = moving && person.uid == myUid && draft != null
                     val target = when {
                         ghost != null -> ghost.place * travel
-                        dragging -> (dragX ?: 0f) * travel
+                        dragging -> (draft ?: 0f) * travel
                         else -> places[person.uid] ?: 0f
                     }
                     if (ghost == null) SideEffect { scene.drawn[person.uid] = target / travel }
@@ -343,7 +304,7 @@ fun GroupStage(
                     }
                     if (ghost == null) SideEffect { scene.present.add(person.uid) }
                     var tapped = Modifier.align(Alignment.BottomStart).offset(x = left.dp)
-                    if (ghost == null) {
+                    if (ghost == null && !moving) {
                         tapped = tapped.clickable {
                             val here = people.filter {
                                 it.uid != person.uid &&
@@ -357,7 +318,10 @@ fun GroupStage(
             }
         }
 
-        val message = room.problem ?: if (hint && inRoom) "\u2194 Swipe karke apna avatar move karein" else null
+        val message = when {
+            moving -> "\u2194 Left ya right swipe karein, phir Done dabayen"
+            else -> room.problem
+        }
         if (message != null) {
             Text(
                 message,
