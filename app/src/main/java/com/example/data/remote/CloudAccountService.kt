@@ -211,7 +211,7 @@ class CloudAccountService {
     }
 
     suspend fun investAuthority(uid: String, amount: Long): Result<Unit> = cloudCall {
-        require(amount > 0) { "Coins ki tadaad likhein" }
+        require(amount > 0) { "Enter the number of coins" }
         withTimeout(CLOUD_TIMEOUT_MS) {
             db.runTransaction { transaction ->
                 val doc = transaction.get(wallet(uid))
@@ -226,7 +226,7 @@ class CloudAccountService {
                     )
                 }
                 coins >= amount
-            }.await().also { enough -> check(enough) { "Coins kam hain" } }
+            }.await().also { enough -> check(enough) { "Not enough coins" } }
             Unit
         }
     }
@@ -236,7 +236,7 @@ class CloudAccountService {
             val last = wallet(uid).get().await().getTimestamp("lastAdAt")?.toDate()?.time
             if (last != null) {
                 val wait = last + AD_COOLDOWN_MS - System.currentTimeMillis()
-                check(wait <= 0) { "Agla ad reward ${wait / 60_000 + 1} minute baad milega" }
+                check(wait <= 0) { "Next ad reward in ${wait / 60_000 + 1} minutes" }
             }
             wallet(uid).update(
                 mapOf("coins" to FieldValue.increment(1), "lastAdAt" to FieldValue.serverTimestamp())
@@ -310,7 +310,7 @@ class CloudAccountService {
             } else if (doc != null) {
                 val card = doc.toCard()
                 if (card != null) trySend(Live(card))
-                else if (!doc.metadata.isFromCache) trySend(Live<UserCard>(error = "Profile nahi mili"))
+                else if (!doc.metadata.isFromCache) trySend(Live<UserCard>(error = "Profile not found"))
             }
         }
         awaitClose { registration.remove() }
@@ -318,7 +318,7 @@ class CloudAccountService {
 
     suspend fun loadCard(uid: String): Result<UserCard> = cloudCall {
         withTimeout(CLOUD_TIMEOUT_MS) {
-            users.document(uid).get().await().toCard() ?: error("Profile nahi mili")
+            users.document(uid).get().await().toCard() ?: error("Profile not found")
         }
     }
 

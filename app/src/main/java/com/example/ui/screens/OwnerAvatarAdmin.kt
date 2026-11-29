@@ -45,22 +45,22 @@ fun AvatarAdmin() {
 
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         SectionCard {
-            Text("Naya Avatar", style = MaterialTheme.typography.titleMedium)
+            Text("New Avatar", style = MaterialTheme.typography.titleMedium)
             Text(
-                "Transparent (bina background ki) PNG ya WebP picture chunein, poora khara hua character. " +
-                    "App khali jagah kaat kar usay khud chhota kar degi. App background nahi hatati.",
+                "Choose a transparent PNG or WebP picture of a full standing character. " +
+                    "The app trims empty space and shrinks it. It does not remove backgrounds.",
                 style = MaterialTheme.typography.bodySmall
             )
             OutlinedButton(onClick = { picker.launch("image/*") }) {
-                Text(if (picked == null) "Picture chunein" else "Picture chun li gayi (dobara chunein)")
+                Text(if (picked == null) "Choose a picture" else "Picture selected (choose again)")
             }
             OutlinedTextField(
-                value = name, onValueChange = { name = it.take(40) }, label = { Text("Naam") },
+                value = name, onValueChange = { name = it.take(40) }, label = { Text("Name") },
                 singleLine = true, modifier = Modifier.fillMaxWidth()
             )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 DigitsField("Coins", price, 9, Modifier.weight(1f)) { price = it }
-                DigitsField("Din", days, 4, Modifier.weight(1f)) { days = it }
+                DigitsField("Days", days, 4, Modifier.weight(1f)) { days = it }
             }
             Button(
                 onClick = {
@@ -72,10 +72,10 @@ fun AvatarAdmin() {
                         }
                         processed.onFailure {
                             saving = false
-                            viewModel.showMessage(it.message ?: "Picture process nahi hui")
+                            viewModel.showMessage(it.message ?: "Could not process the picture")
                         }
                         processed.onSuccess { (full, thumb) ->
-                            viewModel.runAction("Avatar shop mein add ho gaya") {
+                            viewModel.runAction("Avatar added to the shop") {
                                 viewModel.store.saveAvatarItem(
                                     null, name,
                                     price.toLongOrNull() ?: 0L, days.toLongOrNull() ?: 15L,
@@ -90,7 +90,7 @@ fun AvatarAdmin() {
                 },
                 enabled = picked != null && name.isNotBlank() && !saving,
                 modifier = Modifier.fillMaxWidth()
-            ) { Text(if (saving) "Save ho raha hai..." else "Shop mein daalein") }
+            ) { Text(if (saving) "Saving..." else "Add to shop") }
         }
 
         Text(
@@ -98,7 +98,7 @@ fun AvatarAdmin() {
             style = MaterialTheme.typography.titleSmall
         )
         Text(
-            "App ke 6 avatars hamesha shop mein hain (1 coin, 15 din).",
+            "The app's 6 avatars are always in the shop (1 coin, 15 days).",
             style = MaterialTheme.typography.bodySmall
         )
         teleportSales?.let { (count, coins) ->
@@ -107,7 +107,7 @@ fun AvatarAdmin() {
         crownSales?.let { (count, coins) ->
             Text("Crown sales: $count   Coins: $coins", style = MaterialTheme.typography.titleSmall)
         }
-        OutlinedButton(onClick = { refresh++ }) { Text("Sales refresh karein") }
+        OutlinedButton(onClick = { refresh++ }) { Text("Refresh sales") }
         if (shop.data == null && shop.error == null) LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
         shop.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         sales.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
@@ -139,7 +139,7 @@ fun AvatarAdmin() {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(onClick = { editing = item }, modifier = Modifier.weight(1f)) { Text("Edit") }
                     OutlinedButton(onClick = {
-                        viewModel.runAction("Avatar delete ho gaya") { viewModel.store.deleteAvatarItem(item.id) }
+                        viewModel.runAction("Avatar deleted") { viewModel.store.deleteAvatarItem(item.id) }
                     }, modifier = Modifier.weight(1f)) { Text("Delete") }
                 }
             }
@@ -157,15 +157,15 @@ fun AvatarAdmin() {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(
                         value = newName, onValueChange = { newName = it.take(40) },
-                        label = { Text("Naam") }, singleLine = true
+                        label = { Text("Name") }, singleLine = true
                     )
                     DigitsField("Coins", newPrice, 9) { newPrice = it }
-                    DigitsField("Din", newDays, 4) { newDays = it }
+                    DigitsField("Days", newDays, 4) { newDays = it }
                 }
             },
             confirmButton = {
                 Button(onClick = {
-                    viewModel.runAction("Save ho gaya") {
+                    viewModel.runAction("Saved") {
                         viewModel.store.saveAvatarItem(
                             item.id, newName,
                             newPrice.toLongOrNull() ?: 0L, newDays.toLongOrNull() ?: 15L,

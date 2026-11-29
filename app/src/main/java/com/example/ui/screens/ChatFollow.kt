@@ -48,6 +48,6 @@ fun BoxScope.FollowNewest(listState: LazyListState, newestId: String?, newestIsM
         FilledTonalButton(
             onClick = { scope.launch { listState.animateScrollToItem(0) } },
             modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 6.dp)
-        ) { Text("↓ Naye messages") }
+        ) { Text("↓ New messages") }
     }
 }

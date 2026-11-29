@@ -16,8 +16,8 @@ fun SuggestionCard() {
 
     SectionCard {
         Text("Suggestions", style = MaterialTheme.typography.titleLarge)
-        Text("Apna mashwara seedha Owner ko bhejein.", style = MaterialTheme.typography.bodyMedium)
-        Button(onClick = { writing = true }, modifier = Modifier.fillMaxWidth()) { Text("Suggestion bhejein") }
+        Text("Send your suggestion straight to the Owner.", style = MaterialTheme.typography.bodyMedium)
+        Button(onClick = { writing = true }, modifier = Modifier.fillMaxWidth()) { Text("Send suggestion") }
     }
 
     if (writing) {
@@ -28,7 +28,7 @@ fun SuggestionCard() {
                 OutlinedTextField(
                     value = text,
                     onValueChange = { text = it.take(1000) },
-                    label = { Text("Apna mashwara likhein") },
+                    label = { Text("Write your suggestion") },
                     minLines = 4,
                     modifier = Modifier.fillMaxWidth().padding(top = 4.dp)
                 )
@@ -38,12 +38,12 @@ fun SuggestionCard() {
                     onClick = {
                         val message = text
                         writing = false
-                        viewModel.runAction("Suggestion Owner ko bhej di gayi") { me ->
+                        viewModel.runAction("Suggestion sent to the Owner") { me ->
                             viewModel.community.sendSuggestion(me, message).onSuccess { text = "" }
                         }
                     },
                     enabled = text.isNotBlank()
-                ) { Text("Bhejein") }
+                ) { Text("Send") }
             },
             dismissButton = { TextButton(onClick = { writing = false }) { Text("Cancel") } }
         )
@@ -57,7 +57,7 @@ fun SuggestionsScreen(onBack: () -> Unit, onOpenProfile: (String, String) -> Uni
     val suggestions = rememberLive("suggestions") { viewModel.community.observeSuggestions() }
 
     ListPage(title = "Suggestions Box", onBack = onBack) {
-        liveStatus(suggestions, "Abhi koi suggestion nahi")
+        liveStatus(suggestions, "No suggestions yet")
         items(suggestions.data.orEmpty(), key = { it.id }) { suggestion ->
             SectionCard {
                 TextButton(
@@ -67,7 +67,7 @@ fun SuggestionsScreen(onBack: () -> Unit, onOpenProfile: (String, String) -> Uni
                 Text(suggestion.text)
                 Text(formatDateTime(suggestion.at), style = MaterialTheme.typography.bodySmall)
                 TextButton(onClick = {
-                    viewModel.runAction("Suggestion delete ho gayi") {
+                    viewModel.runAction("Suggestion deleted") {
                         viewModel.community.deleteSuggestion(suggestion.id)
                     }
                 }) { Text("Delete") }

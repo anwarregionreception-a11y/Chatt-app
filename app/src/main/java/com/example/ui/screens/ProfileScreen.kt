@@ -34,19 +34,19 @@ fun ProfileScreen(currentUser: UserEntity, onBack: () -> Unit) {
         contract = ActivityResultContracts.PickVisualMedia()
     ) { uri ->
         if (uri != null) {
-            viewModel.runAction("Photo save ho gayi") { me ->
+            viewModel.runAction("Photo saved") { me ->
                 viewModel.repository.setProfilePhoto(me, uri.toString())
                 Result.success(Unit)
             }
         }
     }
 
-    ListPage(title = "Meri Profile", onBack = onBack) {
+    ListPage(title = "My Profile", onBack = onBack) {
         val current = settings
         val currentId = userId
         if (current == null || currentId == null) {
             item { LinearProgressIndicator(modifier = Modifier.fillMaxWidth()) }
-            item { Text("Profile load ho rahi hai. Internet check karein.") }
+            item { Text("Loading profile. Check your internet.") }
         } else {
             item {
                 SectionCard {
@@ -71,13 +71,13 @@ fun ProfileScreen(currentUser: UserEntity, onBack: () -> Unit) {
                         photoPicker.launch(
                             PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
                         )
-                    }) { Text("Photo badlein (sirf is phone par)") }
+                    }) { Text("Change photo (this phone only)") }
                 }
             }
             item { UserIdSection(currentId) }
             item {
                 SettingsSection(current) { changed ->
-                    viewModel.runAction("Profile save ho gayi") { me ->
+                    viewModel.runAction("Profile saved") { me ->
                         viewModel.account.saveSettings(me, changed)
                     }
                 }
@@ -86,7 +86,7 @@ fun ProfileScreen(currentUser: UserEntity, onBack: () -> Unit) {
                 OutlinedButton(
                     onClick = { showPasswordDialog = true },
                     modifier = Modifier.fillMaxWidth()
-                ) { Text("Password badlein") }
+                ) { Text("Change password") }
             }
         }
     }
@@ -97,12 +97,12 @@ fun ProfileScreen(currentUser: UserEntity, onBack: () -> Unit) {
         var confirm by remember { mutableStateOf("") }
         AlertDialog(
             onDismissRequest = { showPasswordDialog = false },
-            title = { Text("Password badlein") },
+            title = { Text("Change password") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    PasswordField("Mojooda password", old) { old = it }
-                    PasswordField("Naya password (8+, 1 Capital, 1 Number)", new) { new = it }
-                    PasswordField("Naya password dobara", confirm) { confirm = it }
+                    PasswordField("Current password", old) { old = it }
+                    PasswordField("New password (8+, 1 capital, 1 number)", new) { new = it }
+                    PasswordField("New password again", confirm) { confirm = it }
                 }
             },
             confirmButton = {
@@ -110,7 +110,7 @@ fun ProfileScreen(currentUser: UserEntity, onBack: () -> Unit) {
                     val a = old
                     val b = new
                     val c = confirm
-                    viewModel.runAction("Password badal gaya") { viewModel.changePassword(a, b, c) }
+                    viewModel.runAction("Password changed") { viewModel.changePassword(a, b, c) }
                     showPasswordDialog = false
                 }) { Text("Update") }
             },
@@ -141,38 +141,38 @@ private fun UserIdSection(userId: String) {
             var free by remember { mutableStateOf(false) }
             var allowLogin by remember { mutableStateOf(false) }
             val loginEmail = viewModel.realLoginEmail()
-            Text("Apni User ID banayen", style = MaterialTheme.typography.titleMedium)
+            Text("Create your User ID", style = MaterialTheme.typography.titleMedium)
             Text(
-                "Ek dafa banne ke baad User ID badli nahi ja sakti.",
+                "Once created, the User ID cannot be changed.",
                 style = MaterialTheme.typography.bodySmall
             )
             UserIdField(value = chosen, onValueChange = { chosen = it }) { free = it }
             if (loginEmail.isNotBlank()) {
-                SwitchRow("User ID se login", allowLogin) { allowLogin = it }
+                SwitchRow("Login with User ID", allowLogin) { allowLogin = it }
                 IdLoginNote()
             }
             Button(
                 onClick = {
                     val id = chosen
                     val email = if (allowLogin && loginEmail.isNotBlank()) loginEmail else null
-                    viewModel.runAction("User ID ban gayi") { me ->
+                    viewModel.runAction("User ID created") { me ->
                         viewModel.account.claimUserId(me, id, email)
                     }
                 },
                 enabled = free,
                 modifier = Modifier.fillMaxWidth()
-            ) { Text("Yeh User ID rakhein") }
+            ) { Text("Keep this User ID") }
         } else {
             Text("User ID: $userId", style = MaterialTheme.typography.titleMedium)
             val loginEmail = viewModel.realLoginEmail()
             if (loginEmail.isBlank()) {
                 Text(
-                    "Aap User ID aur password se login karte hain. Password bhoolne par reset nahi hota.",
+                    "You log in with User ID and password. A forgotten password cannot be reset.",
                     style = MaterialTheme.typography.bodySmall
                 )
             } else {
                 val record = rememberLive(userId) { viewModel.account.observeUserIdRecord(userId) }.data
-                SwitchRow("User ID se login", record?.loginEmail != null) { on ->
+                SwitchRow("Login with User ID", record?.loginEmail != null) { on ->
                     viewModel.runAction(if (on) "User ID login on" else "User ID login off") { me ->
                         viewModel.account.setLoginEmail(me, userId, if (on) loginEmail else null)
                     }
@@ -186,8 +186,8 @@ private fun UserIdSection(userId: String) {
 @Composable
 private fun IdLoginNote() {
     Text(
-        "On karne par kisi bhi phone se User ID aur password se login hoga. Magar jo banda aap ki " +
-            "User ID jaanta ho woh technical tareeqe se aap ki login email maloom kar sakta hai.",
+        "If on, you can log in with User ID and password from any phone. But someone who knows " +
+            "your User ID could find your login email by technical means.",
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant
     )
@@ -199,22 +199,22 @@ private fun SettingsSection(settings: PrivateSettings, onSave: (PrivateSettings)
     var pickCountry by remember { mutableStateOf(false) }
 
     SectionCard {
-        Text("Meri maloomat", style = MaterialTheme.typography.titleMedium)
+        Text("My information", style = MaterialTheme.typography.titleMedium)
         OutlinedTextField(
             value = draft.name,
             onValueChange = { draft = draft.copy(name = it.take(50)) },
-            label = { Text("Naam") },
+            label = { Text("Name") },
             singleLine = true,
             modifier = Modifier.fillMaxWidth()
         )
         OutlinedTextField(
             value = draft.bio,
             onValueChange = { draft = draft.copy(bio = it.take(150)) },
-            label = { Text("Bio (apne baare mein)") },
+            label = { Text("Bio (about you)") },
             isError = LinkFilter.containsLink(draft.bio),
             supportingText = {
                 Text(
-                    if (LinkFilter.containsLink(draft.bio)) "Bio mein link allowed nahi"
+                    if (LinkFilter.containsLink(draft.bio)) "Links are not allowed in the bio"
                     else "${draft.bio.length}/150"
                 )
             },
@@ -223,7 +223,7 @@ private fun SettingsSection(settings: PrivateSettings, onSave: (PrivateSettings)
         )
         Text("Gender", style = MaterialTheme.typography.bodyMedium)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf("male" to "Male", "female" to "Female", "" to "Nahi batana").forEach { (key, label) ->
+            listOf("male" to "Male", "female" to "Female", "" to "Prefer not to say").forEach { (key, label) ->
                 FilterChip(
                     selected = draft.gender == key,
                     onClick = { draft = draft.copy(gender = key) },
@@ -233,7 +233,7 @@ private fun SettingsSection(settings: PrivateSettings, onSave: (PrivateSettings)
         }
         OutlinedButton(onClick = { pickCountry = true }, modifier = Modifier.fillMaxWidth()) {
             Text(
-                if (draft.country.isBlank()) "Country chunein"
+                if (draft.country.isBlank()) "Choose country"
                 else "${Countries.flag(draft.country)} ${Countries.nameOf(draft.country)}"
             )
         }
@@ -247,7 +247,7 @@ private fun SettingsSection(settings: PrivateSettings, onSave: (PrivateSettings)
             singleLine = true,
             modifier = Modifier.fillMaxWidth()
         )
-        SwitchRow("Mobile profile par dikhayen", draft.showMobile) { draft = draft.copy(showMobile = it) }
+        SwitchRow("Show mobile on profile", draft.showMobile) { draft = draft.copy(showMobile = it) }
         OutlinedTextField(
             value = draft.contactEmail,
             onValueChange = { draft = draft.copy(contactEmail = it.take(100)) },
@@ -256,9 +256,9 @@ private fun SettingsSection(settings: PrivateSettings, onSave: (PrivateSettings)
             singleLine = true,
             modifier = Modifier.fillMaxWidth()
         )
-        SwitchRow("Email profile par dikhayen", draft.showEmail) { draft = draft.copy(showEmail = it) }
-        SwitchRow("Coins profile par dikhayen", draft.showCoins) { draft = draft.copy(showCoins = it) }
-        SwitchRow("Friend requests aane dein", draft.allowRequests) {
+        SwitchRow("Show email on profile", draft.showEmail) { draft = draft.copy(showEmail = it) }
+        SwitchRow("Show coins on profile", draft.showCoins) { draft = draft.copy(showCoins = it) }
+        SwitchRow("Allow friend requests", draft.allowRequests) {
             draft = draft.copy(allowRequests = it)
         }
         Button(
@@ -270,7 +270,7 @@ private fun SettingsSection(settings: PrivateSettings, onSave: (PrivateSettings)
 
     if (pickCountry) {
         CountryPickerDialog(
-            noneLabel = "Koi nahi",
+            noneLabel = "Nobody",
             onPick = {
                 draft = draft.copy(country = it?.code.orEmpty())
                 pickCountry = false

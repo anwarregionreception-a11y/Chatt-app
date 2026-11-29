@@ -65,7 +65,7 @@ fun OnlineGroupsTab(onOpenGroup: (String) -> Unit, modifier: Modifier = Modifier
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            liveStatus(live, "Abhi koi group nahi. Neeche se naya group banayen.")
+            liveStatus(live, "No groups yet. Create one below.")
             items(groups, key = { it.id }) { group ->
                 Card(
                     modifier = Modifier
@@ -91,13 +91,13 @@ fun OnlineGroupsTab(onOpenGroup: (String) -> Unit, modifier: Modifier = Modifier
                             Text(
                                 (if (group.isPublic) "Public" else "Private") +
                                     " • ${group.memberCount} members" +
-                                    if (group.ownerUid == AppConstants.OWNER_UID) " • Owner ka group" else "",
+                                    if (group.ownerUid == AppConstants.OWNER_UID) " • Owner's group" else "",
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                             if (room?.groupId == group.id) {
                                 Text(
-                                    "\u25CF Aap yahan online hain",
+                                    "\u25CF You are online here",
                                     style = MaterialTheme.typography.labelMedium,
                                     color = MaterialTheme.colorScheme.primary
                                 )
@@ -111,7 +111,7 @@ fun OnlineGroupsTab(onOpenGroup: (String) -> Unit, modifier: Modifier = Modifier
         ExtendedFloatingActionButton(
             onClick = { showCreate = true },
             icon = { Icon(Icons.Filled.AddCircle, contentDescription = null) },
-            text = { Text(if (isOwner) "Naya Group" else "Naya Group (200 Coins)") },
+            text = { Text(if (isOwner) "New Group" else "New Group (200 Coins)") },
             modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp).testTag("buy_group_fab")
         )
     }
@@ -122,13 +122,13 @@ fun OnlineGroupsTab(onOpenGroup: (String) -> Unit, modifier: Modifier = Modifier
         var isPublic by remember { mutableStateOf(true) }
         AlertDialog(
             onDismissRequest = { showCreate = false },
-            title = { Text("Naya Group") },
+            title = { Text("New Group") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(
                         value = name,
                         onValueChange = { name = it.take(40) },
-                        label = { Text("Group ka naam") },
+                        label = { Text("Group name") },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -147,13 +147,13 @@ fun OnlineGroupsTab(onOpenGroup: (String) -> Unit, modifier: Modifier = Modifier
                         val a = name
                         val b = description
                         val c = isPublic
-                        viewModel.runAction("Group ban gaya") { me ->
+                        viewModel.runAction("Group created") { me ->
                             viewModel.groups.createGroup(me, a, b, c, if (isOwner) 0L else GROUP_PRICE)
                         }
                         showCreate = false
                     },
                     enabled = name.isNotBlank()
-                ) { Text("Banayen") }
+                ) { Text("Create") }
             },
             dismissButton = { TextButton(onClick = { showCreate = false }) { Text("Cancel") } }
         )
@@ -229,7 +229,7 @@ fun OnlineGroupScreen(
                             StageRoom.leave(context)
                             onBack()
                         }) {
-                            Icon(Icons.AutoMirrored.Filled.ExitToApp, contentDescription = "Room se bahar")
+                            Icon(Icons.AutoMirrored.Filled.ExitToApp, contentDescription = "Leave room")
                         }
                     }
                     if (member != null || isAppOwner || isModerator) {
@@ -246,7 +246,7 @@ fun OnlineGroupScreen(
                 groupState.error != null -> Text(groupState.error, modifier = Modifier.padding(16.dp))
                 groupState.data == null || membership == null ->
                     LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-                group == null -> Text("Yeh group ab mojood nahi", modifier = Modifier.padding(16.dp))
+                group == null -> Text("This group no longer exists", modifier = Modifier.padding(16.dp))
                 member == null && !isAppOwner && !isModerator -> JoinPanel(group, myUid)
                 else -> GroupMessages(
                     group = group,
@@ -349,7 +349,7 @@ private fun JoinPanel(group: CloudGroup, myUid: String) {
     ) {
         Text(group.name, style = MaterialTheme.typography.headlineSmall)
         if (group.description.isNotBlank()) Text(group.description)
-        Text("Group banane wala: ${group.ownerName}", style = MaterialTheme.typography.bodySmall)
+        Text("Created by: ${group.ownerName}", style = MaterialTheme.typography.bodySmall)
         when {
             blackUntil > now && passUntil <= now -> {
                 Text(
@@ -450,7 +450,7 @@ private fun GroupMessages(
 
     if (kickedUntil > now) {
         Text(
-            "Moderator ne aap ko is group ki chat se ${formatDateTime(kickedUntil)} tak kick kiya hai.",
+            "A Moderator kicked you from this group's chat until ${formatDateTime(kickedUntil)}.",
             modifier = Modifier.padding(24.dp),
             color = MaterialTheme.colorScheme.error
         )
@@ -531,9 +531,9 @@ private fun GroupMessages(
                 reverseLayout = true
             ) {
                 if (memberName != null && !amInRoom) {
-                    item { Text("Chat dekhne ke liye group mein wapas aayen.") }
+                    item { Text("Come back into the group to see the chat.") }
                 } else if (messages.error != null || timeline.isEmpty()) {
-                    liveStatus(messages, "Abhi koi message nahi")
+                    liveStatus(messages, "No messages yet")
                 }
                 items(timeline, key = { it.id }) { line ->
                     val message = line.message
@@ -577,7 +577,7 @@ private fun GroupMessages(
                                 }
                                 if (forMe) {
                                     Text(
-                                        "\u2728 Aap ke liye",
+                                        "\u2728 For you",
                                         style = MaterialTheme.typography.labelSmall,
                                         color = Color(0xFFFFD76A)
                                     )
@@ -598,7 +598,7 @@ private fun GroupMessages(
                                     if (canDelete && !mine) {
                                         IconButton(
                                             onClick = {
-                                                viewModel.runAction("Message delete ho gaya") {
+                                                viewModel.runAction("Message deleted") {
                                                     viewModel.groups.deleteMessage(group.id, message.id)
                                                 }
                                             },
@@ -626,7 +626,7 @@ private fun GroupMessages(
                     StageRoom.enter(context, me, memberName, group.id, group.name, group.isPublic)
                 },
                 modifier = Modifier.align(Alignment.CenterHorizontally)
-            ) { Text("Group mein wapas aayen") }
+            ) { Text("Return to group") }
         }
         if (!typing) {
             GroupStage(
@@ -677,11 +677,11 @@ private fun GroupMessages(
                 color = MaterialTheme.colorScheme.error
             )
             memberName == null -> Text(
-                "Message bhejne ke liye pehle group join karein.",
+                "Join the group to send messages.",
                 modifier = Modifier.padding(16.dp).navigationBarsPadding()
             )
             banned -> Text(
-                "Aap sab groups ki chat se ${formatDateTime(ban?.until ?: 0L)} tak ban hain.",
+                "You are banned from all group chats until ${formatDateTime(ban?.until ?: 0L)}.",
                 modifier = Modifier.padding(16.dp).navigationBarsPadding(),
                 color = MaterialTheme.colorScheme.error
             )
@@ -742,7 +742,7 @@ private fun GroupMessages(
         Box(modifier = Modifier.fillMaxSize()) {
             TextButton(
                 onClick = {
-                    viewModel.runAction("Aap group mein shamil ho gaye") { me ->
+                    viewModel.runAction("You joined the group") { me ->
                         viewModel.groups.join(group.id, me)
                     }
                 },
@@ -797,7 +797,7 @@ private fun MembersDialog(
                                 }
                             }) { Text("No") }
                             Button(onClick = {
-                                viewModel.runAction("${person.name} shamil ho gaya") {
+                                viewModel.runAction("${person.name} joined") {
                                     viewModel.groups.approve(group.id, person.uid)
                                 }
                             }) { Text("Yes") }
@@ -805,13 +805,13 @@ private fun MembersDialog(
                     }
                     item { HorizontalDivider() }
                 }
-                liveStatus(members, "Koi member nahi")
+                liveStatus(members, "No members")
                 items(members.data.orEmpty(), key = { it.uid }) { person ->
                     PersonRow(
                         name = person.name,
                         subtitle = when {
-                            person.uid == group.ownerUid -> "Group banane wala"
-                            person.uid == myUid -> "Aap"
+                            person.uid == group.ownerUid -> "Group owner"
+                            person.uid == myUid -> "You"
                             else -> ""
                         },
                         onClick = { onSelect(person.uid, person.name) }
@@ -825,11 +825,11 @@ private fun MembersDialog(
                 TextButton(onClick = {
                     // Leave the stage first, so others see the departure
                     if (StageRoom.current.value?.groupId == group.id) StageRoom.leave(context)
-                    viewModel.runAction("Aap ne group chhor diya") { me ->
+                    viewModel.runAction("You left the group") { me ->
                         viewModel.groups.removeMember(group.id, me)
                     }
                     onLeft()
-                }) { Text("Group chhorein") }
+                }) { Text("Leave group") }
             }
         }
     )

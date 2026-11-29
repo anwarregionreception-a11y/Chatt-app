@@ -166,7 +166,7 @@ class CloudCommunityService {
         staffName: String
     ): Result<Unit> = timed {
         val myName = db.collection("users").document(uid).get().await().getString("name")
-            ?: error("Profile abhi online save nahi hui")
+            ?: error("The profile is not saved online yet")
         val members = listOf(uid, staffUid).sorted()
         val pair = db.collection("friendships").document(members.joinToString("_"))
         // Reading a missing friendship is not allowed by the rules, so the list is queried.
@@ -192,10 +192,10 @@ class CloudCommunityService {
 
     suspend fun sendSuggestion(uid: String, text: String): Result<Unit> = cloudCall {
         val clean = text.trim().take(1000)
-        require(clean.isNotBlank()) { "Suggestion likhein" }
+        require(clean.isNotBlank()) { "Write your suggestion" }
         withTimeout(CLOUD_TIMEOUT_MS) {
             val name = db.collection("users").document(uid).get().await().getString("name")
-                ?: error("Aap ka profile online nahi mila")
+                ?: error("Your profile was not found online")
             db.collection("suggestions").document().set(
                 mapOf("uid" to uid, "name" to name, "text" to clean, "at" to FieldValue.serverTimestamp())
             ).await()
@@ -231,7 +231,7 @@ class CloudCommunityService {
         target: UserCard,
         reason: String
     ): Result<Unit> = cloudCall {
-        require(reason.trim().length >= 5) { "Report mein tafseel likhein" }
+        require(reason.trim().length >= 5) { "Write the details in the report" }
         withTimeout(CLOUD_TIMEOUT_MS) {
             db.collection("reports").document().set(
                 mapOf(
@@ -321,7 +321,7 @@ class CloudCommunityService {
             }
 
     suspend fun announce(title: String, text: String): Result<Unit> = cloudCall {
-        require(title.isNotBlank() && text.isNotBlank()) { "Title aur message likhein" }
+        require(title.isNotBlank() && text.isNotBlank()) { "Enter a title and a message" }
         withTimeout(CLOUD_TIMEOUT_MS) {
             db.collection("announcements").document().set(
                 mapOf(
@@ -357,7 +357,7 @@ class CloudCommunityService {
 
     suspend fun addPaymentMethod(method: PaymentMethod): Result<Unit> = cloudCall {
         require(method.name.isNotBlank() && method.account.isNotBlank()) {
-            "Method ka naam aur account number likhein"
+            "Enter the method name and account number"
         }
         withTimeout(CLOUD_TIMEOUT_MS) {
             db.collection("paymentMethods").document().set(
@@ -385,11 +385,11 @@ class CloudCommunityService {
         pricePkr: Long,
         reference: String
     ): Result<Unit> = cloudCall {
-        require(coins >= method.minCoins) { "${method.name} par kam az kam ${method.minCoins} coins" }
-        require(reference.isNotBlank()) { "Transaction ID likhein" }
+        require(coins >= method.minCoins) { "${method.name} needs at least ${method.minCoins} coins" }
+        require(reference.isNotBlank()) { "Enter the transaction ID" }
         withTimeout(CLOUD_TIMEOUT_MS) {
             val name = db.collection("users").document(uid).get().await().getString("name")
-                ?: error("Profile abhi online save nahi hui")
+                ?: error("The profile is not saved online yet")
             db.collection("topups").document().set(
                 mapOf(
                     "uid" to uid,
@@ -481,12 +481,12 @@ class CloudCommunityService {
         if (!unfinished) {
             val last = current.getTimestamp("lastSpin")?.toDate()?.time
             check(last == null || System.currentTimeMillis() >= last + SpinReward.COOLDOWN_MS) {
-                "24 ghante baad dobara spin karein"
+                "Spin again after 24 hours"
             }
             document.set(mapOf("lastSpin" to FieldValue.serverTimestamp(), "claimed" to false)).await()
             current = document.get(Source.SERVER).await()
         }
-        val time = current.getTimestamp("lastSpin") ?: error("Spin save nahi hua")
+        val time = current.getTimestamp("lastSpin") ?: error("The spin was not saved")
         val slot = SpinReward.slotForSpinTime(time.seconds * 1000L + time.nanoseconds / 1_000_000)
         val reward = SpinReward.WHEEL[slot]
         db.runBatch { batch ->

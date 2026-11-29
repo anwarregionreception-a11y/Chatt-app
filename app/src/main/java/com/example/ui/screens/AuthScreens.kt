@@ -148,7 +148,7 @@ fun LoginScreen(
                             )
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = "Email check karein",
+                                    text = "Check your email",
                                     style = MaterialTheme.typography.labelLarge,
                                     color = MaterialTheme.colorScheme.onSecondaryContainer
                                 )
@@ -200,7 +200,7 @@ fun LoginScreen(
                         identifier = it
                         onClearError()
                     },
-                    label = { Text("Email ya User ID") },
+                    label = { Text("Email or User ID") },
                     leadingIcon = { Icon(Icons.Filled.Person, contentDescription = null) },
                     singleLine = true,
                     modifier = Modifier
@@ -281,7 +281,7 @@ fun LoginScreen(
                 modifier = Modifier.fillMaxWidth().widthIn(max = 540.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Text("Is phone ki saved IDs", style = MaterialTheme.typography.titleSmall)
+                Text("IDs saved on this phone", style = MaterialTheme.typography.titleSmall)
                 savedAccounts.forEach { account ->
                     PersonRow(
                         name = account.name,
@@ -302,7 +302,7 @@ fun LoginScreen(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
-                        "Apni account wali email likhein. Password reset karne ka link email par aayega.",
+                        "Enter your account email. A password reset link will be sent to it.",
                         style = MaterialTheme.typography.bodySmall
                     )
                     OutlinedTextField(
@@ -388,14 +388,14 @@ fun LoginScreen(
                     )
                     if (email.isBlank()) {
                         Text(
-                            "Email nahi denge to password bhoolne par account wapas nahi milega.",
+                            "Without an email, the account cannot be recovered if you forget the password.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.error
                         )
                     } else {
-                        SwitchRow("User ID se bhi login", idLogin) { idLogin = it }
+                        SwitchRow("Also log in with User ID", idLogin) { idLogin = it }
                         Text(
-                            "On karne par aap ki User ID jaanne wala technical tareeqe se aap ki email maloom kar sakta hai.",
+                            "If on, someone who knows your User ID could find your email by technical means.",
                             style = MaterialTheme.typography.bodySmall
                         )
                     }
@@ -407,7 +407,7 @@ fun LoginScreen(
                         }
                     ) { userIdFree = it }
                     Text(
-                        "User ID khud ban jati hai. Chahein to abhi badal lein.",
+                        "A User ID is made for you. You can change it now.",
                         style = MaterialTheme.typography.bodySmall
                     )
                     TextButton(
@@ -416,7 +416,7 @@ fun LoginScreen(
                             another++
                         },
                         enabled = base.isNotEmpty()
-                    ) { Text("Doosri User ID suggest karein") }
+                    ) { Text("Suggest another User ID") }
                     OutlinedTextField(
                         value = regPass,
                         onValueChange = { regPass = it },

@@ -51,7 +51,7 @@ private fun TopTen(tab: Int, onOpenGroup: (String) -> Unit, onOpenProfile: (Stri
     val ranks: Live<List<Rank>> = rememberLoad(tab) {
         when (tab) {
             0 -> viewModel.community.topBuyers().map { list ->
-                list.map { Rank(it.uid, it.name, "${it.totalCoins} coins khareede") }
+                list.map { Rank(it.uid, it.name, "${it.totalCoins} coins bought") }
             }
             1 -> viewModel.account.topAuthority().map { list ->
                 list.map {
@@ -72,7 +72,7 @@ private fun TopTen(tab: Int, onOpenGroup: (String) -> Unit, onOpenProfile: (Stri
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        liveStatus(ranks, "Abhi list khali hai")
+        liveStatus(ranks, "The list is empty")
         val list = ranks.data.orEmpty()
         items(list, key = { it.id }) { rank ->
             PersonRow(

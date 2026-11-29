@@ -69,18 +69,18 @@ fun ShopScreen(currentUser: UserEntity, initialGroupId: String?, onBack: () -> U
 
     ListPage(title = "Group Backgrounds", onBack = onBack) {
         item {
-            Text("Aap ke coins: ${currentUser.walletCoins}", style = MaterialTheme.typography.titleMedium)
+            Text("Your coins: ${currentUser.walletCoins}", style = MaterialTheme.typography.titleMedium)
         }
         if (groupsLive.data != null && myGroups.isEmpty()) {
             item {
-                Text("Shop use karne ke liye pehle apna group banayen. Group tab mein \"Naya Group\" dabayen.")
+                Text("Create your own group to use this shop: tap \"New Group\" in the Group tab.")
             }
         }
         if (group == null) return@ListPage
 
         item {
             SectionCard {
-                Text("Group chunein", style = MaterialTheme.typography.titleSmall)
+                Text("Choose group", style = MaterialTheme.typography.titleSmall)
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -99,7 +99,7 @@ fun ShopScreen(currentUser: UserEntity, initialGroupId: String?, onBack: () -> U
         item { Text("Backgrounds", style = MaterialTheme.typography.titleMedium) }
         item {
             Text(
-                "Har naye group ko free blank background milta hai. Baqi backgrounds coins se milte hain.",
+                "Every new group gets a free blank background. Other backgrounds cost coins.",
                 style = MaterialTheme.typography.bodySmall
             )
         }
@@ -108,7 +108,7 @@ fun ShopScreen(currentUser: UserEntity, initialGroupId: String?, onBack: () -> U
             item { LinearProgressIndicator(modifier = Modifier.fillMaxWidth()) }
         }
         val shop = catalogue.data.orEmpty().filter { it.enabled }
-        if (catalogue.data != null && shop.isEmpty()) item { Text("Abhi shop mein koi background nahi") }
+        if (catalogue.data != null && shop.isEmpty()) item { Text("No backgrounds in the shop yet") }
         items(shop, key = { it.id }) { item ->
             val mine = purchases.filter { it.bgId == item.id }
             val running = mine.firstOrNull { it.until > now }
@@ -125,10 +125,10 @@ fun ShopScreen(currentUser: UserEntity, initialGroupId: String?, onBack: () -> U
                         )
                         Text(
                             when {
-                                isActive -> "Active • ${daysLeft(running!!, now)} din baqi"
-                                running != null -> "Owned • ${daysLeft(running, now)} din baqi"
+                                isActive -> "Active • ${daysLeft(running!!, now)} days left"
+                                running != null -> "Owned • ${daysLeft(running, now)} days left"
                                 mine.isNotEmpty() -> "Expired"
-                                else -> "Naya"
+                                else -> "New"
                             },
                             style = MaterialTheme.typography.labelMedium
                         )
@@ -142,7 +142,7 @@ fun ShopScreen(currentUser: UserEntity, initialGroupId: String?, onBack: () -> U
                             Text("Active")
                         }
                         running != null -> Button(onClick = {
-                            viewModel.runAction("Background lag gaya") {
+                            viewModel.runAction("Background applied") {
                                 viewModel.store.activateBackground(group.id, running.id)
                             }
                         }, modifier = Modifier.weight(1f)) { Text("Activate") }
@@ -176,7 +176,7 @@ fun ShopScreen(currentUser: UserEntity, initialGroupId: String?, onBack: () -> U
 
         AlertDialog(
             onDismissRequest = { confirm = null },
-            title = { Text("Background khareedein?") },
+            title = { Text("Buy background?") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("${item.name}\n${item.price} Coin • ${item.days} Days\nGroup: ${target?.name.orEmpty()}")
@@ -186,12 +186,12 @@ fun ShopScreen(currentUser: UserEntity, initialGroupId: String?, onBack: () -> U
                             onClick = { buy(true) },
                             enabled = fundEnough && !busy,
                             modifier = Modifier.fillMaxWidth()
-                        ) { Text("Group Fund se khareedein") }
+                        ) { Text("Buy with Group Fund") }
                     }
                 }
             },
             confirmButton = {
-                Button(onClick = { buy(false) }, enabled = target != null && !busy) { Text("Apne coins se") }
+                Button(onClick = { buy(false) }, enabled = target != null && !busy) { Text("With my coins") }
             },
             dismissButton = { TextButton(onClick = { confirm = null }) { Text("Cancel") } }
         )
@@ -224,7 +224,7 @@ fun ShopScreen(currentUser: UserEntity, initialGroupId: String?, onBack: () -> U
                             contentScale = ContentScale.Crop,
                             modifier = Modifier.fillMaxSize()
                         )
-                        failed -> Text("Picture load nahi hui", color = Color.White)
+                        failed -> Text("Picture did not load", color = Color.White)
                         else -> CircularProgressIndicator()
                     }
                 }

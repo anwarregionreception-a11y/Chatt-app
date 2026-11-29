@@ -38,26 +38,26 @@ fun PeopleScreen(
     ListPage(title = "App Users", onBack = onBack) {
         item {
             SectionCard {
-                Text("App par total log: ${total ?: "..."}", style = MaterialTheme.typography.titleMedium)
+                Text("Total people on the app: ${total ?: "..."}", style = MaterialTheme.typography.titleMedium)
                 country?.let {
                     Text(
-                        "${it.flag} ${it.name} ke log: ${inCountry ?: "..."}",
+                        "People in ${it.flag} ${it.name}: ${inCountry ?: "..."}",
                         color = MaterialTheme.colorScheme.primary
                     )
                 }
                 OutlinedButton(onClick = { pickCountry = true }, modifier = Modifier.fillMaxWidth()) {
-                    Text(country?.let { "${it.flag} ${it.name}" } ?: "Country select karein")
+                    Text(country?.let { "${it.flag} ${it.name}" } ?: "Select country")
                 }
             }
         }
-        liveStatus(users, "Koi user nahi mila")
+        liveStatus(users, "No user found")
         items(users.data.orEmpty(), key = { it.uid }) { card ->
             PersonRow(
                 name = "${card.name} ${Countries.flag(card.country)}",
                 subtitle = listOf(
                     card.userId.takeIf { it.isNotBlank() }?.let { "ID: $it" },
                     "Level ${AuthorityEngine.getLevel(card.authority)}",
-                    if (card.uid == myUid) "Aap" else null
+                    if (card.uid == myUid) "You" else null
                 ).filterNotNull().joinToString(" • "),
                 onClick = {
                     viewModel.rememberPerson(card.uid, card.name)
@@ -68,7 +68,7 @@ fun PeopleScreen(
         if ((users.data?.size ?: 0) >= limit) {
             item {
                 OutlinedButton(onClick = { limit += PAGE }, modifier = Modifier.fillMaxWidth()) {
-                    Text("Mazeed dikhayen")
+                    Text("Show more")
                 }
             }
         }
@@ -76,7 +76,7 @@ fun PeopleScreen(
 
     if (pickCountry) {
         CountryPickerDialog(
-            noneLabel = "Sab countries",
+            noneLabel = "All countries",
             onPick = {
                 country = it
                 limit = PAGE

@@ -11,8 +11,8 @@ import androidx.compose.runtime.*
 fun AnnouncementsScreen(onBack: () -> Unit) {
     val viewModel = LocalAppViewModel.current
     val live = rememberLive(Unit) { viewModel.community.observeAnnouncements(50) }
-    ListPage(title = "Owner ke Messages", onBack = onBack) {
-        liveStatus(live, "Abhi koi message nahi")
+    ListPage(title = "Owner Messages", onBack = onBack) {
+        liveStatus(live, "No messages yet")
         items(live.data.orEmpty(), key = { it.id }) { message ->
             SectionCard {
                 Text(message.title, style = MaterialTheme.typography.titleMedium)

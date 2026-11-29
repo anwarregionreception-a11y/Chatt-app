@@ -64,7 +64,7 @@ class CloudModerationService {
             }
             // The name must be the one the member joined with
             val member = inGroup(groupId, "members", supervisor.uid).get().await()
-            check(member.exists()) { "Yeh user group ka member nahi hai" }
+            check(member.exists()) { "This user is not a member of the group" }
             inGroup(groupId, "supervisors", supervisor.uid).set(
                 mapOf(
                     "name" to (member.getString("name") ?: supervisor.name).take(50),
@@ -126,7 +126,7 @@ class CloudModerationService {
     ): Result<String> = cloudCall {
         withTimeout(CLOUD_TIMEOUT_MS * 2) {
             val member = inGroup(groupId, "members", targetUid)
-            check(member.get(Source.SERVER).await().exists()) { "Yeh user group mein nahi hai" }
+            check(member.get(Source.SERVER).await().exists()) { "This user is not in the group" }
             val white = inGroup(groupId, "whitelist", targetUid).get(Source.SERVER).await()
             val kicks = (white.getLong("kicks") ?: 0L) + 1L
             val batch = db.batch()
@@ -139,18 +139,18 @@ class CloudModerationService {
                         inGroup(groupId, "removed", targetUid),
                         mapOf("until" to after(REJOIN_WAIT_MS), "by" to byUid)
                     )
-                    "$targetName kick ho gaya. 1 ghante tak dobara join nahi kar sakta."
+                    "$targetName was kicked and cannot join again for 1 hour."
                 }
-                asOwner -> "$targetName kick ho gaya. Whitelist mein hai, dobara aa sakta hai."
+                asOwner -> "$targetName was kicked. Being whitelisted, they can come back."
                 kicks >= MAX_WHITE_KICKS -> {
                     checkMayBlacklist(targetUid, asOwner)
                     batch.delete(white.reference)
                     batch.set(inGroup(groupId, "blacklist", targetUid), blackData(targetName, byUid))
-                    "$targetName 3 dafa kick hua: ab 15 din ke liye blacklist mein hai."
+                    "$targetName was kicked 3 times and is now blacklisted for 15 days."
                 }
                 else -> {
                     batch.update(white.reference, "kicks", kicks)
-                    "$targetName kick hua ($kicks/3). Whitelist mein hai, dobara aa sakta hai."
+                    "$targetName was kicked ($kicks/3). Being whitelisted, they can come back."
                 }
             }
             batch.commit().await()
@@ -170,7 +170,7 @@ class CloudModerationService {
             checkMayBlacklist(targetUid, asOwner)
             val white = inGroup(groupId, "whitelist", targetUid).get(Source.SERVER).await()
             check(asOwner || !white.exists()) {
-                "Yeh user whitelist mein hai. Pehle whitelist se hatayen."
+                "This user is whitelisted. Remove them from the whitelist first."
             }
             val member = inGroup(groupId, "members", targetUid)
             val isMember = member.get(Source.SERVER).await().exists()
@@ -185,7 +185,7 @@ class CloudModerationService {
                 }
             }
             batch.commit().await()
-            "$targetName 15 din ke liye blacklist ho gaya"
+            "$targetName is blacklisted for 15 days"
         }
     }
 
@@ -206,12 +206,12 @@ class CloudModerationService {
     ): Result<String> = cloudCall {
         withTimeout(CLOUD_TIMEOUT_MS * 2) {
             val white = inGroup(groupId, "whitelist", targetUid)
-            check(!white.get(Source.SERVER).await().exists()) { "Yeh pehle se whitelist mein hai" }
+            check(!white.get(Source.SERVER).await().exists()) { "Already whitelisted" }
             val black = inGroup(groupId, "blacklist", targetUid)
             val removed = inGroup(groupId, "removed", targetUid)
             val blackDoc = black.get(Source.SERVER).await()
             val blocked = blackDoc.timeOf("until") > System.currentTimeMillis()
-            check(mayUnblock || !blocked) { "Yeh blacklist mein hai. Pehle blacklist se hatana hoga." }
+            check(mayUnblock || !blocked) { "This user is blacklisted. Remove them from the blacklist first." }
             val isRemoved = removed.get(Source.SERVER).await().exists()
             val batch = db.batch()
             batch.set(
@@ -226,7 +226,7 @@ class CloudModerationService {
             if (blackDoc.exists() && mayUnblock) batch.delete(black)
             if (isRemoved) batch.delete(removed)
             batch.commit().await()
-            "$targetName whitelist mein add ho gaya"
+            "$targetName was added to the whitelist"
         }
     }
 

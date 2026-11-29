@@ -49,7 +49,7 @@ fun GroupModeration(
         OutlinedButton(
             onClick = {
                 viewModel.runAction(
-                    if (targetIsSupervisor) "$targetName ab supervisor nahi" else "$targetName ab supervisor hai"
+                    if (targetIsSupervisor) "$targetName is no longer a supervisor" else "$targetName is now a supervisor"
                 ) {
                     val result = if (targetIsSupervisor) {
                         viewModel.moderation.demote(group.id, targetUid)
@@ -61,15 +61,15 @@ fun GroupModeration(
                     }
                     result.onSuccess {
                         onAnnounce(
-                            if (targetIsSupervisor) "$targetName ko Supervisor se hata diya gaya"
-                            else "⭐ $targetName ko Supervisor banaya gaya"
+                            if (targetIsSupervisor) "$targetName was removed as Supervisor"
+                            else "⭐ $targetName is now a Supervisor"
                         )
                     }
                 }
                 onDone()
             },
             modifier = Modifier.fillMaxWidth()
-        ) { Text(if (targetIsSupervisor) "Supervisor se hatayen (Demote)" else "⭐ Supervisor banayen") }
+        ) { Text(if (targetIsSupervisor) "Remove supervisor (Demote)" else "⭐ Make supervisor") }
     }
 
     // A supervisor has no power over another supervisor
@@ -77,17 +77,17 @@ fun GroupModeration(
 
     if (powers.kick) {
         OutlinedButton(onClick = { confirm = "kick" }, modifier = Modifier.fillMaxWidth()) {
-            Text("Group se Kick karein")
+            Text("Kick from group")
         }
     }
     if (powers.black) {
         OutlinedButton(onClick = { confirm = "black" }, modifier = Modifier.fillMaxWidth()) {
-            Text("Blacklist (15 din)")
+            Text("Blacklist (15 days)")
         }
     }
     if (powers.white) {
         OutlinedButton(onClick = { confirm = "white" }, modifier = Modifier.fillMaxWidth()) {
-            Text("Whitelist mein add karein")
+            Text("Add to whitelist")
         }
     }
 
@@ -98,9 +98,9 @@ fun GroupModeration(
             text = {
                 Text(
                     when (action) {
-                        "kick" -> "Is user ko group se kick karein?"
-                        "black" -> "15 din tak yeh is group mein nahi aa sakega. Pakka?"
-                        else -> "Whitelist hamesha ke liye hai: kick hone par bhi dobara aa sakega."
+                        "kick" -> "Kick this user from the group?"
+                        "black" -> "They cannot enter this group for 15 days. Sure?"
+                        else -> "The whitelist is permanent: they can come back even after a kick."
                     }
                 )
             },
@@ -122,7 +122,7 @@ fun GroupModeration(
                         result.onSuccess { viewModel.showMessage(it) }
                     }
                     onDone()
-                }) { Text("Haan") }
+                }) { Text("Yes") }
             },
             dismissButton = { TextButton(onClick = { confirm = null }) { Text("Cancel") } }
         )
@@ -172,7 +172,7 @@ fun AvatarActions(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(if (targetUid == myUid) "Mera avatar" else targetName) },
+        title = { Text(if (targetUid == myUid) "My avatar" else targetName) },
         text = {
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
@@ -214,10 +214,10 @@ fun AvatarActions(
                     AuthorityPowers(group, supervisors, myUid, targetUid, targetName, onDismiss)
                 }
                 OutlinedButton(onClick = onProfile, modifier = Modifier.fillMaxWidth()) {
-                    Text("Profile dekhein")
+                    Text("View profile")
                 }
                 if (nearby.isNotEmpty()) {
-                    Text("Isi jagah aur:", style = MaterialTheme.typography.labelLarge)
+                    Text("Also at this spot:", style = MaterialTheme.typography.labelLarge)
                     nearby.forEach { other ->
                         TextButton(onClick = { onSwitch(other) }, modifier = Modifier.fillMaxWidth()) {
                             Text(other.name)
@@ -226,7 +226,7 @@ fun AvatarActions(
                 }
                 if (myName != null) {
                     Button(onClick = onMove, modifier = Modifier.fillMaxWidth()) {
-                        Text("\u2194 Move (apna avatar)")
+                        Text("\u2194 Move (my avatar)")
                     }
                 }
             }

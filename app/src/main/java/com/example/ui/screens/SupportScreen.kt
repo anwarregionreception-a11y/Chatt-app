@@ -29,7 +29,7 @@ fun SupportScreen(onBack: () -> Unit, onOpenChat: (String) -> Unit) {
         title = role?.let { "${it.title}s" } ?: "Support",
         onBack = { if (selected == null) onBack() else selected = null }
     ) {
-        myRole?.let { item { Text("Aap is app ke ${it.title} hain.", color = MaterialTheme.colorScheme.primary) } }
+        myRole?.let { item { Text("You are this app's ${it.title}.", color = MaterialTheme.colorScheme.primary) } }
         if (role == null) {
             if (myUid != com.example.data.local.AppConstants.OWNER_UID) item { SuggestionCard() }
             items(StaffRole.entries.toList(), key = { it.name }) { entry ->
@@ -51,7 +51,7 @@ fun SupportScreen(onBack: () -> Unit, onOpenChat: (String) -> Unit) {
             val available: List<StaffMember> =
                 staff.data.orEmpty().filter { it.role == role && it.uid != myUid }
             if (staff.data == null) liveStatus(staff, "")
-            else if (available.isEmpty()) item { Text("Abhi koi ${role.title} available nahi") }
+            else if (available.isEmpty()) item { Text("No ${role.title} is available yet") }
             items(available, key = { it.uid }) { person ->
                 PersonRow(person.name, role.title, onClick = {
                     viewModel.contactStaff(person) { onOpenChat(person.uid) }
@@ -73,7 +73,7 @@ fun SupportScreen(onBack: () -> Unit, onOpenChat: (String) -> Unit) {
                 OutlinedTextField(
                     value = note,
                     onValueChange = { note = it.take(500) },
-                    label = { Text("Apne bare mein likhein") },
+                    label = { Text("Write about yourself") },
                     minLines = 3,
                     modifier = Modifier.fillMaxWidth().padding(top = 4.dp)
                 )
@@ -81,7 +81,7 @@ fun SupportScreen(onBack: () -> Unit, onOpenChat: (String) -> Unit) {
             confirmButton = {
                 Button(onClick = {
                     val text = note
-                    viewModel.runAction("Application Owner ko bhej di gayi") { me ->
+                    viewModel.runAction("Application sent to the Owner") { me ->
                         viewModel.community.apply(
                             me, settings?.name.orEmpty(), userId.orEmpty(), wanted, text
                         )

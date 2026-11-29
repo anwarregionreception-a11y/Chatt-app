@@ -53,7 +53,7 @@ fun GroupsAdmin() {
             Text("Total favourites: ${groups.sumOf { it.favoriteCount }}")
             Text("Background purchases: ${allSales.size}   Coins collected: ${allSales.sumOf { it.price }}")
             Text(
-                "Pichli ${allSales.size} sales ginti gayi (zyada se zyada 500).",
+                "The latest ${allSales.size} sales are counted (at most 500).",
                 style = MaterialTheme.typography.bodySmall
             )
             OutlinedButton(onClick = { refresh++ }) { Text("Refresh") }
@@ -61,7 +61,7 @@ fun GroupsAdmin() {
         OutlinedTextField(
             value = query,
             onValueChange = { query = it.take(40) },
-            label = { Text("Group dhoondein") },
+            label = { Text("Search group") },
             singleLine = true,
             modifier = Modifier.fillMaxWidth()
         )
@@ -82,9 +82,9 @@ fun GroupsAdmin() {
                 Text("Members: ${group.memberCount}   Favourites: ${group.favoriteCount}")
                 Text(
                     "Background: " + (if (active) allSales.firstOrNull { it.bgId == group.bgId }?.bgName
-                        ?: "Khareeda hua" else "Free (blank)") + "   Weather: ${group.weather}"
+                        ?: "Bought" else "Free (blank)") + "   Weather: ${group.weather}"
                 )
-                Text("Backgrounds par coins: ${coinsByGroup[group.id] ?: 0L}")
+                Text("Coins spent on backgrounds: ${coinsByGroup[group.id] ?: 0L}")
             }
         }
     }
@@ -115,16 +115,16 @@ fun BackgroundAdmin() {
 
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         SectionCard {
-            Text("Naya Background", style = MaterialTheme.typography.titleMedium)
+            Text("New Background", style = MaterialTheme.typography.titleMedium)
             Text(
-                "Koi bhi picture chunein. App khud usay stage ke size (720x400) mein crop aur chhota kar degi. Chaori (landscape) picture behtar hai; upar aur neeche ka hissa kat sakta hai.",
+                "Choose any picture. The app crops and shrinks it to the stage size (720x400). A wide (landscape) picture is best; the top and bottom may be cut.",
                 style = MaterialTheme.typography.bodySmall
             )
             OutlinedButton(onClick = { picker.launch("image/*") }) {
-                Text(if (picked == null) "Picture chunein" else "Picture chun li gayi (dobara chunein)")
+                Text(if (picked == null) "Choose a picture" else "Picture selected (choose again)")
             }
             OutlinedTextField(
-                value = name, onValueChange = { name = it.take(40) }, label = { Text("Naam") },
+                value = name, onValueChange = { name = it.take(40) }, label = { Text("Name") },
                 singleLine = true, modifier = Modifier.fillMaxWidth()
             )
             OutlinedTextField(
@@ -140,7 +140,7 @@ fun BackgroundAdmin() {
                 )
                 OutlinedTextField(
                     value = days, onValueChange = { days = it.filter(Char::isDigit).take(4) },
-                    label = { Text("Din") }, singleLine = true,
+                    label = { Text("Days") }, singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     modifier = Modifier.weight(1f)
                 )
@@ -155,10 +155,10 @@ fun BackgroundAdmin() {
                         }
                         processed.onFailure {
                             saving = false
-                            viewModel.showMessage(it.message ?: "Picture process nahi hui")
+                            viewModel.showMessage(it.message ?: "Could not process the picture")
                         }
                         processed.onSuccess { (full, thumb) ->
-                            viewModel.runAction("Background shop mein add ho gaya") {
+                            viewModel.runAction("Background added to the shop") {
                                 viewModel.store.saveBackground(
                                     null, name, description,
                                     price.toLongOrNull() ?: 0L, days.toLongOrNull() ?: 15L,
@@ -172,14 +172,14 @@ fun BackgroundAdmin() {
                 },
                 enabled = picked != null && name.isNotBlank() && !saving,
                 modifier = Modifier.fillMaxWidth()
-            ) { Text(if (saving) "Save ho raha hai..." else "Shop mein daalein") }
+            ) { Text(if (saving) "Saving..." else "Add to shop") }
         }
 
         Text(
             "Total: ${items.size}   Active: ${items.count { it.enabled }}   Disabled: ${items.count { !it.enabled }}",
             style = MaterialTheme.typography.titleSmall
         )
-        OutlinedButton(onClick = { refresh++ }) { Text("Sales refresh karein") }
+        OutlinedButton(onClick = { refresh++ }) { Text("Refresh sales") }
         if (catalogue.data == null && catalogue.error == null) LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
         catalogue.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
 
@@ -208,7 +208,7 @@ fun BackgroundAdmin() {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(onClick = { editing = item }, modifier = Modifier.weight(1f)) { Text("Edit") }
                     OutlinedButton(onClick = {
-                        viewModel.runAction("Background delete ho gaya") { viewModel.store.deleteBackground(item.id) }
+                        viewModel.runAction("Background deleted") { viewModel.store.deleteBackground(item.id) }
                     }, modifier = Modifier.weight(1f)) { Text("Delete") }
                 }
             }
@@ -226,7 +226,7 @@ fun BackgroundAdmin() {
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(value = newName, onValueChange = { newName = it.take(40) },
-                        label = { Text("Naam") }, singleLine = true)
+                        label = { Text("Name") }, singleLine = true)
                     OutlinedTextField(value = newDescription, onValueChange = { newDescription = it.take(200) },
                         label = { Text("Description") })
                     OutlinedTextField(
@@ -236,7 +236,7 @@ fun BackgroundAdmin() {
                     )
                     OutlinedTextField(
                         value = newDays, onValueChange = { newDays = it.filter(Char::isDigit).take(4) },
-                        label = { Text("Din") }, singleLine = true,
+                        label = { Text("Days") }, singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
                     )
                 }
@@ -245,7 +245,7 @@ fun BackgroundAdmin() {
                 Button(onClick = {
                     val id = item.id
                     val enabled = item.enabled
-                    viewModel.runAction("Save ho gaya") {
+                    viewModel.runAction("Saved") {
                         viewModel.store.saveBackground(
                             id, newName, newDescription,
                             newPrice.toLongOrNull() ?: 0L, newDays.toLongOrNull() ?: 15L,

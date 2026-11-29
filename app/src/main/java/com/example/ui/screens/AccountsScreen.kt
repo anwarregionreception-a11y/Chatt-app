@@ -27,7 +27,7 @@ fun AccountsScreen(onBack: () -> Unit) {
     ListPage(title = "ID Switch", onBack = onBack) {
         item {
             Text(
-                "Jis ID par jana ho us par tap karein. Passwords is phone par encrypt ho kar save hote hain.",
+                "Tap the ID you want to switch to. Passwords are stored encrypted on this phone.",
                 style = MaterialTheme.typography.bodySmall
             )
         }
@@ -38,7 +38,7 @@ fun AccountsScreen(onBack: () -> Unit) {
                 onClick = { if (account.uid != myUid) viewModel.switchAccount(account.uid) }
             ) {
                 if (account.uid == myUid) {
-                    Text("Mojooda", color = MaterialTheme.colorScheme.primary)
+                    Text("Current", color = MaterialTheme.colorScheme.primary)
                 } else {
                     IconButton(onClick = { viewModel.forgetAccount(account.uid) }) {
                         Icon(Icons.Filled.Delete, contentDescription = "Remove")
@@ -48,13 +48,13 @@ fun AccountsScreen(onBack: () -> Unit) {
         }
         item {
             Button(onClick = viewModel::addAnotherAccount, modifier = Modifier.fillMaxWidth()) {
-                Text("Doosri ID add karein")
+                Text("Add another ID")
             }
         }
         if (saved.none { it.uid == myUid }) {
             item {
                 Text(
-                    "Mojooda ID abhi save nahi. Isay save karne ke liye ek dafa Logout kar ke dobara login karein.",
+                    "The current ID is not saved yet. To save it, log out once and log in again.",
                     style = MaterialTheme.typography.bodySmall
                 )
             }

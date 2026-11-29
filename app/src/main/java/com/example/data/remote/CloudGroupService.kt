@@ -126,13 +126,13 @@ class CloudGroupService {
         price: Long
     ): Result<String> = cloudCall {
         val cleanName = name.trim().take(40)
-        require(cleanName.isNotBlank()) { "Group ka naam likhein" }
+        require(cleanName.isNotBlank()) { "Enter the group name" }
         withTimeout(CLOUD_TIMEOUT_MS) {
             val myName = userName(ownerUid)
             val wallet = db.collection("wallets").document(ownerUid)
             if (price > 0) {
                 val coins = wallet.get().await().getLong("coins") ?: 0L
-                check(coins >= price) { "Group ke liye $price coins chahiye" }
+                check(coins >= price) { "A group needs $price coins" }
             }
             val target = groups.document()
             db.runBatch { batch ->
@@ -261,7 +261,7 @@ class CloudGroupService {
 
     private suspend fun userName(uid: String): String =
         db.collection("users").document(uid).get().await().getString("name")
-            ?: error("Profile abhi online save nahi hui. Thori der baad try karein.")
+            ?: error("The profile is not saved online yet. Try again shortly.")
 
     private fun memberData(name: String) =
         mapOf("name" to name, "joinedAt" to FieldValue.serverTimestamp())

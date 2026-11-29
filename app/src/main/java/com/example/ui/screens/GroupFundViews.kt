@@ -28,23 +28,23 @@ fun GroupFundSection(group: CloudGroup, myUid: String, onOpenProfile: (String, S
         Text("Group Fund", style = MaterialTheme.typography.titleSmall)
         Text("${group.fund} Coins", style = MaterialTheme.typography.headlineSmall, color = FundGold)
         Text(
-            "Fund ke coins sirf is group ke background ke liye group owner istemal kar sakta hai.",
+            "Only the group owner can use the fund, for this group's backgrounds.",
             style = MaterialTheme.typography.bodySmall
         )
         Button(onClick = { adding = true }, modifier = Modifier.fillMaxWidth()) { Text("Add Fund") }
         if (isGroupOwner) {
             SwitchRow(
-                if (group.fundPublic) "Details sab ko nazar aati hain" else "Details chhupi hui hain",
+                if (group.fundPublic) "Everyone can see the details" else "Details are hidden",
                 group.fundPublic
             ) { public ->
-                viewModel.runAction(if (public) "Details ab public hain" else "Details chhupa di gayin") {
+                viewModel.runAction(if (public) "Details are now public" else "Details are now hidden") {
                     viewModel.store.setFundPublic(group.id, public)
                 }
             }
         }
         if (seesDetails) {
             OutlinedButton(onClick = { showDetails = !showDetails }, modifier = Modifier.fillMaxWidth()) {
-                Text(if (showDetails) "Details band karein" else "Kis ne coins add kiye")
+                Text(if (showDetails) "Hide details" else "Who added coins")
             }
             if (showDetails) {
                 val donations = rememberLive(group.id, group.fundPublic) {
@@ -54,7 +54,7 @@ fun GroupFundSection(group: CloudGroup, myUid: String, onOpenProfile: (String, S
                 when {
                     donations.error != null -> Text(donations.error, color = MaterialTheme.colorScheme.error)
                     list == null -> LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-                    list.isEmpty() -> Text("Abhi kisi ne coins add nahi kiye")
+                    list.isEmpty() -> Text("Nobody has added coins yet")
                     else -> list.forEach { donation ->
                         HorizontalDivider()
                         Row(
@@ -75,7 +75,7 @@ fun GroupFundSection(group: CloudGroup, myUid: String, onOpenProfile: (String, S
             }
         } else {
             Text(
-                "Coins add karne walon ki details group owner ne chhupa rakhi hain.",
+                "The group owner has hidden the donor details.",
                 style = MaterialTheme.typography.bodySmall
             )
         }
@@ -86,12 +86,12 @@ fun GroupFundSection(group: CloudGroup, myUid: String, onOpenProfile: (String, S
         val coins = amount.toLongOrNull() ?: 0L
         AlertDialog(
             onDismissRequest = { adding = false },
-            title = { Text("${group.name} mein coins add karein") },
+            title = { Text("Add coins to ${group.name}") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     DigitsField("Coins", amount, 9, Modifier.fillMaxWidth()) { amount = it }
                     Text(
-                        "Yeh coins aap ke wallet se nikal kar group fund mein jayenge aur wapas nahi milenge.",
+                        "These coins move from your wallet to the group fund and are not returned.",
                         style = MaterialTheme.typography.bodySmall
                     )
                 }
@@ -100,12 +100,12 @@ fun GroupFundSection(group: CloudGroup, myUid: String, onOpenProfile: (String, S
                 Button(
                     onClick = {
                         adding = false
-                        viewModel.runAction("$coins coins group fund mein add ho gaye") { me ->
+                        viewModel.runAction("$coins coins added to the group fund") { me ->
                             viewModel.store.donate(group.id, me, coins)
                         }
                     },
                     enabled = coins > 0L
-                ) { Text("Add karein") }
+                ) { Text("Add") }
             },
             dismissButton = { TextButton(onClick = { adding = false }) { Text("Cancel") } }
         )

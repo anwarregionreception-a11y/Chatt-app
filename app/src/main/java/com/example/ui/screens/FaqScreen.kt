@@ -12,38 +12,38 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 
 private val questions = listOf(
-    "Millionaire app kya hai?" to
-        "Ek community chat app jahan aap friends bana kar chat kar sakte hain. Is mein groups, coins aur authority levels bhi hain.",
-    "Account kaise banta hai?" to
-        "Create Account dabayen: naam, apni marzi ki User ID aur password likhein. Email optional hai. Password mein kam az kam 8 huroof, 1 capital aur 1 number ho.",
-    "User ID kya hai?" to
-        "Aap ki apni chuni hui pehchan. Har kisi ko dikhti hai, is se aap ko search kiya ja sakta hai aur login bhi hota hai. Ek dafa banne ke baad badli nahi ja sakti.",
-    "Password bhool jaun to?" to
-        "Email wale account mein Forgot Password se reset link aata hai. Baghair email wale account ka password reset nahi hota.",
-    "Meri maloomat kaun dekh sakta hai?" to
-        "Meri Profile mein mobile, email aur coins ko dikhane ya chhupane ka switch hai. Naam, User ID, country, authority aur registration date sab ko dikhte hain.",
-    "Ek se zyada ID kaise chalayen?" to
-        "Menu → ID Switch → Doosri ID add karein. Phir kisi bhi saved ID par tap karein.",
-    "Group kaise banta hai?" to
-        "Group page par Naya Group dabayen. 200 coins lagte hain. Public group mein koi bhi aa sakta hai; private group mein request approve hoti hai.",
-    "Spin game kaise chalta hai?" to
-        "Har 24 ghante mein ek spin. Inaam: 1 coin, 3 coins, 1 outline star, 3 outline stars ya baad mein koshish. Ek outline star se authority 1 barhti hai.",
-    "Moderator, Cop aur Mentor kaun hain?" to
-        "App ka staff, jinhein sirf Owner appoint karta hai. Menu → Support mein un ke kaam, contact aur apply karne ka tareeqa hai.",
-    "Notification kaise milti hai?" to
-        "Phone ki ijazat dein. Owner ke messages Chat page par (System) Official mein bhi milte hain.",
-    "Friend kaise banayen?" to
-        "Chat page par add button dabayen, poori email ya naam se search karein aur Add dabayen. Doosre user ke Accept karne ke baad chat ho sakti hai.",
-    "Kya main link bhej sakta hoon?" to
-        "Nahi. Chat mein website ya app ke links bhejna mana hai.",
-    "Flooding kya hai?" to
-        "2 second mein 4 ya zyada message bhejna. Pehli dafa warning milti hai, dobara karne par 90 second ke liye message band ho jate hain.",
-    "Meri chat kahan save hoti hai?" to
-        "Message pohanchne tak server par rehta hai, phir aap ke phone mein save hota hai. App ka data mitane ya phone badalne par purani chat wapas nahi aati.",
-    "Online status kaise dikhta hai?" to
-        "App khuli hone par woh waqfe waqfe se aakhri istemal ka waqt save karti hai. Yeh maloomat aur device ID app Owner dekh sakta hai.",
-    "Coins aur Authority kya hain?" to
-        "Coins app ke andar ki currency hain. Authority coins se aap ka level (1 se 16) tay hota hai. Coins Top-up, spin ya ghante mein ek ad se milte hain."
+    "What is the Millionaire app?" to
+        "A community chat app where you make friends and chat. It also has groups, coins and authority levels.",
+    "How do I create an account?" to
+        "Tap Create Account and enter your name, a User ID of your choice and a password. Email is optional. The password needs at least 8 characters, 1 capital and 1 number.",
+    "What is a User ID?" to
+        "The identity you choose. Everyone can see it, people can search you with it and you can log in with it. Once created it cannot be changed.",
+    "What if I forget my password?" to
+        "With an email account, Forgot Password sends a reset link. Accounts without an email cannot reset the password.",
+    "Who can see my information?" to
+        "My Profile has switches to show or hide your mobile, email and coins. Name, User ID, country, authority and registration date are visible to everyone.",
+    "How do I use more than one ID?" to
+        "Menu → ID Switch → Add another ID. Then tap any saved ID.",
+    "How do I create a group?" to
+        "Tap New Group on the Group page. It costs 200 coins. Anyone can join a public group; a private group approves requests (Authority Level 14 and above can enter directly).",
+    "How does the Spin game work?" to
+        "One spin every 24 hours. Prizes: 1 coin, 3 coins, 1 outline star, 3 outline stars or try again later. One outline star adds 1 authority.",
+    "Who are the Moderator, Cop and Mentor?" to
+        "The app's staff, appointed only by the Owner. Menu → Support shows their duties, contacts and how to apply.",
+    "How do I get notifications?" to
+        "Allow notifications on your phone. The Owner's messages are also in (System) Official on the Chat page.",
+    "How do I make a friend?" to
+        "Tap the add button on the Chat page, search by full email or name and tap Add. You can chat after the other user accepts.",
+    "Can I send links?" to
+        "No. Website and app links are not allowed in chat.",
+    "What is flooding?" to
+        "Sending 4 or more messages within 2 seconds. The first time you get a warning; doing it again blocks your messages for 90 seconds.",
+    "Where is my chat saved?" to
+        "A message stays on the server until delivered, then it is saved on your phone. Old chats do not come back if you clear the app data or change phones.",
+    "How is online status shown?" to
+        "While open, the app saves your last-used time now and then. The app Owner can see this and the device ID.",
+    "What are Coins and Authority?" to
+        "Coins are the in-app currency. Your authority coins set your level (1 to 16). You get coins from Top-up, the spin or one ad per hour."
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -54,7 +54,7 @@ fun FaqScreen(onBack: () -> Unit) {
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("FAQ - Sawal Jawab") },
+                title = { Text("FAQ - Questions and Answers") },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")

@@ -55,13 +55,13 @@ fun LazyListScope.teleportSection(
         return
     }
     if (avatar.free == 0) {
-        item { Text("Pehle Costume mein apna free avatar chunein, phir teleport khareedein.") }
+        item { Text("Choose your free avatar in Costume first, then buy a teleport.") }
         return
     }
     item {
-        Text("Aap ke coins: $coins", style = MaterialTheme.typography.bodySmall)
+        Text("Your coins: $coins", style = MaterialTheme.typography.bodySmall)
         Text(
-            "Group mein aate aur jaate waqt sab ko aap ka teleport nazar aata hai.",
+            "Everyone sees your teleport when you enter or leave a group.",
             style = MaterialTheme.typography.bodySmall
         )
     }
@@ -87,7 +87,7 @@ fun LazyListScope.teleportSection(
                     Text(
                         when {
                             style.price == 0L -> "FREE"
-                            owned != null -> "${((owned.until - now) / DAY_MS) + 1} din baqi"
+                            owned != null -> "${((owned.until - now) / DAY_MS) + 1} days left"
                             else -> "${style.price} Coin • ${Teleports.DAYS} Days"
                         },
                         style = MaterialTheme.typography.bodySmall,
@@ -96,12 +96,12 @@ fun LazyListScope.teleportSection(
                     val full = Modifier.fillMaxWidth()
                     when {
                         wearing == style.id -> Button(onClick = {}, enabled = false, modifier = full) {
-                            Text("Laga hua")
+                            Text("Wearing")
                         }
-                        style.price == 0L -> Button(onClick = onClassic, modifier = full) { Text("Lagayen") }
-                        owned != null -> Button(onClick = { onWear(owned) }, modifier = full) { Text("Lagayen") }
+                        style.price == 0L -> Button(onClick = onClassic, modifier = full) { Text("Put on") }
+                        owned != null -> Button(onClick = { onWear(owned) }, modifier = full) { Text("Put on") }
                         else -> Button(onClick = { onBuy(style) }, enabled = !busy, modifier = full) {
-                            Text("Khareedein")
+                            Text("Buy")
                         }
                     }
                 }

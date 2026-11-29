@@ -212,7 +212,7 @@ class CloudStoreService {
 
     suspend fun editGroup(groupId: String, name: String, description: String): Result<Unit> = cloudCall {
         val cleanName = name.trim().take(40)
-        require(cleanName.isNotBlank()) { "Group ka naam likhein" }
+        require(cleanName.isNotBlank()) { "Enter the group name" }
         withTimeout(CLOUD_TIMEOUT_MS) {
             group(groupId).update(
                 mapOf("name" to cleanName, "description" to description.trim().take(200))
@@ -239,11 +239,11 @@ class CloudStoreService {
 
     private suspend fun activateNow(groupId: String, purchaseId: String) {
         val doc = purchases(groupId).document(purchaseId).get(Source.SERVER).await()
-        val bgId = doc.getString("bgId") ?: error("Purchase nahi mili")
-        val boughtAt = doc.getTimestamp("boughtAt") ?: error("Purchase ka waqt nahi mila")
+        val bgId = doc.getString("bgId") ?: error("Purchase not found")
+        val boughtAt = doc.getTimestamp("boughtAt") ?: error("Purchase time not found")
         val days = doc.getLong("days") ?: 0L
         val until = Timestamp(boughtAt.seconds + days * 86_400L, boughtAt.nanoseconds)
-        check(until.seconds * 1000L > System.currentTimeMillis()) { "Yeh background expire ho chuka hai" }
+        check(until.seconds * 1000L > System.currentTimeMillis()) { "This background has expired" }
         group(groupId).update(
             mapOf("bgId" to bgId, "bgPid" to purchaseId, "bgUntil" to until)
         ).await()
@@ -263,7 +263,7 @@ class CloudStoreService {
     suspend fun loadBackgroundImage(id: String): Result<ByteArray> = cloudCall {
         withTimeout(CLOUD_TIMEOUT_MS * 3) {
             images.document(id).get().await().getBlob("data")?.toBytes()
-                ?: error("Background ki picture nahi mili")
+                ?: error("Background picture not found")
         }
     }
 
@@ -284,10 +284,10 @@ class CloudStoreService {
             val target = db.collection("groups").document(groupId)
             if (fromFund) {
                 val fund = target.get(Source.SERVER).await().getLong("fund") ?: 0L
-                check(fund >= item.price) { "Group fund mein itne coins nahi. Chahiye: ${item.price}" }
+                check(fund >= item.price) { "Not enough coins in the group fund. Needed: ${item.price}" }
             } else {
                 val coins = wallet.get(Source.SERVER).await().getLong("coins") ?: 0L
-                check(coins >= item.price) { "Aap ke paas itne coins nahi hain. Chahiye: ${item.price}" }
+                check(coins >= item.price) { "Not enough coins. You need: ${item.price}" }
             }
             val purchase = purchases(groupId).document()
             db.runBatch { batch ->
@@ -350,13 +350,13 @@ class CloudStoreService {
 
     /** Moves coins from the user's wallet into the group fund, with a record of who and when. */
     suspend fun donate(groupId: String, uid: String, coins: Long): Result<Unit> = cloudCall {
-        require(coins > 0L) { "Coins likhein" }
+        require(coins > 0L) { "Enter coins" }
         withTimeout(CLOUD_TIMEOUT_MS * 2) {
             val wallet = db.collection("wallets").document(uid)
             val have = wallet.get(Source.SERVER).await().getLong("coins") ?: 0L
-            check(have >= coins) { "Aap ke paas sirf $have coins hain" }
+            check(have >= coins) { "You only have $have coins" }
             val name = db.collection("users").document(uid).get().await().getString("name")
-                ?: error("Aap ka profile online nahi mila")
+                ?: error("Your profile was not found online")
             val target = db.collection("groups").document(groupId)
             val donation = target.collection("donations").document()
             db.runBatch { batch ->
@@ -406,10 +406,10 @@ class CloudStoreService {
         thumb: ByteArray?
     ): Result<String> = cloudCall {
         val cleanName = name.trim().take(40)
-        require(cleanName.isNotBlank()) { "Background ka naam likhein" }
-        require(price >= 0L) { "Price ghalat hai" }
-        require(days in 1L..3650L) { "Din 1 se 3650 ke beech hon" }
-        require(id != null || (image != null && thumb != null)) { "Picture chunein" }
+        require(cleanName.isNotBlank()) { "Enter the background name" }
+        require(price >= 0L) { "Wrong price" }
+        require(days in 1L..3650L) { "Days must be between 1 and 3650" }
+        require(id != null || (image != null && thumb != null)) { "Choose a picture" }
         withTimeout(CLOUD_TIMEOUT_MS * 4) {
             val ref = if (id == null) catalogue.document() else catalogue.document(id)
             val data = mutableMapOf<String, Any>(
@@ -442,7 +442,7 @@ class CloudStoreService {
     suspend fun deleteBackground(id: String): Result<Unit> = cloudCall {
         withTimeout(CLOUD_TIMEOUT_MS * 2) {
             val sold = db.collection("bgSales").whereEqualTo("bgId", id).limit(1).get().await()
-            check(sold.isEmpty) { "Yeh background khareeda ja chuka hai. Isay delete nahi, sirf disable karein." }
+            check(sold.isEmpty) { "This background has been bought. It cannot be deleted, only disabled." }
             db.runBatch { batch ->
                 batch.delete(catalogue.document(id))
                 batch.delete(images.document(id))
@@ -498,10 +498,10 @@ class CloudStoreService {
 
     /** The free avatar is chosen once for the whole life of the account. */
     suspend fun chooseFreeAvatar(uid: String, number: Int): Result<Unit> = cloudCall {
-        require(number in 1..AvatarLooks.COUNT) { "Avatar ghalat hai" }
+        require(number in 1..AvatarLooks.COUNT) { "Wrong avatar" }
         withTimeout(CLOUD_TIMEOUT_MS) {
             val document = db.collection("avatars").document(uid)
-            check(!document.get(Source.SERVER).await().exists()) { "Free avatar pehle hi chun liya gaya hai" }
+            check(!document.get(Source.SERVER).await().exists()) { "The free avatar has already been chosen" }
             document.set(mapOf("n" to number.toLong())).await()
             Unit
         }
@@ -537,7 +537,7 @@ class CloudStoreService {
         withTimeout(CLOUD_TIMEOUT_MS * 3) {
             val wallet = db.collection("wallets").document(uid)
             val coins = wallet.get(Source.SERVER).await().getLong("coins") ?: 0L
-            check(coins >= item.price) { "Aap ke paas itne coins nahi hain. Chahiye: ${item.price}" }
+            check(coins >= item.price) { "Not enough coins. You need: ${item.price}" }
             val purchase = db.collection("avatars").document(uid).collection("purchases").document()
             db.runBatch { batch ->
                 batch.set(
@@ -575,10 +575,10 @@ class CloudStoreService {
     private suspend fun putOn(uid: String, purchaseId: String) {
         val avatar = db.collection("avatars").document(uid)
         val doc = avatar.collection("purchases").document(purchaseId).get(Source.SERVER).await()
-        val itemId = doc.getString("itemId") ?: error("Purchase nahi mili")
-        val boughtAt = doc.getTimestamp("boughtAt") ?: error("Purchase ka waqt nahi mila")
+        val itemId = doc.getString("itemId") ?: error("Purchase not found")
+        val boughtAt = doc.getTimestamp("boughtAt") ?: error("Purchase time not found")
         val until = Timestamp(boughtAt.seconds + (doc.getLong("days") ?: 0L) * 86_400L, boughtAt.nanoseconds)
-        check(until.seconds * 1000L > System.currentTimeMillis()) { "Yeh avatar expire ho chuka hai" }
+        check(until.seconds * 1000L > System.currentTimeMillis()) { "This avatar has expired" }
         avatar.update(mapOf("active" to itemId, "pid" to purchaseId, "until" to until)).await()
     }
 
@@ -612,7 +612,7 @@ class CloudStoreService {
         withTimeout(CLOUD_TIMEOUT_MS * 3) {
             val wallet = db.collection("wallets").document(uid)
             val coins = wallet.get(Source.SERVER).await().getLong("coins") ?: 0L
-            check(coins >= style.price) { "Aap ke paas itne coins nahi hain. Chahiye: ${style.price}" }
+            check(coins >= style.price) { "Not enough coins. You need: ${style.price}" }
             val purchase = db.collection("avatars").document(uid).collection("teleports").document()
             db.runBatch { batch ->
                 batch.set(
@@ -652,10 +652,10 @@ class CloudStoreService {
     private suspend fun putOnTeleport(uid: String, purchaseId: String) {
         val avatar = db.collection("avatars").document(uid)
         val doc = avatar.collection("teleports").document(purchaseId).get(Source.SERVER).await()
-        val itemId = doc.getString("itemId") ?: error("Purchase nahi mili")
-        val boughtAt = doc.getTimestamp("boughtAt") ?: error("Purchase ka waqt nahi mila")
+        val itemId = doc.getString("itemId") ?: error("Purchase not found")
+        val boughtAt = doc.getTimestamp("boughtAt") ?: error("Purchase time not found")
         val until = Timestamp(boughtAt.seconds + (doc.getLong("days") ?: 0L) * 86_400L, boughtAt.nanoseconds)
-        check(until.seconds * 1000L > System.currentTimeMillis()) { "Yeh teleport expire ho chuka hai" }
+        check(until.seconds * 1000L > System.currentTimeMillis()) { "This teleport has expired" }
         avatar.update(mapOf("tp" to itemId, "tpPid" to purchaseId, "tpUntil" to until)).await()
     }
 
@@ -742,7 +742,7 @@ class CloudStoreService {
     suspend fun loadAvatarImage(id: String): Result<ByteArray> = cloudCall {
         withTimeout(CLOUD_TIMEOUT_MS * 3) {
             avatarImages.document(id).get().await().getBlob("data")?.toBytes()
-                ?: error("Avatar ki picture nahi mili")
+                ?: error("Avatar picture not found")
         }
     }
 
@@ -759,10 +759,10 @@ class CloudStoreService {
         thumb: ByteArray?
     ): Result<Unit> = cloudCall {
         val cleanName = name.trim().take(40)
-        require(cleanName.isNotBlank()) { "Avatar ka naam likhein" }
-        require(price >= 1L) { "Price kam az kam 1 coin ho" }
-        require(days in 1L..3650L) { "Din 1 se 3650 ke beech hon" }
-        require(id != null || (image != null && thumb != null)) { "Picture chunein" }
+        require(cleanName.isNotBlank()) { "Enter the avatar name" }
+        require(price >= 1L) { "The price must be at least 1 coin" }
+        require(days in 1L..3650L) { "Days must be between 1 and 3650" }
+        require(id != null || (image != null && thumb != null)) { "Choose a picture" }
         withTimeout(CLOUD_TIMEOUT_MS * 4) {
             val ref = if (id == null) avatarShop.document() else avatarShop.document(id)
             val data = mutableMapOf<String, Any>(
@@ -786,7 +786,7 @@ class CloudStoreService {
     suspend fun deleteAvatarItem(id: String): Result<Unit> = cloudCall {
         withTimeout(CLOUD_TIMEOUT_MS * 2) {
             val sold = db.collection("avatarSales").whereEqualTo("itemId", id).limit(1).get().await()
-            check(sold.isEmpty) { "Yeh avatar khareeda ja chuka hai. Isay delete nahi, sirf disable karein." }
+            check(sold.isEmpty) { "This avatar has been bought. It cannot be deleted, only disabled." }
             db.runBatch { batch ->
                 batch.delete(avatarShop.document(id))
                 batch.delete(avatarImages.document(id))

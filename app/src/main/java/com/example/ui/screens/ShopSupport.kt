@@ -50,7 +50,7 @@ object BackgroundImageProcessor {
         val resolver = context.contentResolver
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
-        require(bounds.outWidth > 0 && bounds.outHeight > 0) { "Picture parh nahi sakay" }
+        require(bounds.outWidth > 0 && bounds.outHeight > 0) { "Could not read the picture" }
 
         var sample = 1
         while (bounds.outWidth / (sample * 2) >= STAGE_W && bounds.outHeight / (sample * 2) >= STAGE_H) {
@@ -58,7 +58,7 @@ object BackgroundImageProcessor {
         }
         val options = BitmapFactory.Options().apply { inSampleSize = sample }
         val source = resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, options) }
-            ?: error("Picture parh nahi sakay")
+            ?: error("Could not read the picture")
 
         val targetRatio = STAGE_W.toFloat() / STAGE_H
         val sourceRatio = source.width.toFloat() / source.height
@@ -107,7 +107,7 @@ object AvatarImageProcessor {
         val resolver = context.contentResolver
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
-        require(bounds.outWidth > 0 && bounds.outHeight > 0) { "Picture parh nahi sakay" }
+        require(bounds.outWidth > 0 && bounds.outHeight > 0) { "Could not read the picture" }
 
         var sample = 1
         while (maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= target * 2) sample *= 2
@@ -116,7 +116,7 @@ object AvatarImageProcessor {
             inPreferredConfig = Bitmap.Config.ARGB_8888
         }
         return resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, options) }
-            ?: error("Picture parh nahi sakay")
+            ?: error("Could not read the picture")
     }
 
     internal fun trim(bitmap: Bitmap): Bitmap {
@@ -136,7 +136,7 @@ object AvatarImageProcessor {
                 }
             }
         }
-        require(right >= left && bottom >= top) { "Picture bilkul khali hai" }
+        require(right >= left && bottom >= top) { "The picture is completely empty" }
         return Bitmap.createBitmap(bitmap, left, top, right - left + 1, bottom - top + 1)
     }
 

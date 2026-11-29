@@ -56,7 +56,7 @@ fun LazyListScope.reportSection(
     data: AdminData,
     onOpenProfile: (String, String) -> Unit
 ) {
-    liveStatus(data.reports, "Koi report nahi")
+    liveStatus(data.reports, "No reports")
     items(data.reports.data.orEmpty(), key = { it.id }) { report ->
         SectionCard {
             Text(
@@ -71,12 +71,12 @@ fun LazyListScope.reportSection(
             OutlinedButton(
                 onClick = { onOpenProfile(report.targetUid, report.targetName) },
                 modifier = Modifier.fillMaxWidth()
-            ) { Text("Profile dekhein") }
-            Text("Tamam chat se ban:", style = MaterialTheme.typography.labelLarge)
+            ) { Text("View profile") }
+            Text("Ban from all chat:", style = MaterialTheme.typography.labelLarge)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf("24 ghante" to 24L, "7 din" to 168L, "Hamesha" to 876_000L).forEach { (label, hours) ->
+                listOf("24 hours" to 24L, "7 days" to 168L, "Forever" to 876_000L).forEach { (label, hours) ->
                     FilledTonalButton(onClick = {
-                        viewModel.runAction("${report.targetName} ban ho gaya") { me ->
+                        viewModel.runAction("${report.targetName} has been banned") { me ->
                             viewModel.community.ownerBan(report.targetUid, me, hours * HOUR_MS)
                         }
                     }) { Text(label) }
@@ -84,11 +84,11 @@ fun LazyListScope.reportSection(
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 TextButton(onClick = {
-                    viewModel.runAction("Ban hata diya") { viewModel.community.unban(report.targetUid) }
+                    viewModel.runAction("Ban removed") { viewModel.community.unban(report.targetUid) }
                 }) { Text("Unban") }
                 TextButton(onClick = {
-                    viewModel.runAction("Report band kar di") { viewModel.community.deleteReport(report.id) }
-                }) { Text("Report band karein") }
+                    viewModel.runAction("Report closed") { viewModel.community.deleteReport(report.id) }
+                }) { Text("Close report") }
             }
         }
     }
@@ -101,13 +101,13 @@ fun LazyListScope.staffSection(
 ) {
     item {
         Text(
-            "Kisi ko appoint karne ke liye App Users, group ya search se us ki profile kholein, " +
-                "ya neeche application approve karein.",
+            "To appoint someone, open their profile from App Users, a group or search, " +
+                "or approve an application below.",
             style = MaterialTheme.typography.bodySmall
         )
     }
     item { Text("Applications", style = MaterialTheme.typography.titleMedium) }
-    liveStatus(data.applications, "Koi application nahi")
+    liveStatus(data.applications, "No applications")
     items(data.applications.data.orEmpty(), key = { "apply_${it.uid}" }) { form ->
         SectionCard {
             Text("${form.name} → ${form.role.title}", style = MaterialTheme.typography.titleSmall)
@@ -115,7 +115,7 @@ fun LazyListScope.staffSection(
             if (form.note.isNotBlank()) Text(form.note)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(onClick = {
-                    viewModel.runAction("${form.name} appoint ho gaya") {
+                    viewModel.runAction("${form.name} has been appointed") {
                         viewModel.community.appoint(form.uid, form.name, form.role)
                     }
                 }) { Text("Appoint") }
@@ -128,20 +128,20 @@ fun LazyListScope.staffSection(
             }
         }
     }
-    item { Text("Mojooda Staff", style = MaterialTheme.typography.titleMedium) }
-    liveStatus(data.staff, "Abhi koi staff nahi")
+    item { Text("Current Staff", style = MaterialTheme.typography.titleMedium) }
+    liveStatus(data.staff, "No staff yet")
     items(data.staff.data.orEmpty(), key = { "staff_${it.uid}" }) { person ->
         PersonRow(person.name, person.role.title, onClick = { onOpenProfile(person.uid, person.name) }) {
             TextButton(onClick = {
-                viewModel.runAction("Staff se hata diya") { viewModel.community.dismiss(person.uid) }
-            }) { Text("Hatayein") }
+                viewModel.runAction("Removed from staff") { viewModel.community.dismiss(person.uid) }
+            }) { Text("Remove") }
         }
     }
 }
 
 fun LazyListScope.topUpSection(viewModel: RaabtaViewModel, data: AdminData) {
     item { Text("Pending orders", style = MaterialTheme.typography.titleMedium) }
-    liveStatus(data.orders, "Koi pending order nahi")
+    liveStatus(data.orders, "No pending orders")
     items(data.orders.data.orEmpty(), key = { "order_${it.id}" }) { order ->
         SectionCard {
             Text("${order.name}: ${order.coins} coins", style = MaterialTheme.typography.titleSmall)
@@ -149,7 +149,7 @@ fun LazyListScope.topUpSection(viewModel: RaabtaViewModel, data: AdminData) {
             Text(formatDateTime(order.createdAt), style = MaterialTheme.typography.labelSmall)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(onClick = {
-                    viewModel.runAction("Approve ho gaya, coins de diye") {
+                    viewModel.runAction("Approved and coins given") {
                         viewModel.community.reviewTopUp(order.id, true)
                     }
                 }) { Text("Approve") }
@@ -161,13 +161,13 @@ fun LazyListScope.topUpSection(viewModel: RaabtaViewModel, data: AdminData) {
     }
     item { Text("Payment methods", style = MaterialTheme.typography.titleMedium) }
     item { AddPaymentMethod() }
-    liveStatus(data.methods, "Abhi koi method nahi")
+    liveStatus(data.methods, "No methods yet")
     items(data.methods.data.orEmpty(), key = { "method_${it.id}" }) { method ->
         SectionCard {
             Text(method.name, style = MaterialTheme.typography.titleSmall)
             Text("${method.account} ${method.holder}")
             TextButton(onClick = {
-                viewModel.runAction("Method hata diya") {
+                viewModel.runAction("Method removed") {
                     viewModel.community.deletePaymentMethod(method.id)
                 }
             }) { Text("Delete") }
@@ -184,14 +184,14 @@ private fun AddPaymentMethod() {
     var instructions by remember { mutableStateOf("") }
     var minimum by remember { mutableStateOf("1") }
     SectionCard {
-        AdminField("Method (maslan JazzCash, EasyPaisa, USDT)", name) { name = it }
+        AdminField("Method (e.g. JazzCash, EasyPaisa, USDT)", name) { name = it }
         AdminField("Account number / wallet address", account) { account = it }
-        AdminField("Account ka naam", holder) { holder = it }
-        AdminField("Hidayat (optional)", instructions) { instructions = it }
+        AdminField("Account name", holder) { holder = it }
+        AdminField("Instructions (optional)", instructions) { instructions = it }
         OutlinedTextField(
             value = minimum,
             onValueChange = { text -> minimum = text.filter { it.isDigit() }.take(6) },
-            label = { Text("Kam az kam coins") },
+            label = { Text("Minimum coins") },
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
             singleLine = true,
             modifier = Modifier.fillMaxWidth()
@@ -201,7 +201,7 @@ private fun AddPaymentMethod() {
                 val method = PaymentMethod(
                     "", name, account, holder, instructions, minimum.toLongOrNull() ?: 1L
                 )
-                viewModel.runAction("Payment method add ho gaya") {
+                viewModel.runAction("Payment method added") {
                     viewModel.community.addPaymentMethod(method).onSuccess {
                         name = ""
                         account = ""
@@ -230,13 +230,13 @@ fun LazyListScope.messageSection(viewModel: RaabtaViewModel, data: AdminData) {
     item { ComposeAnnouncement() }
     item {
         Text(
-            "Yeh message un phones par notification ban kar aata hai jin par app khuli ya peeche chal rahi ho. " +
-                "Baqi users ko app kholne par milta hai. Band app par foran notification ke liye Firebase " +
-                "Console → Messaging se bhejein.",
+            "This message arrives as a notification on phones where the app is open or running in the background. " +
+                "Other users get it when they open the app. To notify a closed app at once, send it from " +
+                "Firebase Console → Messaging.",
             style = MaterialTheme.typography.bodySmall
         )
     }
-    liveStatus(data.announcements, "Abhi koi message nahi")
+    liveStatus(data.announcements, "No messages yet")
     items(data.announcements.data.orEmpty(), key = { "note_${it.id}" }) { note ->
         SectionCard {
             Text(note.title, style = MaterialTheme.typography.titleSmall)
@@ -260,7 +260,7 @@ private fun ComposeAnnouncement() {
             onClick = {
                 val a = title
                 val b = text
-                viewModel.runAction("Sab users ko message bhej diya") {
+                viewModel.runAction("Message sent to all users") {
                     viewModel.community.announce(a, b).onSuccess {
                         title = ""
                         text = ""
@@ -269,6 +269,6 @@ private fun ComposeAnnouncement() {
             },
             enabled = title.isNotBlank() && text.isNotBlank(),
             modifier = Modifier.fillMaxWidth()
-        ) { Text("Sab ko bhejein") }
+        ) { Text("Send to everyone") }
     }
 }

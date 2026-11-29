@@ -39,17 +39,17 @@ fun GiftAdmin() {
 
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         SectionCard {
-            Text("Naya Gift", style = MaterialTheme.typography.titleMedium)
+            Text("New Gift", style = MaterialTheme.typography.titleMedium)
             Text(
-                "Gift ki picture chunein (transparent PNG behtar hai). App usay khud chhota kar degi " +
-                    "taake Info mein achi lage.",
+                "Choose the gift picture (a transparent PNG is best). The app shrinks it " +
+                    "so that it looks good in Info.",
                 style = MaterialTheme.typography.bodySmall
             )
             OutlinedButton(onClick = { picker.launch("image/*") }) {
-                Text(if (picked == null) "Picture chunein" else "Picture chun li gayi (dobara chunein)")
+                Text(if (picked == null) "Choose a picture" else "Picture selected (choose again)")
             }
             OutlinedTextField(
-                value = name, onValueChange = { name = it.take(40) }, label = { Text("Naam") },
+                value = name, onValueChange = { name = it.take(40) }, label = { Text("Name") },
                 singleLine = true, modifier = Modifier.fillMaxWidth()
             )
             DigitsField("Price (coins)", price, 9, Modifier.fillMaxWidth()) { price = it }
@@ -63,10 +63,10 @@ fun GiftAdmin() {
                         }
                         processed.onFailure {
                             saving = false
-                            viewModel.showMessage(it.message ?: "Picture process nahi hui")
+                            viewModel.showMessage(it.message ?: "Could not process the picture")
                         }
                         processed.onSuccess { image ->
-                            viewModel.runAction("Gift shop mein add ho gaya") {
+                            viewModel.runAction("Gift added to the shop") {
                                 viewModel.gifts.saveItem(null, name, price.toLongOrNull() ?: 0L, true, image)
                                     .onSuccess {
                                         name = ""
@@ -79,7 +79,7 @@ fun GiftAdmin() {
                 },
                 enabled = picked != null && name.isNotBlank() && !saving,
                 modifier = Modifier.fillMaxWidth()
-            ) { Text(if (saving) "Save ho raha hai..." else "Shop mein daalein") }
+            ) { Text(if (saving) "Saving..." else "Add to shop") }
         }
 
         Text(
@@ -108,9 +108,9 @@ fun GiftAdmin() {
                     })
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = { editing = item }, modifier = Modifier.weight(1f)) { Text("Badlein") }
+                    OutlinedButton(onClick = { editing = item }, modifier = Modifier.weight(1f)) { Text("Edit") }
                     OutlinedButton(onClick = {
-                        viewModel.runAction("Gift delete ho gaya") {
+                        viewModel.runAction("Gift deleted") {
                             viewModel.gifts.deleteItem(item.id).onSuccess { refresh++ }
                         }
                     }, modifier = Modifier.weight(1f)) { Text("Delete") }
@@ -124,11 +124,11 @@ fun GiftAdmin() {
         var newPrice by remember(item.id) { mutableStateOf(item.price.toString()) }
         AlertDialog(
             onDismissRequest = { editing = null },
-            title = { Text("Gift badlein") },
+            title = { Text("Edit gift") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(
-                        value = newName, onValueChange = { newName = it.take(40) }, label = { Text("Naam") },
+                        value = newName, onValueChange = { newName = it.take(40) }, label = { Text("Name") },
                         singleLine = true, modifier = Modifier.fillMaxWidth()
                     )
                     DigitsField("Price (coins)", newPrice, 9, Modifier.fillMaxWidth()) { newPrice = it }
@@ -139,7 +139,7 @@ fun GiftAdmin() {
                     val a = newName
                     val b = newPrice.toLongOrNull() ?: 0L
                     editing = null
-                    viewModel.runAction("Gift save ho gaya") {
+                    viewModel.runAction("Gift saved") {
                         viewModel.gifts.saveItem(item.id, a, b, item.enabled, null)
                     }
                 }) { Text("Save") }

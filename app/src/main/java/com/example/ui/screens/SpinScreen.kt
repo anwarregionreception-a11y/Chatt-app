@@ -101,7 +101,7 @@ fun SpinScreen(currentUser: UserEntity, onBack: () -> Unit) {
                                         tween(durationMillis = 4500, easing = FastOutSlowInEasing)
                                     )
                                     result = if (reward == SpinReward.TRY_LATER) reward.label
-                                    else "Mubarak! Aap ko ${reward.label} mila"
+                                    else "Congratulations! You got ${reward.label}"
                                 }
                                 .onFailure { result = it.message }
                             spinning = false
@@ -115,7 +115,7 @@ fun SpinScreen(currentUser: UserEntity, onBack: () -> Unit) {
                 live.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                 if (waitMs > 0 && !unfinished && !spinning) {
                     val seconds = waitMs / 1000
-                    Text("Agla spin: %02d:%02d:%02d baad".format(seconds / 3600, seconds % 3600 / 60, seconds % 60))
+                    Text("Next spin in %02d:%02d:%02d".format(seconds / 3600, seconds % 3600 / 60, seconds % 60))
                 }
             }
         }

@@ -154,12 +154,12 @@ fun ProfileDialog(
                     }
                     if (amOwner) {
                         OwnerWalletTools(uid, card.name)
-                        Text("Staff appoint karein:", style = MaterialTheme.typography.labelLarge)
+                        Text("Appoint staff:", style = MaterialTheme.typography.labelLarge)
                         StaffRole.entries.forEach { role ->
                             FilterChip(
                                 selected = targetRole == role,
                                 onClick = {
-                                    viewModel.runAction("${card.name} ab ${role.title} hai") {
+                                    viewModel.runAction("${card.name} is now ${role.title}") {
                                         viewModel.community.appoint(uid, card.name, role)
                                     }
                                 },
@@ -168,10 +168,10 @@ fun ProfileDialog(
                         }
                         if (targetRole != null) {
                             TextButton(onClick = {
-                                viewModel.runAction("Staff role hata diya") {
+                                viewModel.runAction("Staff role removed") {
                                     viewModel.community.dismiss(uid)
                                 }
-                            }) { Text("Role hatayein") }
+                            }) { Text("Remove role") }
                         }
                     }
                 }
@@ -191,12 +191,12 @@ fun ProfileDialog(
         var reason by remember { mutableStateOf("") }
         AlertDialog(
             onDismissRequest = { showReport = false },
-            title = { Text("${card.name} ki report") },
+            title = { Text("Report ${card.name}") },
             text = {
                 OutlinedTextField(
                     value = reason,
                     onValueChange = { reason = it.take(1000) },
-                    label = { Text("Kya ghair qanooni kaam dekha?") },
+                    label = { Text("What unlawful act did you see?") },
                     minLines = 3,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -204,7 +204,7 @@ fun ProfileDialog(
             confirmButton = {
                 Button(onClick = {
                     val text = reason
-                    viewModel.runAction("Report Owner ko bhej di gayi") { me ->
+                    viewModel.runAction("Report sent to the Owner") { me ->
                         viewModel.community.sendReport(me, settings?.name.orEmpty(), card, text)
                     }
                     showReport = false
@@ -217,7 +217,7 @@ fun ProfileDialog(
 
 @Composable
 private fun ProfileDetails(card: UserCard) {
-    InfoLine("User ID", card.userId.ifBlank { "Abhi nahi banayi" })
+    InfoLine("User ID", card.userId.ifBlank { "Not created yet" })
     InfoLine("Bio", card.bio.ifBlank { "-" })
     InfoLine(
         "Gender",
@@ -231,14 +231,14 @@ private fun ProfileDetails(card: UserCard) {
         "Country",
         if (card.country.isBlank()) "-" else "${Countries.nameOf(card.country)} ${Countries.flag(card.country)}"
     )
-    InfoLine("Mobile", card.mobile ?: "Chhupa hua")
-    InfoLine("Email", card.email ?: "Chhupi hui")
+    InfoLine("Mobile", card.mobile ?: "Hidden")
+    InfoLine("Email", card.email ?: "Hidden")
     InfoLine("Registration", formatDate(card.createdAt))
     val level = AuthorityEngine.getLevel(card.authority)
     var showBenefits by remember { mutableStateOf(false) }
     InfoLine("Authority Level", "$level  \u2022  View benefits") { showBenefits = true }
     if (showBenefits) BenefitsDialog(level) { showBenefits = false }
-    InfoLine("Coins", card.coins?.toString() ?: "Chhupe hue")
+    InfoLine("Coins", card.coins?.toString() ?: "Hidden")
 }
 
 @Composable
@@ -272,23 +272,23 @@ private fun ModeratorActions(targetUid: String, groupId: String) {
 
     OutlinedButton(
         onClick = {
-            viewModel.runAction("Is group se 2 ghante ke liye kick kar diya") { me ->
+            viewModel.runAction("Kicked from this group for 2 hours") { me ->
                 viewModel.groups.kick(groupId, targetUid, me).onSuccess { version++ }
             }
         },
         modifier = Modifier.fillMaxWidth()
-    ) { Text("Kick 2 ghante (yeh group)") }
+    ) { Text("Kick 2 hours (this group)") }
 
     if (kickedBefore) {
         Button(
             onClick = {
-                viewModel.runAction("Sab groups ki chat se 2 ghante ke liye ban") { me ->
+                viewModel.runAction("Banned from all group chats for 2 hours") { me ->
                     viewModel.community.moderatorBan(targetUid, me, groupId)
                 }
             },
             colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
             modifier = Modifier.fillMaxWidth()
-        ) { Text("Dobara ghalti: sab groups se 2 ghante ban") }
+        ) { Text("Repeat offence: ban from all groups for 2 hours") }
     }
 }
 
@@ -303,14 +303,14 @@ private fun OwnerWalletTools(uid: String, name: String) {
         val coinChange = (coins.toLongOrNull() ?: 0L) * sign
         val authorityChange = (authority.toLongOrNull() ?: 0L) * sign
         if (coinChange == 0L && authorityChange == 0L) return
-        viewModel.runAction("$name ka wallet badal diya. Us ki app dobara kholni hogi.") {
+        viewModel.runAction("${name}'s wallet was changed. They need to reopen the app.") {
             viewModel.community.adjustWallet(uid, coinChange, authorityChange)
         }
         coins = ""
         authority = ""
     }
 
-    Text("Coins / Authority dein ya kam karein:", style = MaterialTheme.typography.labelLarge)
+    Text("Add or remove Coins / Authority:", style = MaterialTheme.typography.labelLarge)
     OutlinedTextField(
         value = coins,
         onValueChange = { text -> coins = text.filter { it.isDigit() }.take(12) },
@@ -328,7 +328,7 @@ private fun OwnerWalletTools(uid: String, name: String) {
         modifier = Modifier.fillMaxWidth()
     )
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Button(onClick = { apply(1L) }, modifier = Modifier.weight(1f)) { Text("Dein") }
-        OutlinedButton(onClick = { apply(-1L) }, modifier = Modifier.weight(1f)) { Text("Kam karein") }
+        Button(onClick = { apply(1L) }, modifier = Modifier.weight(1f)) { Text("Add") }
+        OutlinedButton(onClick = { apply(-1L) }, modifier = Modifier.weight(1f)) { Text("Remove") }
     }
 }

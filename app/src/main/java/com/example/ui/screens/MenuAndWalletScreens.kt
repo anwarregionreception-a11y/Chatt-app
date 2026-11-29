@@ -73,7 +73,7 @@ fun MenuTab(
                         Column(modifier = Modifier.weight(1f)) {
                             Text(currentUser.name, style = MaterialTheme.typography.titleLarge)
                             Text(
-                                text = if (userId.isBlank()) "User ID: Meri Profile mein banayen" else "User ID: $userId",
+                                text = if (userId.isBlank()) "User ID: create it in My Profile" else "User ID: $userId",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -120,8 +120,8 @@ fun MenuTab(
         item {
             MenuActionCard(
                 icon = Icons.Filled.Person,
-                title = "Meri Profile",
-                subtitle = "User ID, country, mobile, email aur privacy",
+                title = "My Profile",
+                subtitle = "User ID, country, mobile, email and privacy",
                 onClick = onOpenProfile,
                 testTag = "menu_profile"
             )
@@ -131,7 +131,7 @@ fun MenuTab(
             MenuActionCard(
                 icon = Icons.Filled.People,
                 title = "App Users",
-                subtitle = "Sab log, country ke hisaab se",
+                subtitle = "Everyone, by country",
                 onClick = onOpenPeople,
                 testTag = "menu_people"
             )
@@ -141,7 +141,7 @@ fun MenuTab(
             MenuActionCard(
                 icon = Icons.Filled.Store,
                 title = "Shop",
-                subtitle = "Costume aur Gifts",
+                subtitle = "Costumes, gifts, teleports and crowns",
                 onClick = onOpenShop,
                 testTag = "menu_shop"
             )
@@ -151,7 +151,7 @@ fun MenuTab(
             MenuActionCard(
                 icon = Icons.Filled.Casino,
                 title = "Games",
-                subtitle = "Spin Game aur aane wale games",
+                subtitle = "Spin Game and upcoming games",
                 onClick = onOpenGames,
                 testTag = "menu_games"
             )
@@ -161,7 +161,7 @@ fun MenuTab(
             MenuActionCard(
                 icon = Icons.Filled.SupportAgent,
                 title = "Support",
-                subtitle = "Moderator, Cop, Mentor: contact ya apply",
+                subtitle = "Moderator, Cop, Mentor: contact or apply",
                 onClick = onOpenSupport,
                 testTag = "menu_support"
             )
@@ -171,7 +171,7 @@ fun MenuTab(
             MenuActionCard(
                 icon = Icons.Filled.SwitchAccount,
                 title = "ID Switch",
-                subtitle = "Doosri ID add karein ya badlein",
+                subtitle = "Add or switch IDs",
                 onClick = onOpenAccounts,
                 testTag = "menu_accounts"
             )
@@ -180,7 +180,7 @@ fun MenuTab(
         item {
             MenuActionCard(
                 icon = Icons.Filled.AccountBalanceWallet,
-                title = "Top-up (Coins khareedein)",
+                title = "Top-up (Buy Coins)",
                 subtitle = "1 Coin = 50 PKR",
                 onClick = onOpenBuyCoins,
                 testTag = "menu_buy_coins"
@@ -191,7 +191,7 @@ fun MenuTab(
             MenuActionCard(
                 icon = Icons.Filled.MilitaryTech,
                 title = "16 Authority Levels & Badges",
-                subtitle = "Har level ke badges aur zaroori authority",
+                subtitle = "Badges, required authority and benefits of each level",
                 onClick = onOpenAuthorityGuide,
                 testTag = "menu_authority_guide"
             )
@@ -201,7 +201,7 @@ fun MenuTab(
             MenuActionCard(
                 icon = Icons.Filled.Info,
                 title = "FAQ",
-                subtitle = "App ke bare mein sawal jawab",
+                subtitle = "Questions and answers about the app",
                 onClick = onOpenFaq,
                 testTag = "menu_faq"
             )
@@ -336,7 +336,7 @@ fun AuthorityGuideScreen(
                 ) {
                     Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text("Your Current Authority: Level $myLevel", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                        Text("Har level ka aura group mein aap ke avatar ke peeche nazar aata hai.", style = MaterialTheme.typography.bodySmall)
+                        Text("Each level's aura shows behind your avatar in groups.", style = MaterialTheme.typography.bodySmall)
                         AuthorityBadgesRow(authorityCoins = currentUser.authorityCoins)
                     }
                 }

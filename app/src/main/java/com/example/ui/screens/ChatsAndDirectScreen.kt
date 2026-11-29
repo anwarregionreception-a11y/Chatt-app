@@ -101,7 +101,7 @@ fun ChatsTab(
             item {
                 PersonRow(
                     name = "(System) Official",
-                    subtitle = "Owner ke messages aur notifications",
+                    subtitle = "Messages and notifications from the Owner",
                     onClick = onOpenSystemInbox
                 ) {
                     Icon(Icons.Filled.Shield, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
@@ -126,7 +126,7 @@ fun ChatsTab(
                 item {
                     PersonRow(
                         name = "\uD83D\uDCE5 Suggestions Box",
-                        subtitle = "Users ke mashware",
+                        subtitle = "Suggestions from users",
                         onClick = onOpenSuggestions
                     )
                 }
@@ -297,7 +297,7 @@ fun ChatsTab(
                     OutlinedTextField(
                         value = query,
                         onValueChange = { query = it },
-                        label = { Text("User ID, poori email ya naam") },
+                        label = { Text("User ID, full email or name") },
                         singleLine = true,
                         modifier = Modifier
                             .fillMaxWidth()

@@ -126,8 +126,8 @@ fun rememberRoomView(groupId: String): RoomView {
         names[person.uid]?.takeIf { it.isNotEmpty() }?.let { person.copy(name = it) }
     }
     val problem = when {
-        denied -> "Live stage band hai: Realtime Database ke rules Publish karein."
-        offline -> "Live stage se connection nahi (internet ya Realtime Database check karein)."
+        denied -> "The live stage is off: publish the Realtime Database rules."
+        offline -> "No connection to the live stage (check internet or the Realtime Database)."
         else -> null
     }
     return RoomView(people, problem)
@@ -360,7 +360,7 @@ fun GroupStage(
         }
 
         val message = when {
-            moving -> "\u2194 Left ya right swipe karein, phir Done dabayen"
+            moving -> "\u2194 Swipe left or right, then tap Done"
             else -> room.problem
         }
         if (message != null) {

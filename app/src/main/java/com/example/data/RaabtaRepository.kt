@@ -165,7 +165,7 @@ class RaabtaRepository(private val dao: AppDao) {
                 val secs = ((until - now) / 1000L).coerceAtLeast(1L)
                 val mins = secs / 60L
                 val remSec = secs % 60L
-                return LoginResult.Error("Account 5 min ke liye block hai. Try again in ${mins}m ${remSec}s.")
+                return LoginResult.Error("Account is blocked for 5 minutes. Try again in ${mins}m ${remSec}s.")
             } else {
                 user = user.copy(isBlocked = false, blockedUntil = null, failedAttempts = 0)
                 dao.updateUser(user)
@@ -186,11 +186,11 @@ class RaabtaRepository(private val dao: AppDao) {
         // 2. Check temporary password
         if (user.tempPasswordHash != null) {
             if (user.tempPasswordUsed) {
-                return LoginResult.Error("Temporary Password expire ho gaya hai, dobara Reset karein")
+                return LoginResult.Error("The temporary password has expired. Please reset again.")
             }
             val expiry = user.tempPasswordExpiry ?: 0L
             if (now > expiry) {
-                return LoginResult.Error("Temporary Password expire ho gaya hai, dobara Reset karein")
+                return LoginResult.Error("The temporary password has expired. Please reset again.")
             }
             if (PasswordHasher.verifyPassword(rawPassword, user.tempPasswordHash)) {
                 val updated = user.copy(
@@ -213,7 +213,7 @@ class RaabtaRepository(private val dao: AppDao) {
                     blockedUntil = now + AppConstants.LOCKOUT_DURATION_MS
                 )
             )
-            LoginResult.Error("3 ghalat attempts! Account 5 minutes ke liye block ho gaya hai.")
+            LoginResult.Error("3 wrong attempts! The account is blocked for 5 minutes.")
         } else {
             dao.updateUser(user.copy(failedAttempts = newAttempts))
             LoginResult.Error("Invalid password. ${3 - newAttempts} attempt(s) remaining.")
@@ -222,7 +222,7 @@ class RaabtaRepository(private val dao: AppDao) {
 
     suspend fun requestUserForgotPassword(identifier: String): Result<Pair<UserEntity, String>> {
         val user = dao.findUserByEmailOrMobile(identifier.trim())
-            ?: return Result.failure(IllegalArgumentException("Email ya Mobile Number database me maujood nahi hai"))
+            ?: return Result.failure(IllegalArgumentException("This email or mobile number is not in the database"))
         val tempPass = PasswordHasher.generateTemporaryPassword()
         val now = System.currentTimeMillis()
         // Note: Asal passwordHash is NOT touched!
@@ -285,15 +285,15 @@ class RaabtaRepository(private val dao: AppDao) {
             val now = System.currentTimeMillis()
             val expiry = user.tempPasswordExpiry ?: 0L
             if (now > expiry) {
-                return Result.failure(IllegalStateException("Temporary Password expire ho gaya hai, dobara Reset karein"))
+                return Result.failure(IllegalStateException("The temporary password has expired. Please reset again."))
             }
             if (!PasswordHasher.verifyPassword(tempPasswordInput.trim(), user.tempPasswordHash)) {
-                return Result.failure(IllegalArgumentException("Temporary Password ghalat hai"))
+                return Result.failure(IllegalArgumentException("Wrong temporary password"))
             }
         }
 
         if (newPassword != confirmPassword) {
-            return Result.failure(IllegalArgumentException("Password match nahi ho raha"))
+            return Result.failure(IllegalArgumentException("Passwords do not match"))
         }
         PasswordHasher.validateNewPassword(newPassword)?.let {
             return Result.failure(IllegalArgumentException(it))
@@ -322,7 +322,7 @@ class RaabtaRepository(private val dao: AppDao) {
             return Result.failure(IllegalArgumentException("Current password is incorrect"))
         }
         if (newPassword != confirmPassword) {
-            return Result.failure(IllegalArgumentException("Password match nahi ho raha"))
+            return Result.failure(IllegalArgumentException("Passwords do not match"))
         }
         PasswordHasher.validateNewPassword(newPassword)?.let {
             return Result.failure(IllegalArgumentException(it))
@@ -796,7 +796,7 @@ class RaabtaRepository(private val dao: AppDao) {
         val targetUser = dao.getUserById(targetUserId) ?: return Result.failure(IllegalArgumentException("User missing"))
         val level = AuthorityEngine.getLevel(targetUser.authorityCoins)
         if (makeSupervisor && !AuthorityEngine.canBeSupervisor(level)) {
-            return Result.failure(IllegalStateException("Supervisor banne ke liye minimum Level 2 Authority zaroori hai"))
+            return Result.failure(IllegalStateException("A supervisor needs at least Authority Level 2"))
         }
         if (makeSupervisor && dao.countGroupSupervisors(groupId) >= AppConstants.MAX_SUPERVISORS_PER_GROUP) {
             return Result.failure(IllegalStateException("Maximum 5 supervisors allowed per group"))

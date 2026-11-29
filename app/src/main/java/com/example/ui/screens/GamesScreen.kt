@@ -12,8 +12,8 @@ fun GamesScreen(onBack: () -> Unit, onOpenSpin: () -> Unit) {
         item {
             SectionCard {
                 Text("Spin Game", style = MaterialTheme.typography.titleLarge)
-                Text("Har 24 ghante mein ek spin", style = MaterialTheme.typography.bodyMedium)
-                Button(onClick = onOpenSpin, modifier = Modifier.fillMaxWidth()) { Text("Khelein") }
+                Text("One spin every 24 hours", style = MaterialTheme.typography.bodyMedium)
+                Button(onClick = onOpenSpin, modifier = Modifier.fillMaxWidth()) { Text("Play") }
             }
         }
     }

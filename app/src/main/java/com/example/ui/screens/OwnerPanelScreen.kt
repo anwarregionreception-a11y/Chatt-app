@@ -89,12 +89,12 @@ fun OwnerPanelScreen(
                         modifier = Modifier.padding(14.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Text("Meri Coins aur Authority", style = MaterialTheme.typography.titleMedium)
+                        Text("My Coins and Authority", style = MaterialTheme.typography.titleMedium)
                         NumberField("Coins", coins) { coins = it }
                         NumberField("Authority coins", authority) { authority = it }
                         Text(
                             "Level ${AuthorityEngine.getLevel(authority.toLongOrNull() ?: 0L)}. " +
-                                "Level 16 ke liye ${AuthorityEngine.levelThresholds.first().minCoins}",
+                                "For Level 16: ${AuthorityEngine.levelThresholds.first().minCoins}",
                             style = MaterialTheme.typography.bodySmall
                         )
                         Button(
@@ -117,7 +117,7 @@ fun OwnerPanelScreen(
                         Text("Online: ${state.online}", color = MaterialTheme.colorScheme.primary)
                         Text("Offline: ${(state.total - state.online).coerceAtLeast(0L)}")
                         Text(
-                            "Sirf woh users ginay jate hain jinhon ne nayi app kholi hai.",
+                            "Only users who have opened the new app are counted.",
                             style = MaterialTheme.typography.bodySmall
                         )
                     }
@@ -127,7 +127,7 @@ fun OwnerPanelScreen(
                 OutlinedTextField(
                     value = search,
                     onValueChange = { search = it },
-                    label = { Text("Naam se list mein dhoondein") },
+                    label = { Text("Search the list by name") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -147,7 +147,7 @@ fun OwnerPanelScreen(
                     Column(modifier = Modifier.padding(12.dp)) {
                         PresenceDetails(person)
                         Text(
-                            "Is device par IDs: ${perDevice[person.deviceId] ?: 1} (tap karein)",
+                            "IDs on this device: ${perDevice[person.deviceId] ?: 1} (tap)",
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.primary
                         )
@@ -160,7 +160,7 @@ fun OwnerPanelScreen(
             if (state.hasMore) {
                 item {
                     OutlinedButton(onClick = onLoadMore, modifier = Modifier.fillMaxWidth()) {
-                        Text("Mazeed users dikhayen")
+                        Text("Show more users")
                     }
                 }
             }
@@ -182,7 +182,7 @@ fun OwnerPanelScreen(
     state.deviceAccounts?.let { accounts ->
         AlertDialog(
             onDismissRequest = onCloseDevice,
-            title = { Text("Is device par ${accounts.size} ID") },
+            title = { Text("${accounts.size} IDs on this device") },
             text = {
                 LazyColumn(
                     modifier = Modifier.heightIn(max = 360.dp),
@@ -213,7 +213,7 @@ private fun PresenceDetails(person: PresenceUser) {
     val online = System.currentTimeMillis() - person.lastSeen < CloudPresenceService.ONLINE_WINDOW_MS
     Text(person.name, style = MaterialTheme.typography.titleSmall)
     Text(
-        text = if (online) "● Online" else "Offline, aakhri dafa ${formatDateTime(person.lastSeen)}",
+        text = if (online) "● Online" else "Offline, last seen ${formatDateTime(person.lastSeen)}",
         style = MaterialTheme.typography.bodySmall,
         color = if (online) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
     )

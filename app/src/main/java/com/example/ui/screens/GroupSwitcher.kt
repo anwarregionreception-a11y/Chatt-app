@@ -32,10 +32,10 @@ import com.example.data.remote.CloudGroup
 private val SwitcherGold = Color(0xFFFFD76A)
 
 private enum class SwitcherTab(val title: String, val subtitle: String, val icon: ImageVector) {
-    OWN("OWN GROUP", "Aap ke banaye hue groups", Icons.Filled.WorkspacePremium),
-    POPULAR("POPULAR GROUP", "Sab se zyada members", Icons.Filled.LocalFireDepartment),
-    VISITED("LAST VISITED", "Haal hi mein khole hue", Icons.Filled.History),
-    FAVOURITE("FAVOURITE GROUP", "Aap ke pasandeeda", Icons.Filled.Favorite)
+    OWN("OWN GROUP", "Groups you created", Icons.Filled.WorkspacePremium),
+    POPULAR("POPULAR GROUP", "Most members", Icons.Filled.LocalFireDepartment),
+    VISITED("LAST VISITED", "Recently opened", Icons.Filled.History),
+    FAVOURITE("FAVOURITE GROUP", "Your favourites", Icons.Filled.Favorite)
 }
 
 /**
@@ -140,7 +140,7 @@ fun GroupSwitcherDialog(currentGroupId: String, onPick: (String) -> Unit, onDism
                 if (groupsLive.data == null && groupsLive.error == null) {
                     item { LinearProgressIndicator(modifier = Modifier.fillMaxWidth()) }
                 }
-                if (groupsLive.data != null && shown.isEmpty()) item { Text("Is list mein abhi koi group nahi") }
+                if (groupsLive.data != null && shown.isEmpty()) item { Text("No groups in this list yet") }
                 items(shown, key = { it.id }) { group ->
                     val isFavourite = group.id in favouriteIds
                     Card(

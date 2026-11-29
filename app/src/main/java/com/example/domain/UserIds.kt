@@ -9,9 +9,9 @@ object UserIds {
 
     /** Returns a message when the ID cannot be used, otherwise null. */
     fun problem(id: String): String? = when {
-        id.length < 3 -> "Kam az kam 3 huroof"
-        id.length > 20 -> "Zyada se zyada 20 huroof"
-        !pattern.matches(id) -> "Pehla harf a-z ho. Sirf a-z, 0-9, _ aur . istemal karein"
+        id.length < 3 -> "At least 3 characters"
+        id.length > 20 -> "At most 20 characters"
+        !pattern.matches(id) -> "Start with a-z. Use only a-z, 0-9, _ and ."
         else -> null
     }
 

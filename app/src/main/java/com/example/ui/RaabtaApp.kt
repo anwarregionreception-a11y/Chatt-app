@@ -171,15 +171,15 @@ private fun AuthenticatedNavHost(
     if (myUserId == "" && !askedForUserId) {
         AlertDialog(
             onDismissRequest = { askedForUserId = true },
-            title = { Text("Apni User ID banayen") },
-            text = { Text("User ID se log aap ko dhoond sakte hain aur aap us se login bhi kar sakte hain.") },
+            title = { Text("Create your User ID") },
+            text = { Text("People can find you by your User ID, and you can log in with it.") },
             confirmButton = {
                 Button(onClick = {
                     askedForUserId = true
                     navController.navigate(Routes.PROFILE)
-                }) { Text("Banayen") }
+                }) { Text("Create") }
             },
-            dismissButton = { TextButton(onClick = { askedForUserId = true }) { Text("Baad mein") } }
+            dismissButton = { TextButton(onClick = { askedForUserId = true }) { Text("Later") } }
         )
     }
 
@@ -518,7 +518,7 @@ private fun AuthenticatedNavHost(
                     onRefresh = { viewModel.loadOwnerPanel() },
                     onLoadMore = { viewModel.loadOwnerPanel(more = true) },
                     onSaveBalance = { coins, authority ->
-                        viewModel.runAction("Save ho gaya") { uid ->
+                        viewModel.runAction("Saved") { uid ->
                             viewModel.setOwnerBalance(uid, coins, authority)
                         }
                     },

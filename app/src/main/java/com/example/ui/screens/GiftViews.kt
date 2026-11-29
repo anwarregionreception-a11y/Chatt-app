@@ -33,18 +33,18 @@ fun LazyListScope.giftSection(
 ) {
     item {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilterChip(selected = !showMine, onClick = { onShowMine(false) }, label = { Text("Dukaan") })
+            FilterChip(selected = !showMine, onClick = { onShowMine(false) }, label = { Text("Shop") })
             FilterChip(
                 selected = showMine,
                 onClick = { onShowMine(true) },
-                label = { Text("Mere Gifts (${mine.data?.size ?: 0})") }
+                label = { Text("My Gifts (${mine.data?.size ?: 0})") }
             )
         }
     }
     if (!showMine) {
-        item { Text("Aap ke coins: $coins", style = MaterialTheme.typography.bodySmall) }
+        item { Text("Your coins: $coins", style = MaterialTheme.typography.bodySmall) }
         val offers = shop.data.orEmpty().filter { it.enabled }
-        liveStatus(Live(shop.data?.let { offers }, shop.error), "Abhi shop mein koi gift nahi")
+        liveStatus(Live(shop.data?.let { offers }, shop.error), "No gifts in the shop yet")
         items(offers, key = { "shop_${it.id}" }) { gift ->
             SectionCard {
                 Row(
@@ -56,13 +56,13 @@ fun LazyListScope.giftSection(
                         Text(gift.name, style = MaterialTheme.typography.titleSmall)
                         Text("${gift.price} Coin", color = GiftGold)
                     }
-                    Button(onClick = { onBuy(gift) }, enabled = !busy) { Text("Khareedein") }
+                    Button(onClick = { onBuy(gift) }, enabled = !busy) { Text("Buy") }
                 }
             }
         }
     } else {
         val pictures = shop.data.orEmpty().associate { it.id to it.image }
-        liveStatus(mine, "Aap ke paas abhi koi gift nahi")
+        liveStatus(mine, "You have no gifts yet")
         items(mine.data.orEmpty(), key = { "mine_${it.id}" }) { gift ->
             SectionCard {
                 Row(
@@ -73,12 +73,12 @@ fun LazyListScope.giftSection(
                     Column(modifier = Modifier.weight(1f)) {
                         Text(gift.name, style = MaterialTheme.typography.titleSmall)
                         if (gift.fromName.isNotBlank()) {
-                            Text("${gift.fromName} ki taraf se", style = MaterialTheme.typography.bodySmall)
+                            Text("From ${gift.fromName}", style = MaterialTheme.typography.bodySmall)
                         }
                     }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(onClick = { onGive(gift) }, modifier = Modifier.weight(1f)) { Text("Friend ko dein") }
+                    Button(onClick = { onGive(gift) }, modifier = Modifier.weight(1f)) { Text("Give to a friend") }
                     OutlinedButton(onClick = { onDelete(gift) }, modifier = Modifier.weight(1f)) { Text("Delete") }
                 }
             }
@@ -95,11 +95,11 @@ fun GiveGiftDialog(gift: OwnedGift, myUid: String, friends: List<UserEntity>, on
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(if (friend == null) "${gift.name} kis ko dein?" else "${friend.name} ko dein?") },
+        title = { Text(if (friend == null) "Give ${gift.name} to whom?" else "Give to ${friend.name}?") },
         text = {
             when {
-                friend != null -> Text("${gift.name} aap ke paas se chala jayega.")
-                friends.isEmpty() -> Text("Abhi aap ka koi friend nahi.")
+                friend != null -> Text("${gift.name} will leave your gifts.")
+                friends.isEmpty() -> Text("You have no friends yet.")
                 else -> Column(modifier = Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState())) {
                     friends.forEach { person ->
                         TextButton(onClick = { chosen = person }, modifier = Modifier.fillMaxWidth()) {
@@ -113,10 +113,10 @@ fun GiveGiftDialog(gift: OwnedGift, myUid: String, friends: List<UserEntity>, on
             if (friend != null) {
                 Button(onClick = {
                     onDismiss()
-                    viewModel.runAction("Gift ${friend.name} ko de diya") {
+                    viewModel.runAction("Gift given to ${friend.name}") {
                         viewModel.gifts.give(myUid, friend.id, gift.id)
                     }
-                }) { Text("Haan, dein") }
+                }) { Text("Yes, give") }
             }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
@@ -144,25 +144,25 @@ fun ProfileGifts(uid: String, name: String, myUid: String, isFriend: Boolean) {
         }
     }
     if (uid != myUid && isFriend) {
-        OutlinedButton(onClick = { choosing = true }, modifier = Modifier.fillMaxWidth()) { Text("Gift dein") }
+        OutlinedButton(onClick = { choosing = true }, modifier = Modifier.fillMaxWidth()) { Text("Give a gift") }
     }
 
     if (choosing) {
         val mine = rememberLive(myUid) { viewModel.gifts.observeOwned(myUid) }
         AlertDialog(
             onDismissRequest = { choosing = false },
-            title = { Text("$name ko kaun sa gift dein?") },
+            title = { Text("Which gift for $name?") },
             text = {
                 Column(modifier = Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState())) {
                     val list = mine.data
                     when {
                         mine.error != null -> Text(mine.error)
                         list == null -> LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-                        list.isEmpty() -> Text("Aap ke paas koi gift nahi. Shop mein Gifts se khareedein.")
+                        list.isEmpty() -> Text("You have no gifts. Buy one from Gifts in the Shop.")
                         else -> list.forEach { gift ->
                             TextButton(onClick = {
                                 choosing = false
-                                viewModel.runAction("Gift $name ko de diya") {
+                                viewModel.runAction("Gift given to $name") {
                                     viewModel.gifts.give(myUid, uid, gift.id)
                                 }
                             }, modifier = Modifier.fillMaxWidth()) {

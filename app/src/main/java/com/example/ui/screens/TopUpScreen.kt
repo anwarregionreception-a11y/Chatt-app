@@ -31,15 +31,15 @@ fun TopUpScreen(currentUser: UserEntity, onBack: () -> Unit) {
     val method = methods.data?.firstOrNull { it.id == selectedId } ?: methods.data?.firstOrNull()
     val coins = coinsText.toLongOrNull() ?: 0L
 
-    ListPage(title = "Top-up (Coins khareedein)", onBack = onBack) {
+    ListPage(title = "Top-up (Buy Coins)", onBack = onBack) {
         item {
             SectionCard {
-                Text("Aap ke coins: ${currentUser.walletCoins}", style = MaterialTheme.typography.titleLarge)
-                Text("1 Coin = ${AppConstants.COIN_PRICE_PKR} PKR. Coins Owner ke approve karne par milte hain.")
+                Text("Your coins: ${currentUser.walletCoins}", style = MaterialTheme.typography.titleLarge)
+                Text("1 Coin = ${AppConstants.COIN_PRICE_PKR} PKR. Coins arrive when the Owner approves.")
             }
         }
         item { Text("Payment method", style = MaterialTheme.typography.titleMedium) }
-        liveStatus(methods, "Owner ne abhi koi payment method add nahi kiya")
+        liveStatus(methods, "The Owner has not added a payment method yet")
         items(methods.data.orEmpty(), key = { it.id }) { item ->
             SectionCard {
                 FilterChip(
@@ -50,11 +50,11 @@ fun TopUpScreen(currentUser: UserEntity, onBack: () -> Unit) {
                 SelectionContainer {
                     Column {
                         Text("Account: ${item.account}")
-                        if (item.holder.isNotBlank()) Text("Naam: ${item.holder}")
+                        if (item.holder.isNotBlank()) Text("Name: ${item.holder}")
                         if (item.instructions.isNotBlank()) Text(item.instructions)
                     }
                 }
-                if (item.minCoins > 1) Text("Kam az kam ${item.minCoins} coins")
+                if (item.minCoins > 1) Text("Minimum ${item.minCoins} coins")
             }
         }
         if (method != null) {
@@ -63,7 +63,7 @@ fun TopUpScreen(currentUser: UserEntity, onBack: () -> Unit) {
                     OutlinedTextField(
                         value = coinsText,
                         onValueChange = { text -> coinsText = text.filter { it.isDigit() }.take(9) },
-                        label = { Text("Kitne coins") },
+                        label = { Text("Number of coins") },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth().testTag("buy_coins_amount_input")
@@ -75,12 +75,12 @@ fun TopUpScreen(currentUser: UserEntity, onBack: () -> Unit) {
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
-                    Text("Raqam: ${coins * AppConstants.COIN_PRICE_PKR} PKR (${method.name})")
+                    Text("Amount: ${coins * AppConstants.COIN_PRICE_PKR} PKR (${method.name})")
                     Button(
                         onClick = {
                             val ref = reference
                             val amount = coins
-                            viewModel.runAction("Order bhej diya. Owner ke approve ka intezar karein.") { me ->
+                            viewModel.runAction("Order sent. Wait for the Owner to approve it.") { me ->
                                 viewModel.community.submitTopUp(
                                     me, method, amount, AppConstants.COIN_PRICE_PKR, ref
                                 ).onSuccess { reference = "" }
@@ -88,12 +88,12 @@ fun TopUpScreen(currentUser: UserEntity, onBack: () -> Unit) {
                         },
                         enabled = coins > 0 && reference.isNotBlank(),
                         modifier = Modifier.fillMaxWidth().testTag("submit_coin_order_button")
-                    ) { Text("Order bhejein") }
+                    ) { Text("Send order") }
                 }
             }
         }
-        item { Text("Mere orders", style = MaterialTheme.typography.titleMedium) }
-        liveStatus(orders, "Abhi koi order nahi")
+        item { Text("My orders", style = MaterialTheme.typography.titleMedium) }
+        liveStatus(orders, "No orders yet")
         items(orders.data.orEmpty(), key = { it.id }) { order ->
             SectionCard {
                 Text("${order.coins} Coins • ${order.method} • ${order.status}")

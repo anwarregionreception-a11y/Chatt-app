@@ -68,7 +68,7 @@ class CloudGiftService {
         withTimeout(CLOUD_TIMEOUT_MS * 3) {
             val wallet = db.collection("wallets").document(uid)
             val coins = wallet.get(Source.SERVER).await().getLong("coins") ?: 0L
-            check(coins >= item.price) { "Aap ke paas itne coins nahi hain. Chahiye: ${item.price}" }
+            check(coins >= item.price) { "Not enough coins. You need: ${item.price}" }
             val gift = owned.document()
             db.runBatch { batch ->
                 batch.set(
@@ -103,7 +103,7 @@ class CloudGiftService {
     suspend fun give(fromUid: String, toUid: String, giftId: String): Result<Unit> = cloudCall {
         withTimeout(CLOUD_TIMEOUT_MS * 2) {
             val myName = db.collection("users").document(fromUid).get().await().getString("name")
-                ?: error("Aap ka profile online nahi mila")
+                ?: error("Your profile was not found online")
             owned.document(giftId).update(
                 mapOf(
                     "holder" to toUid,
@@ -134,9 +134,9 @@ class CloudGiftService {
         image: ByteArray?
     ): Result<Unit> = cloudCall {
         val cleanName = name.trim().take(40)
-        require(cleanName.isNotBlank()) { "Gift ka naam likhein" }
-        require(price >= 1L) { "Price kam az kam 1 coin ho" }
-        require(id != null || image != null) { "Picture chunein" }
+        require(cleanName.isNotBlank()) { "Enter the gift name" }
+        require(price >= 1L) { "The price must be at least 1 coin" }
+        require(id != null || image != null) { "Choose a picture" }
         withTimeout(CLOUD_TIMEOUT_MS * 3) {
             val ref = if (id == null) shop.document() else shop.document(id)
             val data = mutableMapOf<String, Any>("name" to cleanName, "price" to price, "enabled" to enabled)
@@ -150,7 +150,7 @@ class CloudGiftService {
     suspend fun deleteItem(id: String): Result<Unit> = cloudCall {
         withTimeout(CLOUD_TIMEOUT_MS * 2) {
             val sold = sales.whereEqualTo("itemId", id).limit(1).get().await()
-            check(sold.isEmpty) { "Yeh gift khareeda ja chuka hai. Isay delete nahi, sirf disable karein." }
+            check(sold.isEmpty) { "This gift has been bought. It cannot be deleted, only disabled." }
             shop.document(id).delete().await()
             Unit
         }

@@ -39,7 +39,7 @@ class CloudAuthService {
 
     suspend fun signUp(name: String, email: String, password: String): Result<CloudUser> = cloudCall {
         val user = auth.createUserWithEmailAndPassword(email, password).await().user
-            ?: error("Account nahi ban saka")
+            ?: error("Could not create the account")
         // The account exists from here on, so a failed name update must not fail the sign up.
         runCatching {
             val change = UserProfileChangeRequest.Builder().setDisplayName(name).build()
@@ -53,7 +53,7 @@ class CloudAuthService {
 
     suspend fun signIn(email: String, password: String): Result<CloudUser> = cloudCall {
         val user = auth.signInWithEmailAndPassword(email, password).await().user
-            ?: error("Login nahi ho saka")
+            ?: error("Could not log in")
         user.toCloudUser()
     }
 
@@ -63,7 +63,7 @@ class CloudAuthService {
     }
 
     suspend fun changePassword(currentPassword: String, newPassword: String): Result<Unit> = cloudCall {
-        val user = auth.currentUser ?: error("Dobara login karein")
+        val user = auth.currentUser ?: error("Please log in again")
         val credential = EmailAuthProvider.getCredential(user.email.orEmpty(), currentPassword)
         user.reauthenticate(credential).await()
         user.updatePassword(newPassword).await()

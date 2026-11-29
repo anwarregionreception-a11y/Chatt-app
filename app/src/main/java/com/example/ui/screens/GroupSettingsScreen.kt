@@ -67,26 +67,26 @@ fun GroupSettingsScreen(groupId: String, onBack: () -> Unit) {
             return@ListPage
         }
         if (!mayLook) {
-            item { Text("Yeh settings sirf group owner aur supervisors ke liye hain.") }
+            item { Text("These settings are only for the group owner and supervisors.") }
             return@ListPage
         }
 
         item {
             Text("Supervisors", style = MaterialTheme.typography.titleMedium)
             Text(
-                "Supervisor kisi doosre supervisor ko kick ya blacklist nahi kar sakta.",
+                "A supervisor cannot kick or blacklist another supervisor.",
                 style = MaterialTheme.typography.bodySmall
             )
         }
         supervisorState.error?.let { error -> item { Text(error, color = MaterialTheme.colorScheme.error) } }
-        if (supervisorState.data != null && supervisors.isEmpty()) item { Text("Abhi koi supervisor nahi") }
+        if (supervisorState.data != null && supervisors.isEmpty()) item { Text("No supervisors yet") }
         items(supervisors, key = { "supervisor_${it.uid}" }) { supervisor ->
             SupervisorCard(group, supervisor, editable = powers.manages)
         }
         if (powers.manages) {
             item {
                 Button(onClick = { pickSupervisor = true }, modifier = Modifier.fillMaxWidth()) {
-                    Text("Supervisor add karein")
+                    Text("Add supervisor")
                 }
             }
         }
@@ -95,32 +95,32 @@ fun GroupSettingsScreen(groupId: String, onBack: () -> Unit) {
             HorizontalDivider()
             Text("Blacklist", style = MaterialTheme.typography.titleMedium)
             Text(
-                "Yeh log 15 din tak group mein nahi aa sakte. Muddat khatam hone par khud hat jate hain.",
+                "These users cannot enter the group for 15 days. They drop off when the time ends.",
                 style = MaterialTheme.typography.bodySmall
             )
         }
         black.error?.let { error -> item { Text(error, color = MaterialTheme.colorScheme.error) } }
         val blocked = black.data.orEmpty().filter { it.until > now }
-        if (black.data != null && blocked.isEmpty()) item { Text("Blacklist khali hai") }
+        if (black.data != null && blocked.isEmpty()) item { Text("The blacklist is empty") }
         items(blocked, key = { "black_${it.uid}" }) { entry ->
             PersonRow(
                 name = entry.name,
-                subtitle = "${(entry.until - now + DAY_MS - 1L) / DAY_MS} din baqi",
+                subtitle = "${(entry.until - now + DAY_MS - 1L) / DAY_MS} days left",
                 onClick = {}
             ) {
                 if (powers.black) {
                     TextButton(onClick = {
-                        viewModel.runAction("${entry.name} blacklist se hat gaya") {
+                        viewModel.runAction("${entry.name} removed from the blacklist") {
                             viewModel.moderation.removeFromBlacklist(group.id, entry.uid)
                         }
-                    }) { Text("Hatayen") }
+                    }) { Text("Remove") }
                 }
             }
         }
         if (powers.black) {
             item {
                 OutlinedButton(onClick = { addTo = "black" }, modifier = Modifier.fillMaxWidth()) {
-                    Text("User ID se blacklist karein")
+                    Text("Blacklist by User ID")
                 }
             }
         }
@@ -129,29 +129,29 @@ fun GroupSettingsScreen(groupId: String, onBack: () -> Unit) {
             HorizontalDivider()
             Text("Whitelist", style = MaterialTheme.typography.titleMedium)
             Text(
-                "Hamesha ke liye: kick hone par bhi wapas aa sakte hain. Supervisor 3 dafa kick kare " +
-                    "to 15 din ke liye blacklist mein chale jate hain.",
+                "Permanent: they can come back even after a kick. After 3 kicks by supervisors " +
+                    "they are blacklisted for 15 days.",
                 style = MaterialTheme.typography.bodySmall
             )
         }
         white.error?.let { error -> item { Text(error, color = MaterialTheme.colorScheme.error) } }
         val trusted = white.data.orEmpty()
-        if (white.data != null && trusted.isEmpty()) item { Text("Whitelist khali hai") }
+        if (white.data != null && trusted.isEmpty()) item { Text("The whitelist is empty") }
         items(trusted, key = { "white_${it.uid}" }) { entry ->
             PersonRow(name = entry.name, subtitle = "Supervisor kicks: ${entry.kicks}/3", onClick = {}) {
                 if (powers.white) {
                     TextButton(onClick = {
-                        viewModel.runAction("${entry.name} whitelist se hat gaya") {
+                        viewModel.runAction("${entry.name} removed from the whitelist") {
                             viewModel.moderation.removeFromWhitelist(group.id, entry.uid)
                         }
-                    }) { Text("Hatayen") }
+                    }) { Text("Remove") }
                 }
             }
         }
         if (powers.white) {
             item {
                 OutlinedButton(onClick = { addTo = "white" }, modifier = Modifier.fillMaxWidth()) {
-                    Text("User ID se whitelist karein")
+                    Text("Whitelist by User ID")
                 }
             }
         }
@@ -164,16 +164,16 @@ fun GroupSettingsScreen(groupId: String, onBack: () -> Unit) {
         }
         AlertDialog(
             onDismissRequest = { pickSupervisor = false },
-            title = { Text("Member chunein") },
+            title = { Text("Choose a member") },
             text = {
                 LazyColumn(modifier = Modifier.heightIn(max = 380.dp)) {
-                    liveStatus(members, "Koi member nahi")
+                    liveStatus(members, "No members")
                     if (members.data != null && choices.isEmpty()) {
-                        item { Text("Supervisor banane ke liye koi aur member nahi") }
+                        item { Text("No other member to make a supervisor") }
                     }
                     items(choices, key = { it.uid }) { person ->
                         PersonRow(name = person.name, subtitle = "", onClick = {
-                            viewModel.runAction("${person.name} ab supervisor hai") {
+                            viewModel.runAction("${person.name} is now a supervisor") {
                                 viewModel.moderation.saveSupervisor(
                                     group.id,
                                     Supervisor(person.uid, person.name, kick = true, black = false, white = false)
@@ -193,7 +193,7 @@ fun GroupSettingsScreen(groupId: String, onBack: () -> Unit) {
         var id by remember(list) { mutableStateOf("") }
         AlertDialog(
             onDismissRequest = { addTo = null },
-            title = { Text(if (list == "black") "Blacklist (15 din)" else "Whitelist") },
+            title = { Text(if (list == "black") "Blacklist (15 days)" else "Whitelist") },
             text = {
                 OutlinedTextField(
                     value = id,
@@ -213,11 +213,11 @@ fun GroupSettingsScreen(groupId: String, onBack: () -> Unit) {
                             val target = found.getOrNull()?.uid
                             val result: Result<String> = when {
                                 found.isFailure -> Result.failure(found.exceptionOrNull()!!)
-                                target == null -> Result.failure(Exception("Yeh User ID nahi mili"))
+                                target == null -> Result.failure(Exception("User ID not found"))
                                 target == group.ownerUid || target == actor ->
-                                    Result.failure(Exception("Is user par yeh nahi ho sakta"))
+                                    Result.failure(Exception("This cannot be done to this user"))
                                 !powers.manages && supervisors.any { it.uid == target } ->
-                                    Result.failure(Exception("Supervisor par yeh nahi ho sakta"))
+                                    Result.failure(Exception("This cannot be done to a supervisor"))
                                 else -> {
                                     val name = viewModel.account.loadCard(target).getOrNull()?.name ?: wanted
                                     if (list == "black") {
@@ -243,7 +243,7 @@ private fun SupervisorCard(group: CloudGroup, supervisor: Supervisor, editable: 
     val viewModel = LocalAppViewModel.current
 
     fun save(changed: Supervisor) {
-        viewModel.runAction("Permission save ho gayi") {
+        viewModel.runAction("Permission saved") {
             viewModel.moderation.saveSupervisor(group.id, changed)
         }
     }
@@ -251,14 +251,14 @@ private fun SupervisorCard(group: CloudGroup, supervisor: Supervisor, editable: 
     SectionCard {
         Text("⭐ ${supervisor.name}", style = MaterialTheme.typography.titleSmall)
         if (editable) {
-            SwitchRow("Kick kar sakta hai", supervisor.kick) { save(supervisor.copy(kick = it)) }
-            SwitchRow("Blacklist chala sakta hai", supervisor.black) { save(supervisor.copy(black = it)) }
-            SwitchRow("Whitelist chala sakta hai", supervisor.white) { save(supervisor.copy(white = it)) }
+            SwitchRow("Can kick", supervisor.kick) { save(supervisor.copy(kick = it)) }
+            SwitchRow("Can manage the blacklist", supervisor.black) { save(supervisor.copy(black = it)) }
+            SwitchRow("Can manage the whitelist", supervisor.white) { save(supervisor.copy(white = it)) }
             TextButton(onClick = {
-                viewModel.runAction("${supervisor.name} ab supervisor nahi") {
+                viewModel.runAction("${supervisor.name} is no longer a supervisor") {
                     viewModel.moderation.demote(group.id, supervisor.uid)
                 }
-            }) { Text("Supervisor se hatayen") }
+            }) { Text("Remove supervisor") }
         } else {
             val allowed = listOfNotNull(
                 "Kick".takeIf { supervisor.kick },
@@ -266,7 +266,7 @@ private fun SupervisorCard(group: CloudGroup, supervisor: Supervisor, editable: 
                 "Whitelist".takeIf { supervisor.white }
             )
             Text(
-                "Ijazat: " + allowed.joinToString().ifBlank { "koi nahi" },
+                "Permissions: " + allowed.joinToString().ifBlank { "none" },
                 style = MaterialTheme.typography.bodySmall
             )
         }

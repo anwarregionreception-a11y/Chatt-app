@@ -64,7 +64,7 @@ fun GroupInfoScreen(
         if (groupState.data == null && groupState.error == null) {
             item { LinearProgressIndicator(modifier = Modifier.fillMaxWidth()) }
         }
-        if (groupState.data != null && group == null) item { Text("Yeh group ab mojood nahi") }
+        if (groupState.data != null && group == null) item { Text("This group no longer exists") }
         if (group == null) return@ListPage
 
         val backgroundActive = group.bgId.isNotBlank() && group.bgUntil > now
@@ -88,7 +88,7 @@ fun GroupInfoScreen(
                 Text(
                     "Background: " + when {
                         activePurchase != null -> activePurchase.bgName
-                        backgroundActive -> "Khareeda hua background"
+                        backgroundActive -> "Bought background"
                         else -> "Free (blank)"
                     },
                     style = MaterialTheme.typography.bodyMedium
@@ -99,7 +99,7 @@ fun GroupInfoScreen(
                 )
                 if (manages) {
                     Text(
-                        "Backgrounds par kharch: ${purchases.sumOf { it.price }} coins",
+                        "Spent on backgrounds: ${purchases.sumOf { it.price }} coins",
                         style = MaterialTheme.typography.bodyMedium
                     )
                 }
@@ -141,7 +141,7 @@ fun GroupInfoScreen(
                             FilterChip(
                                 selected = group.weather == key,
                                 onClick = {
-                                    viewModel.runAction("Weather badal gaya") {
+                                    viewModel.runAction("Weather changed") {
                                         viewModel.store.setWeather(group.id, key)
                                     }
                                 },
@@ -163,26 +163,26 @@ fun GroupInfoScreen(
             }
             item {
                 OutlinedButton(onClick = { showMine = !showMine }, modifier = Modifier.fillMaxWidth()) {
-                    Text(if (showMine) "My Backgrounds band karein" else "My Backgrounds")
+                    Text(if (showMine) "Close My Backgrounds" else "My Backgrounds")
                 }
             }
             if (showMine) {
                 item {
                     SectionCard {
                         Text("Free default: Blank", style = MaterialTheme.typography.titleSmall)
-                        Text("Yeh hamesha aap ke paas rehta hai.", style = MaterialTheme.typography.bodySmall)
+                        Text("This one is always yours.", style = MaterialTheme.typography.bodySmall)
                         if (backgroundActive) {
                             OutlinedButton(onClick = {
-                                viewModel.runAction("Free blank background lag gaya") {
+                                viewModel.runAction("Free blank background applied") {
                                     viewModel.store.restoreDefaultBackground(group.id)
                                 }
-                            }) { Text("Use karein") }
+                            }) { Text("Use") }
                         } else {
-                            Text("Abhi yahi active hai", color = MaterialTheme.colorScheme.primary)
+                            Text("Active now", color = MaterialTheme.colorScheme.primary)
                         }
                     }
                 }
-                if (purchases.isEmpty()) item { Text("Abhi koi background nahi khareeda") }
+                if (purchases.isEmpty()) item { Text("No background bought yet") }
                 items(purchases, key = { it.id }) { purchase ->
                     val running = purchase.until > now
                     val isActive = backgroundActive && group.bgPid == purchase.id
@@ -195,8 +195,8 @@ fun GroupInfoScreen(
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(
                                 when {
-                                    isActive -> "Active • ${daysLeft(purchase, now)} din baqi"
-                                    running -> "Owned • ${daysLeft(purchase, now)} din baqi"
+                                    isActive -> "Active • ${daysLeft(purchase, now)} days left"
+                                    running -> "Owned • ${daysLeft(purchase, now)} days left"
                                     else -> "Expired"
                                 },
                                 modifier = Modifier.weight(1f),
@@ -205,7 +205,7 @@ fun GroupInfoScreen(
                             )
                             if (running && !isActive) {
                                 Button(onClick = {
-                                    viewModel.runAction("Background lag gaya") {
+                                    viewModel.runAction("Background applied") {
                                         viewModel.store.activateBackground(group.id, purchase.id)
                                     }
                                 }) { Text("Activate") }
@@ -241,7 +241,7 @@ fun GroupInfoScreen(
                     OutlinedTextField(
                         value = name,
                         onValueChange = { name = it.take(40) },
-                        label = { Text("Group ka naam") },
+                        label = { Text("Group name") },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -258,7 +258,7 @@ fun GroupInfoScreen(
                     onClick = {
                         val newName = name
                         val newDescription = description
-                        viewModel.runAction("Group info save ho gayi") {
+                        viewModel.runAction("Group info saved") {
                             viewModel.store.editGroup(group.id, newName, newDescription)
                         }
                         showEdit = false

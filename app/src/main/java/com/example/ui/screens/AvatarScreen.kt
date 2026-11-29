@@ -83,7 +83,7 @@ fun AvatarScreen(currentUser: UserEntity, friends: List<UserEntity>, onBack: () 
     ListPage(title = title, onBack = { if (section >= 0) section = -1 else onBack() }) {
         if (section < 0) {
             item {
-                Text("Aap ke coins: ${currentUser.walletCoins}", style = MaterialTheme.typography.titleMedium)
+                Text("Your coins: ${currentUser.walletCoins}", style = MaterialTheme.typography.titleMedium)
             }
             item {
                 val costumes = shop.data?.let { list -> builtInAvatars.size + list.count { it.enabled } }
@@ -129,12 +129,12 @@ fun AvatarScreen(currentUser: UserEntity, friends: List<UserEntity>, onBack: () 
                 busy = busy,
                 onBuy = { buyTeleport = it },
                 onWear = { owned ->
-                    viewModel.runAction("Teleport lag gaya") { uid ->
+                    viewModel.runAction("Teleport applied") { uid ->
                         viewModel.store.wearTeleport(uid, owned.id)
                     }
                 },
                 onClassic = {
-                    viewModel.runAction("Free teleport lag gaya") { uid ->
+                    viewModel.runAction("Free teleport applied") { uid ->
                         viewModel.store.wearClassicTeleport(uid)
                     }
                 }
@@ -168,9 +168,9 @@ fun AvatarScreen(currentUser: UserEntity, friends: List<UserEntity>, onBack: () 
 
         if (avatar.free == 0) {
             item {
-                Text("Apna FREE avatar chunein", style = MaterialTheme.typography.titleMedium)
+                Text("Choose your FREE avatar", style = MaterialTheme.typography.titleMedium)
                 Text(
-                    "Yeh sirf ek dafa, hamesha ke liye hai. Baad mein doosra avatar coins se kuch dinon ke liye milega.",
+                    "This is once only, for life. Later, other avatars cost coins and last for some days.",
                     style = MaterialTheme.typography.bodySmall
                 )
             }
@@ -183,19 +183,19 @@ fun AvatarScreen(currentUser: UserEntity, friends: List<UserEntity>, onBack: () 
         item {
             SectionCard {
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    AvatarImage(avatar.look(me, now), me, "Mera avatar", Modifier.width(90.dp).height(140.dp))
+                    AvatarImage(avatar.look(me, now), me, "My avatar", Modifier.width(90.dp).height(140.dp))
                     Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text("Abhi yeh avatar laga hai", style = MaterialTheme.typography.titleSmall)
+                        Text("You are wearing this avatar", style = MaterialTheme.typography.titleSmall)
                         Text(
-                            if (bought) "Khareeda hua • ${((avatar.until - now) / 86_400_000L) + 1} din baqi"
-                            else "Aap ka free avatar"
+                            if (bought) "Bought • ${((avatar.until - now) / 86_400_000L) + 1} days left"
+                            else "Your free avatar"
                         )
                         if (bought) {
                             OutlinedButton(onClick = {
-                                viewModel.runAction("Free avatar lag gaya") { uid ->
+                                viewModel.runAction("Free avatar applied") { uid ->
                                     viewModel.store.wearFreeAvatar(uid)
                                 }
-                            }) { Text("Free avatar lagayen") }
+                            }) { Text("Wear free avatar") }
                         }
                     }
                 }
@@ -203,7 +203,7 @@ fun AvatarScreen(currentUser: UserEntity, friends: List<UserEntity>, onBack: () 
         }
         item {
             Text("Costume", style = MaterialTheme.typography.titleMedium)
-            Text("Aap ke coins: ${currentUser.walletCoins}", style = MaterialTheme.typography.bodySmall)
+            Text("Your coins: ${currentUser.walletCoins}", style = MaterialTheme.typography.bodySmall)
         }
         shop.error?.let { error -> item { Text(error, color = MaterialTheme.colorScheme.error) } }
 
@@ -234,18 +234,18 @@ fun AvatarScreen(currentUser: UserEntity, friends: List<UserEntity>, onBack: () 
                         )
                         if (owned != null) {
                             Text(
-                                "${((owned.until - now) / 86_400_000L) + 1} din baqi",
+                                "${((owned.until - now) / 86_400_000L) + 1} days left",
                                 style = MaterialTheme.typography.labelMedium
                             )
                         }
                         when {
-                            wearing -> Button(onClick = {}, enabled = false) { Text("Laga hua") }
+                            wearing -> Button(onClick = {}, enabled = false) { Text("Wearing") }
                             owned != null -> Button(onClick = {
-                                viewModel.runAction("Avatar lag gaya") { uid ->
+                                viewModel.runAction("Avatar applied") { uid ->
                                     viewModel.store.wearAvatar(uid, owned.id)
                                 }
-                            }) { Text("Lagayen") }
-                            else -> Button(onClick = { confirm = item }, enabled = !busy) { Text("Khareedein") }
+                            }) { Text("Put on") }
+                            else -> Button(onClick = { confirm = item }, enabled = !busy) { Text("Buy") }
                         }
                     }
                 }
@@ -278,18 +278,18 @@ fun AvatarScreen(currentUser: UserEntity, friends: List<UserEntity>, onBack: () 
     buyTeleport?.let { style ->
         AlertDialog(
             onDismissRequest = { buyTeleport = null },
-            title = { Text("Teleport khareedein?") },
+            title = { Text("Buy teleport?") },
             text = { Text("${style.name}\n${style.price} Coin • ${Teleports.DAYS} Days") },
             confirmButton = {
                 Button(onClick = {
                     buyTeleport = null
                     if (!busy) {
                         busy = true
-                        viewModel.runAction("Teleport khareed liya gaya") { uid ->
+                        viewModel.runAction("Teleport bought") { uid ->
                             viewModel.store.buyTeleport(uid, style).also { busy = false }
                         }
                     }
-                }) { Text("Khareedein") }
+                }) { Text("Buy") }
             },
             dismissButton = { TextButton(onClick = { buyTeleport = null }) { Text("Cancel") } }
         )
@@ -298,18 +298,18 @@ fun AvatarScreen(currentUser: UserEntity, friends: List<UserEntity>, onBack: () 
     buyGift?.let { gift ->
         AlertDialog(
             onDismissRequest = { buyGift = null },
-            title = { Text("Gift khareedein?") },
+            title = { Text("Buy gift?") },
             text = { Text("${gift.name}\n${gift.price} Coin") },
             confirmButton = {
                 Button(onClick = {
                     buyGift = null
                     if (!busy) {
                         busy = true
-                        viewModel.runAction("Gift Mere Gifts mein aa gaya") { uid ->
+                        viewModel.runAction("The gift is now in My Gifts") { uid ->
                             viewModel.gifts.buy(uid, gift).also { busy = false }
                         }
                     }
-                }) { Text("Khareedein") }
+                }) { Text("Buy") }
             },
             dismissButton = { TextButton(onClick = { buyGift = null }) { Text("Cancel") } }
         )
@@ -320,12 +320,12 @@ fun AvatarScreen(currentUser: UserEntity, friends: List<UserEntity>, onBack: () 
     deleteGift?.let { gift ->
         AlertDialog(
             onDismissRequest = { deleteGift = null },
-            title = { Text("Gift delete karein?") },
-            text = { Text("${gift.name} hamesha ke liye hat jayega. Coins wapas nahi milte.") },
+            title = { Text("Delete gift?") },
+            text = { Text("${gift.name} will be removed forever. Coins are not returned.") },
             confirmButton = {
                 Button(onClick = {
                     deleteGift = null
-                    viewModel.runAction("Gift delete ho gaya") { viewModel.gifts.delete(gift.id) }
+                    viewModel.runAction("Gift deleted") { viewModel.gifts.delete(gift.id) }
                 }) { Text("Delete") }
             },
             dismissButton = { TextButton(onClick = { deleteGift = null }) { Text("Cancel") } }
@@ -335,20 +335,20 @@ fun AvatarScreen(currentUser: UserEntity, friends: List<UserEntity>, onBack: () 
     chooseFree?.let { number ->
         AlertDialog(
             onDismissRequest = { chooseFree = null },
-            title = { Text("Avatar $number hamesha ke liye?") },
+            title = { Text("Avatar $number for life?") },
             text = {
                 Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
                     AvatarImage(AvatarLooks.builtin(number), me, "Avatar $number", Modifier.fillMaxWidth().height(220.dp))
-                    Text("Free avatar dobara nahi badla ja sakta.")
+                    Text("The free avatar cannot be changed again.")
                 }
             },
             confirmButton = {
                 Button(onClick = {
                     chooseFree = null
-                    viewModel.runAction("Free avatar chun liya gaya") { uid ->
+                    viewModel.runAction("Free avatar chosen") { uid ->
                         viewModel.store.chooseFreeAvatar(uid, number)
                     }
-                }) { Text("Haan, yahi") }
+                }) { Text("Yes, this one") }
             },
             dismissButton = { TextButton(onClick = { chooseFree = null }) { Text("Cancel") } }
         )
@@ -357,18 +357,18 @@ fun AvatarScreen(currentUser: UserEntity, friends: List<UserEntity>, onBack: () 
     confirm?.let { item ->
         AlertDialog(
             onDismissRequest = { confirm = null },
-            title = { Text("Avatar khareedein?") },
+            title = { Text("Buy avatar?") },
             text = { Text("${item.name}\n${item.price} Coin • ${item.days} Days") },
             confirmButton = {
                 Button(onClick = {
                     confirm = null
                     if (!busy) {
                         busy = true
-                        viewModel.runAction("Avatar khareed liya gaya") { uid ->
+                        viewModel.runAction("Avatar bought") { uid ->
                             viewModel.store.buyAvatar(uid, item).also { busy = false }
                         }
                     }
-                }) { Text("Khareedein") }
+                }) { Text("Buy") }
             },
             dismissButton = { TextButton(onClick = { confirm = null }) { Text("Cancel") } }
         )

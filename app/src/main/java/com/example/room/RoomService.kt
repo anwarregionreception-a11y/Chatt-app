@@ -59,7 +59,7 @@ class RoomService : Service() {
 
     private fun notification(groupName: String): Notification {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val channel = NotificationChannel(CHANNEL, "Group mein online", NotificationManager.IMPORTANCE_LOW)
+            val channel = NotificationChannel(CHANNEL, "Online in a group", NotificationManager.IMPORTANCE_LOW)
             getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
         }
         val open = PendingIntent.getActivity(
@@ -76,10 +76,10 @@ class RoomService : Service() {
         )
         return NotificationCompat.Builder(this, CHANNEL)
             .setSmallIcon(android.R.drawable.ic_dialog_email)
-            .setContentTitle("Aap $groupName mein online hain")
-            .setContentText("Group se nikalne ke liye \"Bahar niklein\" dabayen.")
+            .setContentTitle("You are online in $groupName")
+            .setContentText("Tap \"Leave\" to leave the group.")
             .setContentIntent(open)
-            .addAction(0, "Bahar niklein", leave)
+            .addAction(0, "Leave", leave)
             .setOngoing(true)
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .build()

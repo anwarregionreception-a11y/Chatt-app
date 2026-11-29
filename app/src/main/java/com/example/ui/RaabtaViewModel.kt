@@ -238,10 +238,10 @@ class RaabtaViewModel(application: Application) : AndroidViewModel(application) 
         val uid = user.uid
         val loginEmail = user.email.takeUnless { UserIds.isSynthetic(it) }
         account.ensureWallet(uid).onFailure {
-            _toastMessage.value = "Wallet load nahi hua: ${it.message}"
+            _toastMessage.value = "Wallet did not load: ${it.message}"
         }
         account.ensureSettings(uid, user.name, loginEmail.orEmpty()).onFailure {
-            _toastMessage.value = "Profile load nahi hua: ${it.message}"
+            _toastMessage.value = "Profile did not load: ${it.message}"
         }
         combine(
             account.observeSettings(uid),
@@ -267,7 +267,7 @@ class RaabtaViewModel(application: Application) : AndroidViewModel(application) 
                     uid, loginEmail, settings, wallet, userId, user.registeredAt,
                     searchKeywords(settings.name)
                 ).onFailure {
-                    _toastMessage.value = "Profile online save nahi hua: ${it.message}"
+                    _toastMessage.value = "Profile was not saved online: ${it.message}"
                 }
             }
     }
@@ -337,7 +337,7 @@ class RaabtaViewModel(application: Application) : AndroidViewModel(application) 
 
     suspend fun setOwnerBalance(userId: String, coins: Long, authority: Long): Result<Unit> {
         if (userId != AppConstants.OWNER_UID) {
-            return Result.failure(IllegalAccessException("Sirf Owner yeh kar sakta hai"))
+            return Result.failure(IllegalAccessException("Only the Owner can do this"))
         }
         return account.setWallet(userId, coins, authority)
     }
@@ -346,16 +346,16 @@ class RaabtaViewModel(application: Application) : AndroidViewModel(application) 
     private fun chatRuleProblem(senderId: String, text: String, isGroup: Boolean): String? {
         val ban = _myBan.value
         if (ban != null && ban.isActive && (isGroup || ban.allChat)) {
-            return "Aap chat se ban hain: ${formatDateTime(ban.until)} tak"
+            return "You are banned from chat until ${formatDateTime(ban.until)}"
         }
-        if (LinkFilter.containsLink(text)) return "Chat mein website ya app ke links bhejna mana hai"
+        if (LinkFilter.containsLink(text)) return "Website and app links are not allowed in chat"
         val guard = floodGuards.getOrPut(senderId) { FloodGuard() }
         return when (val decision = guard.check(SystemClock.elapsedRealtime())) {
             FloodDecision.Allowed -> null
             FloodDecision.Warning ->
-                "Warning: itni tezi se message na bhejein, warna 90 second ke liye ban honge"
+                "Warning: do not send messages so fast, or you will be banned for 90 seconds"
             is FloodDecision.Blocked ->
-                "Flooding ki wajah se ${decision.secondsLeft} second baad message bhej sakenge"
+                "Flooding: you can send again in ${decision.secondsLeft} seconds"
         }
     }
 
@@ -367,7 +367,7 @@ class RaabtaViewModel(application: Application) : AndroidViewModel(application) 
         toId: String = ""
     ): Result<Unit> {
         val clean = text.trim().take(2000)
-        if (clean.isBlank()) return Result.failure(IllegalArgumentException("Message khali hai"))
+        if (clean.isBlank()) return Result.failure(IllegalArgumentException("The message is empty"))
         chatRuleProblem(senderId, clean, isGroup = true)?.let {
             return Result.failure(IllegalStateException(it))
         }
@@ -402,15 +402,15 @@ class RaabtaViewModel(application: Application) : AndroidViewModel(application) 
 
     suspend fun sendFriendRequest(fromUserId: String, toUserId: String): Result<Unit> {
         if (fromUserId == toUserId) {
-            return Result.failure(IllegalArgumentException("Aap khud ko add nahi kar sakte"))
+            return Result.failure(IllegalArgumentException("You cannot add yourself"))
         }
         val existing = repository.findFriendRelation(fromUserId, toUserId)
         if (existing != null) {
-            val reason = if (existing.status == "ACCEPTED") "Aap pehle se friends hain" else "Request pehle se pending hai"
+            val reason = if (existing.status == "ACCEPTED") "You are already friends" else "A request is already pending"
             return Result.failure(IllegalStateException(reason))
         }
         val target = repository.getUserById(toUserId)
-            ?: return Result.failure(IllegalArgumentException("User nahi mila"))
+            ?: return Result.failure(IllegalArgumentException("User not found"))
         return chat.sendRequest(fromUserId, toUserId, target.name)
     }
 
@@ -419,10 +419,10 @@ class RaabtaViewModel(application: Application) : AndroidViewModel(application) 
 
     suspend fun sendMessage(senderId: String, receiverId: String, text: String): Result<Unit> {
         val clean = text.trim().take(2000)
-        if (clean.isBlank()) return Result.failure(IllegalArgumentException("Message khali hai"))
+        if (clean.isBlank()) return Result.failure(IllegalArgumentException("The message is empty"))
         val relation = repository.findFriendRelation(senderId, receiverId)
         if (relation == null || relation.status != "ACCEPTED") {
-            return Result.failure(IllegalStateException("Pehle friend request accept honi chahiye"))
+            return Result.failure(IllegalStateException("The friend request must be accepted first"))
         }
         chatRuleProblem(senderId, clean, isGroup = false)?.let {
             return Result.failure(IllegalStateException(it))
@@ -449,7 +449,7 @@ class RaabtaViewModel(application: Application) : AndroidViewModel(application) 
     /** [identifier] is an email address or a User ID. */
     fun login(identifier: String, password: String) {
         if (identifier.isBlank() || password.isBlank()) {
-            showAuthError("Email ya User ID aur password likhein")
+            showAuthError("Enter your email or User ID and password")
             return
         }
         viewModelScope.launch {
@@ -461,7 +461,7 @@ class RaabtaViewModel(application: Application) : AndroidViewModel(application) 
             } else {
                 val id = UserIds.normalise(typed)
                 if (UserIds.problem(id) != null) {
-                    showAuthError("User ID ya email ghalat hai")
+                    showAuthError("Wrong User ID or email")
                     return@launch
                 }
                 val record = account.findUserId(id).getOrElse {
@@ -469,7 +469,7 @@ class RaabtaViewModel(application: Application) : AndroidViewModel(application) 
                     return@launch
                 }
                 if (record == null) {
-                    showAuthError("Yeh User ID nahi mili")
+                    showAuthError("User ID not found")
                     return@launch
                 }
                 userId = id
@@ -483,7 +483,7 @@ class RaabtaViewModel(application: Application) : AndroidViewModel(application) 
                 .onFailure {
                     showAuthError(
                         if (userId == null) it.message
-                        else "${it.message}. Agar account email se bana tha to email se login karein."
+                        else "${it.message}. If the account was made with an email, log in with the email."
                     )
                 }
         }
@@ -494,7 +494,7 @@ class RaabtaViewModel(application: Application) : AndroidViewModel(application) 
         val id = UserIds.normalise(userId)
         val mail = email.trim()
         val problem = when {
-            cleanName.isBlank() -> "Naam likhein"
+            cleanName.isBlank() -> "Enter your name"
             UserIds.problem(id) != null -> UserIds.problem(id)
             else -> PasswordHasher.validateNewPassword(password)
         }
@@ -520,7 +520,7 @@ class RaabtaViewModel(application: Application) : AndroidViewModel(application) 
                     rememberAccount(user, password, if (claim.isSuccess) id else null)
                     openSession(user)
                     _toastMessage.value = claim.exceptionOrNull()?.let {
-                        "Account ban gaya, magar User ID save nahi hui: ${it.message}"
+                        "Account created, but the User ID was not saved: ${it.message}"
                     } ?: "Welcome ${user.name}!"
                 }
                 .onFailure {
@@ -535,7 +535,7 @@ class RaabtaViewModel(application: Application) : AndroidViewModel(application) 
     fun requestForgotPassword(identifier: String) {
         val typed = identifier.trim()
         if (!typed.contains("@")) {
-            showAuthError("Apni email likhein. Baghair email wale account ka password reset nahi hota.")
+            showAuthError("Enter your email. Accounts without an email cannot reset the password.")
             return
         }
         viewModelScope.launch {
@@ -543,7 +543,7 @@ class RaabtaViewModel(application: Application) : AndroidViewModel(application) 
             cloud.sendPasswordReset(typed)
                 .onSuccess {
                     _authState.value = AuthUiState(
-                        infoMessage = "Agar is email par account hai to reset link bhej diya gaya hai. Spam folder bhi dekhein."
+                        infoMessage = "If this email has an account, a reset link has been sent. Check your spam folder too."
                     )
                 }
                 .onFailure { showAuthError(it.message) }
@@ -552,7 +552,7 @@ class RaabtaViewModel(application: Application) : AndroidViewModel(application) 
 
     suspend fun changePassword(current: String, newPassword: String, confirm: String): Result<Unit> {
         if (newPassword != confirm) {
-            return Result.failure(IllegalArgumentException("Password match nahi ho raha"))
+            return Result.failure(IllegalArgumentException("Passwords do not match"))
         }
         PasswordHasher.validateNewPassword(newPassword)?.let {
             return Result.failure(IllegalArgumentException(it))
@@ -569,7 +569,7 @@ class RaabtaViewModel(application: Application) : AndroidViewModel(application) 
         val saved = _savedAccounts.value.firstOrNull { it.uid == uid } ?: return
         val password = accounts.password(uid)
         if (password == null) {
-            _toastMessage.value = "Is ID ka password save nahi. Dobara login karein."
+            _toastMessage.value = "No saved password for this ID. Please log in again."
             return
         }
         viewModelScope.launch {
@@ -579,7 +579,7 @@ class RaabtaViewModel(application: Application) : AndroidViewModel(application) 
             cloud.signIn(saved.email, password)
                 .onSuccess {
                     openSession(it)
-                    _toastMessage.value = "Ab aap ${it.name} ki ID par hain"
+                    _toastMessage.value = "You are now using ${it.name}'s ID"
                 }
                 .onFailure { error ->
                     _authState.value = AuthUiState()
@@ -598,7 +598,7 @@ class RaabtaViewModel(application: Application) : AndroidViewModel(application) 
     fun addAnotherAccount() {
         cloud.currentUser()?.let { user ->
             if (accounts.password(user.uid) == null) {
-                _toastMessage.value = "Yeh ID save nahi thi; wapas aane ke liye password se login karein"
+                _toastMessage.value = "This ID was not saved; log in with the password to return"
             }
         }
         signOutToLogin()
@@ -608,7 +608,7 @@ class RaabtaViewModel(application: Application) : AndroidViewModel(application) 
         val uid = _currentUserId.value ?: return
         searchJob?.cancel()
         if (query.trim().length < 2) {
-            _friendSearch.value = FriendSearchState(message = "Kam az kam 2 huroof likhein")
+            _friendSearch.value = FriendSearchState(message = "Enter at least 2 characters")
             return
         }
         searchJob = viewModelScope.launch {
@@ -625,7 +625,7 @@ class RaabtaViewModel(application: Application) : AndroidViewModel(application) 
                         }
                     _friendSearch.value = FriendSearchState(
                         results = people,
-                        message = if (people.isEmpty()) "Koi user nahi mila" else null
+                        message = if (people.isEmpty()) "No user found" else null
                     )
                 }
                 .onFailure { _friendSearch.value = FriendSearchState(message = it.message) }
@@ -693,6 +693,6 @@ class RaabtaViewModel(application: Application) : AndroidViewModel(application) 
         const val OWNER_PAGE_SIZE = 200L
         const val MIN_HEARTBEAT_GAP_MS = 4L * 60L * 1000L
         const val NOTICE_MAX_AGE_MS = 3L * 24L * 60L * 60L * 1000L
-        const val EMAIL_IN_USE = "Is email se account pehle se bana hua hai"
+        const val EMAIL_IN_USE = "An account with this email already exists"
     }
 }

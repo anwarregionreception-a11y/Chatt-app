@@ -64,7 +64,7 @@ class CloudChatService {
     suspend fun sendRequest(fromUid: String, toUid: String, toName: String): Result<Unit> = cloudCall {
         withTimeout(CLOUD_TIMEOUT_MS) {
             val myName = db.collection("users").document(fromUid).get().await().getString("name")
-                ?: error("Aap ka profile online save nahi hua. Dobara login karein.")
+                ?: error("Your profile was not saved online. Please log in again.")
             val members = listOf(fromUid, toUid).sorted()
             db.collection("friendships").document(members.joinToString("_")).set(
                 mapOf(

@@ -172,7 +172,7 @@ fun UserIdField(
             viewModel.account.findUserId(value)
                 .onSuccess { record: UserIdRecord? ->
                     free = record == null
-                    message = if (free) "User ID available hai" else "User ID already taken"
+                    message = if (free) "User ID is available" else "User ID already taken"
                     onAvailability(free)
                 }
                 .onFailure { message = it.message }
@@ -183,7 +183,7 @@ fun UserIdField(
     OutlinedTextField(
         value = value,
         onValueChange = { text -> onValueChange(text.lowercase().filter { !it.isWhitespace() }.take(20)) },
-        label = { Text("User ID (apni marzi ki)") },
+        label = { Text("User ID (your choice)") },
         singleLine = true,
         isError = value.isNotEmpty() && !free && !checking,
         trailingIcon = {
@@ -215,7 +215,7 @@ fun CountryPickerDialog(
     val shown = Countries.all.filter { query.isBlank() || it.name.contains(query, ignoreCase = true) }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Country chunein") },
+        title = { Text("Choose country") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(
