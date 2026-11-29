@@ -45,6 +45,7 @@ object Routes {
     const val PEOPLE = "people"
     const val SPIN = "spin"
     const val GAMES = "games"
+    const val GAME_KNIFE = "game_knife"
     const val SUGGESTIONS = "suggestions"
     const val SUPPORT = "support"
     const val ACCOUNTS = "accounts"
@@ -462,8 +463,13 @@ private fun AuthenticatedNavHost(
         composable(Routes.GAMES) {
             GamesScreen(
                 onBack = { navController.popBackStack() },
-                onOpenSpin = { navController.navigate(Routes.SPIN) }
+                onOpenSpin = { navController.navigate(Routes.SPIN) },
+                onOpenKnife = { navController.navigate(Routes.GAME_KNIFE) }
             )
+        }
+
+        composable(Routes.GAME_KNIFE) {
+            KnifeGameScreen(onBack = { navController.popBackStack() })
         }
 
         composable(Routes.SUGGESTIONS) {

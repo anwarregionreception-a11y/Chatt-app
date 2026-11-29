@@ -1,0 +1,398 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Crazy Knife - Boss: Tire</title>
+<style>
+    * { margin: 0; padding: 0; box-sizing: border-box; user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent; }
+    html, body { width: 100%; height: 100%; background: #0d0826; overflow: hidden; }
+    body { display: flex; justify-content: center; align-items: center; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; }
+    canvas {
+        background: radial-gradient(circle at 30% 40%, #241963 0%, #130b3b 60%, #0a0524 100%);
+        box-shadow: 0 0 30px rgba(0, 0, 0, 0.8);
+        touch-action: none;
+    }
+</style>
+</head>
+<body>
+<canvas id="gameCanvas" width="400" height="750"></canvas>
+
+<script>
+    const canvas = document.getElementById('gameCanvas');
+    const ctx = canvas.getContext('2d');
+
+    // The picture is always drawn at 400 x 750 and scaled to fit the screen without stretching.
+    function fitCanvas() {
+        const scale = Math.min(window.innerWidth / canvas.width, window.innerHeight / canvas.height);
+        canvas.style.width = Math.floor(canvas.width * scale) + 'px';
+        canvas.style.height = Math.floor(canvas.height * scale) + 'px';
+    }
+    window.addEventListener('resize', fitCanvas);
+    fitCanvas();
+
+    // Game Settings
+    const TARGET_X = canvas.width / 2;
+    const TARGET_Y = 270;
+    const TIRE_RADIUS = 105;
+    const KNIFE_SPEED = 32;
+    const KNIFE_START_Y = 620;
+
+    // Game State
+    let score = 0;
+    let best = 0;
+    try { best = parseInt(localStorage.getItem('crazyKnifeBest') || '0', 10) || 0; } catch (e) { best = 0; }
+    let totalKnives = 9;
+    let knivesRemaining = totalKnives;
+    let rotationAngle = 0;
+    let rotationSpeed = 0.032;
+    let gameState = 'PLAYING'; // PLAYING, GAMEOVER, WIN
+    let hitShake = 0;
+    let flash = 0;
+
+    // Active thrown knife
+    let throwingKnife = null;
+
+    // Objects attached to the tire (angle in radians, relative to the tire)
+    let attachedKnives = [];
+    let attachedApples = [];
+
+    function initGame() {
+        knivesRemaining = totalKnives;
+        rotationAngle = 0;
+        gameState = 'PLAYING';
+        throwingKnife = null;
+        hitShake = 0;
+        flash = 0;
+        score = 0;
+
+        attachedKnives = [
+            { angle: -Math.PI / 2 - 0.1 },
+            { angle: -0.35 },
+            { angle: 0.65 },
+            { angle: 1.25 },
+            { angle: 1.95 },
+            { angle: Math.PI }
+        ];
+
+        attachedApples = [
+            { angle: -1.1, sliced: false },
+            { angle: 0.1, sliced: false },
+            { angle: 2.6, sliced: false },
+            { angle: -2.4, sliced: false }
+        ];
+    }
+
+    // Handle input (click or tap)
+    function throwKnife() {
+        if (gameState !== 'PLAYING') {
+            initGame();
+            return;
+        }
+        if (!throwingKnife && knivesRemaining > 0) {
+            throwingKnife = { x: TARGET_X, y: KNIFE_START_Y };
+            knivesRemaining--;
+        }
+    }
+
+    canvas.addEventListener('mousedown', throwKnife);
+    canvas.addEventListener('touchstart', (e) => {
+        e.preventDefault();
+        throwKnife();
+    }, { passive: false });
+    window.addEventListener('keydown', (e) => {
+        if (e.code === 'Space') throwKnife();
+    });
+
+    function normalizeAngle(angle) {
+        return ((angle % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
+    }
+
+    // Shortest angular distance
+    function angleDiff(a, b) {
+        let diff = normalizeAngle(a) - normalizeAngle(b);
+        if (diff > Math.PI) diff -= Math.PI * 2;
+        if (diff < -Math.PI) diff += Math.PI * 2;
+        return Math.abs(diff);
+    }
+
+    function saveBest() {
+        if (score > best) {
+            best = score;
+            try { localStorage.setItem('crazyKnifeBest', String(best)); } catch (e) { /* ignore */ }
+        }
+    }
+
+    function update() {
+        if (gameState === 'PLAYING') {
+            rotationAngle += rotationSpeed;
+
+            if (throwingKnife) {
+                throwingKnife.y -= KNIFE_SPEED;
+
+                // The knife tip reaches the bottom edge of the tire
+                if (throwingKnife.y <= TARGET_Y + TIRE_RADIUS) {
+                    // The bottom of the tire is at angle PI / 2; convert to the tire's own angle
+                    const hitAngle = normalizeAngle(Math.PI / 2 - rotationAngle);
+
+                    // 1. A knife already stuck there: game over
+                    for (const k of attachedKnives) {
+                        if (angleDiff(hitAngle, k.angle) < 0.16) {
+                            gameState = 'GAMEOVER';
+                            throwingKnife = null;
+                            flash = 1;
+                            saveBest();
+                            return;
+                        }
+                    }
+
+                    // 2. Apples are sliced
+                    for (const apple of attachedApples) {
+                        if (!apple.sliced && angleDiff(hitAngle, apple.angle) < 0.22) {
+                            apple.sliced = true;
+                            score += 2;
+                        }
+                    }
+
+                    // 3. The knife sticks in the tire
+                    attachedKnives.push({ angle: hitAngle });
+                    throwingKnife = null;
+                    hitShake = 6;
+                    score += 1;
+
+                    if (knivesRemaining === 0) {
+                        gameState = 'WIN';
+                        saveBest();
+                    }
+                }
+            }
+        }
+
+        if (hitShake > 0.05) hitShake *= 0.7; else hitShake = 0;
+        if (flash > 0) flash = Math.max(0, flash - 0.04);
+    }
+
+    // A knife with its tip at (0,0) pointing up; the handle is below it
+    function drawKnife(x, y, angle) {
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.rotate(angle);
+
+        // Blade
+        ctx.fillStyle = '#e0f7fa';
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.lineTo(-9, 18);
+        ctx.lineTo(-7, 55);
+        ctx.lineTo(7, 55);
+        ctx.lineTo(9, 18);
+        ctx.closePath();
+        ctx.fill();
+
+        // Blade shading
+        ctx.fillStyle = '#80deea';
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.lineTo(0, 55);
+        ctx.lineTo(7, 55);
+        ctx.lineTo(9, 18);
+        ctx.closePath();
+        ctx.fill();
+
+        // Guard
+        ctx.fillStyle = '#2e7d32';
+        ctx.fillRect(-16, 55, 32, 6);
+
+        // Handle
+        ctx.fillStyle = '#1b5e20';
+        ctx.fillRect(-6, 61, 12, 24);
+
+        // Handle stripes
+        ctx.fillStyle = '#4caf50';
+        ctx.fillRect(-6, 65, 12, 3);
+        ctx.fillRect(-6, 72, 12, 3);
+        ctx.fillRect(-6, 79, 12, 3);
+
+        ctx.restore();
+    }
+
+    function drawApple(x, y, angle) {
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.rotate(angle + Math.PI / 2);
+
+        ctx.fillStyle = '#f44336';
+        ctx.beginPath();
+        ctx.arc(-5, 0, 12, 0, Math.PI * 2);
+        ctx.arc(5, 0, 12, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = 'rgba(255,255,255,0.4)';
+        ctx.beginPath();
+        ctx.arc(-7, -4, 4, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = '#4caf50';
+        ctx.beginPath();
+        ctx.ellipse(4, -14, 6, 3, -0.5, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.restore();
+    }
+
+    function drawTire(cx, cy) {
+        ctx.save();
+        ctx.translate(cx, cy);
+        ctx.rotate(rotationAngle);
+
+        // Outer treads
+        const numTreads = 16;
+        ctx.fillStyle = '#8d491f';
+        for (let i = 0; i < numTreads; i++) {
+            ctx.save();
+            ctx.rotate((i * Math.PI * 2) / numTreads);
+            ctx.fillRect(-12, -TIRE_RADIUS - 7, 24, 15);
+            ctx.restore();
+        }
+
+        // Rubber body
+        ctx.fillStyle = '#a85826';
+        ctx.beginPath();
+        ctx.arc(0, 0, TIRE_RADIUS, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Inner ring
+        ctx.fillStyle = '#874319';
+        ctx.beginPath();
+        ctx.arc(0, 0, TIRE_RADIUS * 0.78, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Rim
+        ctx.fillStyle = '#d49b6a';
+        ctx.beginPath();
+        ctx.arc(0, 0, TIRE_RADIUS * 0.65, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Five holes in the rim
+        ctx.fillStyle = '#874319';
+        for (let i = 0; i < 5; i++) {
+            ctx.save();
+            ctx.rotate((i * Math.PI * 2) / 5);
+            ctx.beginPath();
+            ctx.arc(0, -TIRE_RADIUS * 0.38, 16, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.restore();
+        }
+
+        // Centre hub
+        ctx.beginPath();
+        ctx.arc(0, 0, 12, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.restore();
+    }
+
+    // Knives and apples that are stuck in the tire turn with it
+    function drawAttached(cx, cy) {
+        for (const apple of attachedApples) {
+            if (apple.sliced) continue;
+            const a = apple.angle + rotationAngle;
+            drawApple(cx + Math.cos(a) * (TIRE_RADIUS + 12), cy + Math.sin(a) * (TIRE_RADIUS + 12), a);
+        }
+        for (const knife of attachedKnives) {
+            const a = knife.angle + rotationAngle;
+            // The handle points away from the centre, the tip sits a little inside the tire
+            drawKnife(cx + Math.cos(a) * (TIRE_RADIUS - 8), cy + Math.sin(a) * (TIRE_RADIUS - 8), a - Math.PI / 2);
+        }
+    }
+
+    function drawUI() {
+        ctx.fillStyle = '#4fc3f7';
+        ctx.font = 'bold 22px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('\u2694\uFE0F Boss : Tire', TARGET_X, 75);
+
+        ctx.fillStyle = '#ff5252';
+        ctx.font = 'bold 18px sans-serif';
+        ctx.textAlign = 'right';
+        ctx.fillText('\uD83C\uDF4E ' + score, canvas.width - 25, 40);
+
+        ctx.fillStyle = '#ffd76a';
+        ctx.font = '14px sans-serif';
+        ctx.textAlign = 'left';
+        ctx.fillText('Best ' + best, 25, 40);
+
+        // Knives left (bottom left)
+        for (let i = 0; i < totalKnives; i++) {
+            const ky = 660 - i * 24;
+            ctx.save();
+            ctx.translate(35, ky);
+            ctx.rotate(-Math.PI / 4);
+            ctx.fillStyle = i < knivesRemaining ? '#ffffff' : 'rgba(255, 255, 255, 0.2)';
+            ctx.fillRect(-12, -2, 24, 4);
+            ctx.fillRect(-14, -5, 3, 10);
+            ctx.restore();
+        }
+
+        // The knife that is ready to throw
+        if (!throwingKnife && knivesRemaining > 0 && gameState === 'PLAYING') {
+            drawKnife(TARGET_X, KNIFE_START_Y, 0);
+        }
+
+        // Game over / win
+        if (gameState !== 'PLAYING') {
+            ctx.fillStyle = 'rgba(10, 5, 36, 0.8)';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            ctx.textAlign = 'center';
+            ctx.fillStyle = gameState === 'WIN' ? '#69f0ae' : '#ff5252';
+            ctx.font = 'bold 40px sans-serif';
+            ctx.fillText(gameState === 'WIN' ? 'BOSS DEFEATED!' : 'GAME OVER', TARGET_X, 330);
+
+            ctx.fillStyle = '#ffffff';
+            ctx.font = 'bold 22px sans-serif';
+            ctx.fillText('Score: ' + score, TARGET_X, 385);
+            ctx.fillStyle = '#ffd76a';
+            ctx.font = '18px sans-serif';
+            ctx.fillText('Best: ' + best, TARGET_X, 418);
+
+            ctx.fillStyle = '#b0bec5';
+            ctx.font = '16px sans-serif';
+            ctx.fillText('Tap to play again', TARGET_X, 470);
+        }
+    }
+
+    function draw() {
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+        const shakeX = hitShake ? (Math.random() - 0.5) * hitShake : 0;
+        const shakeY = hitShake ? (Math.random() - 0.5) * hitShake : 0;
+        const cx = TARGET_X + shakeX;
+        const cy = TARGET_Y + shakeY;
+
+        drawTire(cx, cy);
+        drawAttached(cx, cy);
+
+        if (throwingKnife) {
+            drawKnife(throwingKnife.x, throwingKnife.y, 0);
+        }
+
+        drawUI();
+
+        if (flash > 0) {
+            ctx.fillStyle = 'rgba(255, 82, 82, ' + (flash * 0.45) + ')';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+        }
+    }
+
+    function loop() {
+        update();
+        draw();
+        requestAnimationFrame(loop);
+    }
+
+    initGame();
+    loop();
+</script>
+</body>
+</html>
