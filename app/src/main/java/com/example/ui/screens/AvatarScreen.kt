@@ -209,6 +209,7 @@ fun AvatarScreen(currentUser: UserEntity, friends: List<UserEntity>, onBack: () 
 
         val running = purchases.filter { it.until > now }.associateBy { it.itemId }
         val offers = builtInAvatars.filter { it.id != AvatarLooks.builtin(avatar.free) } +
+            Costumes.shopItems +
             shop.data.orEmpty().filter { it.enabled || it.id in running }
 
         items(offers, key = { it.id }) { item ->
@@ -220,7 +221,7 @@ fun AvatarScreen(currentUser: UserEntity, friends: List<UserEntity>, onBack: () 
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     val number = AvatarLooks.numberOf(item.id)
-                    if (number != null) {
+                    if (number != null || Costumes.isCostume(item.id)) {
                         AvatarImage(item.id, me, item.name, Modifier.width(70.dp).height(110.dp))
                     } else {
                         AvatarThumb(item.thumb, item.name, Modifier.width(70.dp).height(110.dp))

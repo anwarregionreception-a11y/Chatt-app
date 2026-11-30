@@ -1325,6 +1325,7 @@ service cloud.firestore {
     function avatarOffer(itemId, price, days) {
       return (itemId in ['builtin_1', 'builtin_2', 'builtin_3', 'builtin_4', 'builtin_5', 'builtin_6']
               && price == 1 && days == 15)
+        || (itemId.matches('^costume_(m|f)(0[1-9]|1[0-9]|20)$') && price == 1 && days == 15)
         || (get(/databases/$(database)/documents/avatarShop/$(itemId)).data.enabled == true
             && get(/databases/$(database)/documents/avatarShop/$(itemId)).data.price == price
             && get(/databases/$(database)/documents/avatarShop/$(itemId)).data.days == days);
