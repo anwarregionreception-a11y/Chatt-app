@@ -141,4 +141,4 @@ account deletion, report/block, and Google Play Billing for selling coins.
 - The whole app UI is in English (Nov 2026). Write new user-facing text in English. (The Owner still chats in Roman Urdu.)
 - The Menu, Games and Shop pages share the block design in ui/screens/ShopBlocks.kt (add a ShopBlock to add an entry). The Owner Panel block shows for the Owner only.
 - Crazy Knife (assets/games/knife_hit.html in a WebView): the WebView needs MATCH_PARENT layoutParams, otherwise the page has no height and only the blue background shows.
-- 40 costumes come with the app (ui/screens/Costumes.kt, drawable-nodpi/costume_*.webp); firestore.rules avatarOffer lists their id pattern. After a push, start the "Build APK" workflow: it does not run by itself.
+- After a push, start the "Build APK" workflow: it does not run by itself.

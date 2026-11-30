@@ -68,7 +68,9 @@ data class AvatarState(
     val teleportUntil: Long = 0L,
     val crown: String = ""
 ) {
-    fun isBoughtActive(now: Long): Boolean = activeId.isNotBlank() && until > now
+    fun isBoughtActive(now: Long): Boolean =
+        // "costume_" avatars were taken out of the app; whoever bought one gets the free one back
+        activeId.isNotBlank() && !activeId.startsWith("costume_") && until > now
 
     /** The teleport this user appears with: a bought one until it runs out, then the free one. */
     fun teleport(now: Long): TeleportStyle =

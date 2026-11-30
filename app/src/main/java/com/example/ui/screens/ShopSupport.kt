@@ -212,17 +212,6 @@ object PictureCache {
 @Composable
 fun AvatarImage(id: String, uid: String, description: String, modifier: Modifier = Modifier) {
     val number = AvatarLooks.numberOf(id)
-    val costume = Costumes.of(id)
-    if (costume != null) {
-        Image(
-            painter = painterResource(id = costume.drawable),
-            contentDescription = description,
-            contentScale = ContentScale.Fit,
-            alignment = Alignment.BottomCenter,
-            modifier = modifier
-        )
-        return
-    }
     if (number != null) {
         Image(
             painter = painterResource(id = AvatarRes.of(number)),

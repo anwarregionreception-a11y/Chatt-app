@@ -30,9 +30,6 @@ private val CrownGold = Color(0xFFFFD76A)
 /** Where the head of a picture is: its size, the head's centre (0 to 1) and its top row. */
 private class HeadSpot(val width: Int, val height: Int, val centre: Float, val top: Int = 0)
 
-/** The built-in costumes are all drawn the same way: the head sits at the top, in the middle. */
-private val costumeHead = HeadSpot(270, 540, 0.5f, 55)
-
 /** The built-in avatars, measured from their pictures. */
 private val builtInHeads = listOf(
     HeadSpot(277, 640, 0.54f),
@@ -86,7 +83,7 @@ fun CrownedAvatar(
 private fun CrownOnHead(look: String, uid: String, crown: CrownStyle, modifier: Modifier) {
     val number = AvatarLooks.numberOf(look)
     var uploaded by remember(look) { mutableStateOf<HeadSpot?>(null) }
-    if (number == null && !Costumes.isCostume(look)) {
+    if (number == null) {
         val viewModel = LocalAppViewModel.current
         val context = LocalContext.current
         LaunchedEffect(look) {
@@ -95,8 +92,7 @@ private fun CrownOnHead(look: String, uid: String, crown: CrownStyle, modifier: 
     }
     // Until an uploaded picture arrives, the built-in one standing in for it is on screen
     val head = uploaded
-        ?: if (Costumes.isCostume(look)) costumeHead
-        else builtInHeads[((number ?: AvatarLooks.defaultNumber(uid)) - 1).coerceIn(0, builtInHeads.lastIndex)]
+        ?: builtInHeads[((number ?: AvatarLooks.defaultNumber(uid)) - 1).coerceIn(0, builtInHeads.lastIndex)]
     Canvas(modifier = modifier) {
         // The same fit as AvatarImage: whole picture, standing at the bottom, centred
         val scale = minOf(size.width / head.width, size.height / head.height)

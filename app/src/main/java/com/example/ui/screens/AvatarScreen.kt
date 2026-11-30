@@ -86,9 +86,7 @@ fun AvatarScreen(currentUser: UserEntity, friends: List<UserEntity>, onBack: () 
                 Text("Your coins: ${coinText(currentUser.walletCoins)}", style = MaterialTheme.typography.titleMedium)
             }
             item {
-                val costumes = shop.data?.let { list ->
-                    builtInAvatars.size + Costumes.shopItems.size + list.count { it.enabled }
-                }
+                val costumes = shop.data?.let { list -> builtInAvatars.size + list.count { it.enabled } }
                 val gifts = giftShop.data?.count { it.enabled }
                 ShopBlocks(
                     listOf(
@@ -211,7 +209,6 @@ fun AvatarScreen(currentUser: UserEntity, friends: List<UserEntity>, onBack: () 
 
         val running = purchases.filter { it.until > now }.associateBy { it.itemId }
         val offers = builtInAvatars.filter { it.id != AvatarLooks.builtin(avatar.free) } +
-            Costumes.shopItems +
             shop.data.orEmpty().filter { it.enabled || it.id in running }
 
         items(offers, key = { it.id }) { item ->
@@ -223,7 +220,7 @@ fun AvatarScreen(currentUser: UserEntity, friends: List<UserEntity>, onBack: () 
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     val number = AvatarLooks.numberOf(item.id)
-                    if (number != null || Costumes.isCostume(item.id)) {
+                    if (number != null) {
                         AvatarImage(item.id, me, item.name, Modifier.width(70.dp).height(110.dp))
                     } else {
                         AvatarThumb(item.thumb, item.name, Modifier.width(70.dp).height(110.dp))
