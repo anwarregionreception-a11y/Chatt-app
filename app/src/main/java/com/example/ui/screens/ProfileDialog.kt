@@ -1,19 +1,37 @@
-@file:OptIn(ExperimentalMaterial3Api::class)
+@file:OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 
 package com.example.ui.screens
 
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.local.AppConstants
 import com.example.data.remote.CloudAccountService
@@ -21,10 +39,16 @@ import com.example.data.remote.CloudGroup
 import com.example.data.remote.Supervisor
 import com.example.data.remote.StaffRole
 import com.example.data.remote.UserCard
+import com.example.domain.Auras
+import com.example.domain.AuthorityBenefits
 import com.example.domain.AuthorityEngine
+import com.example.domain.AvatarLooks
 import com.example.domain.Countries
+import com.example.domain.Crowns
+import com.example.ui.Routes
+import com.example.ui.components.AuthorityBadgesRow
+import com.example.ui.components.AuthorityGemRow
 import com.example.ui.components.LevelPill
-import com.example.ui.components.UserAvatar
 
 /** Set when the profile is opened from inside a group, to offer group actions. */
 data class GroupContext(
@@ -33,9 +57,15 @@ data class GroupContext(
     val supervisors: List<Supervisor>
 )
 
+private val InfoPage = Color(0xFF0B0B12)
+private val InfoGold = Color(0xFFFFD76A)
+private val InfoTeal = Color(0xFF17B8CC)
+private val Faded = Color.White.copy(alpha = 0.65f)
+
 /**
- * The full profile of a user, loaded online. Depending on who is looking it also offers
- * Cop reports, Moderator actions and Owner appointments.
+ * The full Info page of a user, loaded online: picture and counts, authority gems and stars,
+ * details and gifts. Depending on who is looking it also offers Cop reports, Moderator
+ * actions and Owner appointments.
  */
 @Composable
 fun ProfileDialog(
@@ -50,142 +80,202 @@ fun ProfileDialog(
     onOpenGroup: ((String) -> Unit)? = null
 ) {
     val viewModel = LocalAppViewModel.current
+    val openRoute = LocalOpenRoute.current
     val myUid by viewModel.currentUserId.collectAsStateWithLifecycle()
     val myRole by viewModel.myRole.collectAsStateWithLifecycle()
     val settings by viewModel.mySettings.collectAsStateWithLifecycle()
+    val toast by viewModel.toastMessage.collectAsStateWithLifecycle()
 
     val cardState = rememberLive(uid) { viewModel.account.observeCard(uid) }
     val activity = rememberLive(uid) { viewModel.account.observeActivity(uid) }.data
     val staff = rememberLive { viewModel.community.observeStaff() }.data.orEmpty()
+    val gifts = rememberLive(uid) { viewModel.gifts.observeOwned(uid) }
+    val giftShop = rememberLive("gift_shop") { viewModel.gifts.observeShop() }.data.orEmpty()
+    val giftPictures = giftShop.associate { it.id to it.image }
     val card = cardState.data
 
     val isSelf = uid == myUid
     val amOwner = myUid == AppConstants.OWNER_UID
     val targetRole = staff.firstOrNull { it.uid == uid }?.role
     var showReport by remember { mutableStateOf(false) }
+    var allGifts by remember(uid) { mutableStateOf(false) }
+    // Kept here so that coming back from all gifts returns to the same place
+    val scroll = rememberScrollState()
+    fun back() {
+        if (allGifts) allGifts = false else onDismiss()
+    }
+    fun goTo(route: String) {
+        onDismiss()
+        openRoute(route)
+    }
 
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                // Shown at the very top, as requested
-                if (activity != null && activity.groupName.isNotBlank() &&
-                    System.currentTimeMillis() - activity.at < CloudAccountService.ACTIVITY_WINDOW_MS
-                ) {
-                    val open = onOpenGroup?.takeIf { activity.groupId.isNotBlank() }
-                    Text(
-                        "● Online in ${activity.groupName}" + if (open != null) "  \u2022  Tap to open" else "",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = if (open != null) Modifier.clickable { open(activity.groupId) } else Modifier
-                    )
-                }
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    val name = card?.name ?: fallbackName
-                    UserAvatar(name, null, size = 48.dp)
-                    Column {
-                        Text(
-                            "$name ${Countries.flag(card?.country.orEmpty())}",
-                            style = MaterialTheme.typography.titleLarge
-                        )
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            if (card != null) LevelPill(AuthorityEngine.getLevel(card.authority))
-                            val badge = when {
-                                uid == AppConstants.OWNER_UID -> "OWNER"
-                                else -> targetRole?.title?.uppercase()
-                            }
-                            if (badge != null) {
-                                Text(
-                                    badge,
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = MaterialTheme.colorScheme.primary
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        },
-        text = {
-            Column(
-                modifier = Modifier.verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                if (card == null) {
-                    if (cardState.error != null) Text(cardState.error)
-                    else LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-                } else {
-                    ProfileDetails(card)
-                    ProfileGifts(uid, card.name, myUid.orEmpty(), isFriend)
-                }
-
-                if (card != null && !isSelf) {
-                    if (myRole == StaffRole.COP) {
-                        OutlinedButton(onClick = { showReport = true }, modifier = Modifier.fillMaxWidth()) {
-                            Text("Report to Owner (Cop)")
-                        }
-                    }
-                    if (group != null && uid != AppConstants.OWNER_UID &&
-                        (myRole == StaffRole.MODERATOR || amOwner)
+    Dialog(onDismissRequest = { back() }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Surface(modifier = Modifier.fillMaxSize(), color = InfoPage, contentColor = Color.White) {
+            Box {
+                Column(modifier = Modifier.fillMaxSize()) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        ModeratorActions(uid, group.groupId)
-                    }
-                    val shownGroup = group?.group
-                    if (group != null && shownGroup != null) {
-                        GroupModeration(
-                            group = shownGroup,
-                            supervisors = group.supervisors,
-                            myUid = myUid.orEmpty(),
-                            targetUid = uid,
-                            targetName = card.name,
-                            onDone = onDismiss
-                        )
-                        AuthorityPowers(
-                            group = shownGroup,
-                            supervisors = group.supervisors,
-                            myUid = myUid.orEmpty(),
-                            targetUid = uid,
-                            targetName = card.name,
-                            onDone = onDismiss
-                        )
-                    }
-                    if (amOwner) {
-                        OwnerWalletTools(uid, card.name)
-                        Text("Appoint staff:", style = MaterialTheme.typography.labelLarge)
-                        StaffRole.entries.forEach { role ->
-                            FilterChip(
-                                selected = targetRole == role,
-                                onClick = {
-                                    viewModel.runAction("${card.name} is now ${role.title}") {
-                                        viewModel.community.appoint(uid, card.name, role)
-                                    }
-                                },
-                                label = { Text(role.title) }
-                            )
+                        IconButton(onClick = { back() }, modifier = Modifier.testTag("profile_back")) {
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
                         }
-                        if (targetRole != null) {
-                            TextButton(onClick = {
-                                viewModel.runAction("Staff role removed") {
-                                    viewModel.community.dismiss(uid)
+                        Text(
+                            when {
+                                allGifts -> "Gifts of ${card?.name ?: fallbackName}"
+                                isSelf -> "My Info"
+                                else -> "Info"
+                            },
+                            style = MaterialTheme.typography.titleLarge,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    if (allGifts) {
+                        AllGifts(gifts.data.orEmpty(), giftPictures, Modifier.weight(1f))
+                    } else {
+                        Column(
+                            modifier = Modifier.weight(1f).verticalScroll(scroll).padding(bottom = 24.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            ProfileHeader(
+                                uid = uid,
+                                name = card?.name ?: fallbackName,
+                                card = card,
+                                isSelf = isSelf,
+                                badge = if (uid == AppConstants.OWNER_UID) "OWNER" else targetRole?.title?.uppercase(),
+                                giftCount = gifts.data?.size,
+                                onGifts = { if (!gifts.data.isNullOrEmpty()) allGifts = true },
+                                onTopUp = { goTo(Routes.TOP_UP) }
+                            )
+
+                            Column(
+                                modifier = Modifier.padding(horizontal = 16.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                // The group this person is in right now
+                                if (activity != null && activity.groupId.isNotBlank() &&
+                                    activity.groupName.isNotBlank() &&
+                                    System.currentTimeMillis() - activity.at < CloudAccountService.ACTIVITY_WINDOW_MS
+                                ) {
+                                    OnlineGroup(
+                                        activity.groupId,
+                                        activity.groupName,
+                                        onOpenGroup?.let { go -> { go(activity.groupId) } }
+                                    )
                                 }
-                            }) { Text("Remove role") }
+
+                                if (isSelf) {
+                                    GlowButton("\u270F\uFE0F  Edit", BlockAccent, true, "profile_edit") {
+                                        goTo(Routes.PROFILE)
+                                    }
+                                } else if (onStartChat != null && (isFriend || onAddFriend == null)) {
+                                    GlowButton("\uD83D\uDCAC  Chat", BlockAccent, true, "profile_chat", onStartChat)
+                                } else if (!isFriend && onAddFriend != null) {
+                                    GlowButton("\u2795  Add Friend", BlockAccent, true, "profile_add_friend", onAddFriend)
+                                }
+
+                                if (card == null) {
+                                    if (cardState.error != null) Text(cardState.error)
+                                    else LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                                } else {
+                                    AuthoritySection(card.authority)
+                                    RankCard(uid, card.authority, isSelf)
+                                    ProfileDetails(card)
+                                    ProfileGifts(
+                                        uid, card.name, myUid.orEmpty(), isFriend, gifts, giftPictures
+                                    ) { allGifts = true }
+                                }
+
+                                if (isSelf) {
+                                    ShopBlocks(
+                                        listOf(
+                                            ShopBlock("Top up", "\uD83D\uDCB3", null, Color(0xFFFFB300), note = "Buy coins"),
+                                            ShopBlock("Shop", "\uD83D\uDECD\uFE0F", null, Color(0xFFFF4F9A), note = "Gifts and more"),
+                                            ShopBlock("Games", "\uD83C\uDFAE", null, Color(0xFF22C9A8), note = "Play"),
+                                            ShopBlock("Authority", "\uD83C\uDFC5", null, Color(0xFFFF7A29), note = "Guide")
+                                        )
+                                    ) { index ->
+                                        goTo(
+                                            when (index) {
+                                                0 -> Routes.TOP_UP
+                                                1 -> Routes.shop()
+                                                2 -> Routes.GAMES
+                                                else -> Routes.AUTHORITY_GUIDE
+                                            }
+                                        )
+                                    }
+                                }
+
+                                if (card != null && !isSelf) {
+                                    if (myRole == StaffRole.COP) {
+                                        OutlinedButton(
+                                            onClick = { showReport = true },
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) { Text("Report to Owner (Cop)") }
+                                    }
+                                    if (group != null && uid != AppConstants.OWNER_UID &&
+                                        (myRole == StaffRole.MODERATOR || amOwner)
+                                    ) {
+                                        ModeratorActions(uid, group.groupId)
+                                    }
+                                    val shownGroup = group?.group
+                                    if (group != null && shownGroup != null) {
+                                        GroupModeration(
+                                            group = shownGroup,
+                                            supervisors = group.supervisors,
+                                            myUid = myUid.orEmpty(),
+                                            targetUid = uid,
+                                            targetName = card.name,
+                                            onDone = onDismiss
+                                        )
+                                        AuthorityPowers(
+                                            group = shownGroup,
+                                            supervisors = group.supervisors,
+                                            myUid = myUid.orEmpty(),
+                                            targetUid = uid,
+                                            targetName = card.name,
+                                            onDone = onDismiss
+                                        )
+                                    }
+                                    if (amOwner) {
+                                        SectionCard(accent = InfoGold) { OwnerWalletTools(uid, card.name) }
+                                        SectionCard(accent = Color(0xFF22C9A8)) {
+                                            Text("Appoint staff:", style = MaterialTheme.typography.labelLarge)
+                                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                StaffRole.entries.forEach { role ->
+                                                    FilterChip(
+                                                        selected = targetRole == role,
+                                                        onClick = {
+                                                            viewModel.runAction("${card.name} is now ${role.title}") {
+                                                                viewModel.community.appoint(uid, card.name, role)
+                                                            }
+                                                        },
+                                                        label = { Text(role.title) }
+                                                    )
+                                                }
+                                            }
+                                            if (targetRole != null) {
+                                                TextButton(onClick = {
+                                                    viewModel.runAction("Staff role removed") {
+                                                        viewModel.community.dismiss(uid)
+                                                    }
+                                                }) { Text("Remove role") }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                 }
+                // The app's own message bar is hidden behind this page
+                toast?.let {
+                    Snackbar(modifier = Modifier.align(Alignment.BottomCenter).padding(12.dp)) { Text(it) }
+                }
             }
-        },
-        confirmButton = {
-            if (!isSelf && onStartChat != null && (isFriend || onAddFriend == null)) {
-                Button(onClick = onStartChat) { Text("Chat") }
-            } else if (!isSelf && !isFriend && onAddFriend != null) {
-                Button(onClick = onAddFriend) { Text("Add Friend") }
-            }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Close") } }
-    )
+        }
+    }
 
     if (showReport && card != null) {
         var reason by remember { mutableStateOf("") }
@@ -215,49 +305,273 @@ fun ProfileDialog(
     }
 }
 
+/** The banner: the avatar between two counts, coins, name and a few words. */
 @Composable
-private fun ProfileDetails(card: UserCard) {
-    InfoLine("User ID", card.userId.ifBlank { "Not created yet" })
-    InfoLine("Bio", card.bio.ifBlank { "-" })
-    InfoLine(
-        "Gender",
-        when (card.gender) {
-            "male" -> "Male"
-            "female" -> "Female"
-            else -> "-"
+private fun ProfileHeader(
+    uid: String,
+    name: String,
+    card: UserCard?,
+    isSelf: Boolean,
+    badge: String?,
+    giftCount: Int?,
+    onGifts: () -> Unit,
+    onTopUp: () -> Unit
+) {
+    val viewModel = LocalAppViewModel.current
+    val avatar = rememberLive(uid) { viewModel.store.observeAvatar(uid) }.data
+    val me by viewModel.currentUser.collectAsStateWithLifecycle()
+    val friends by viewModel.friendRelations.collectAsStateWithLifecycle()
+    val level = card?.let { AuthorityEngine.getLevel(it.authority) }
+    val accent = Auras.of(level ?: 0)?.let { Color(it.glow) } ?: Color(0xFF8E2D6B)
+    val look = avatar?.look(uid, System.currentTimeMillis())
+        ?: AvatarLooks.builtin(AvatarLooks.defaultNumber(uid))
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(Brush.verticalGradient(listOf(lerp(InfoPage, accent, 0.45f), InfoPage))),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Box(modifier = Modifier.fillMaxWidth()) {
+            // Soft lights behind the picture
+            Canvas(modifier = Modifier.matchParentSize()) {
+                listOf(
+                    Triple(0.12f, 0.25f, 0.10f), Triple(0.30f, 0.65f, 0.06f), Triple(0.72f, 0.18f, 0.08f),
+                    Triple(0.90f, 0.55f, 0.13f), Triple(0.55f, 0.35f, 0.17f)
+                ).forEach { (x, y, radius) ->
+                    drawCircle(
+                        accent.copy(alpha = 0.14f),
+                        radius * size.width,
+                        Offset(x * size.width, y * size.height)
+                    )
+                }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 16.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (isSelf) {
+                    val count = friends.count {
+                        it.status == "ACCEPTED" && (it.userA == uid || it.userB == uid)
+                    }
+                    HeaderCount("$count", "Friends", Modifier.weight(1f))
+                } else {
+                    HeaderCount(level?.toString() ?: "-", "Level", Modifier.weight(1f))
+                }
+                Box(
+                    modifier = Modifier
+                        .size(156.dp)
+                        .clip(CircleShape)
+                        .background(Brush.radialGradient(listOf(lerp(accent, Color.White, 0.25f), lerp(InfoPage, accent, 0.5f))))
+                        .border(3.dp, accent, CircleShape)
+                ) {
+                    CrownedAvatar(
+                        look, uid, avatar?.let { Crowns.of(it.crown) }, "$name avatar",
+                        Modifier.fillMaxSize().padding(top = 24.dp, bottom = 6.dp)
+                    )
+                }
+                HeaderCount(giftCount?.toString() ?: "-", "Gifts", Modifier.weight(1f).clickable(onClick = onGifts))
+            }
         }
-    )
-    InfoLine(
-        "Country",
-        if (card.country.isBlank()) "-" else "${Countries.nameOf(card.country)} ${Countries.flag(card.country)}"
-    )
-    InfoLine("Mobile", card.mobile ?: "Hidden")
-    InfoLine("Email", card.email ?: "Hidden")
-    InfoLine("Registration", formatDate(card.createdAt))
-    val level = AuthorityEngine.getLevel(card.authority)
-    var showBenefits by remember { mutableStateOf(false) }
-    InfoLine("Authority Level", "$level  \u2022  View benefits") { showBenefits = true }
-    if (showBenefits) BenefitsDialog(level) { showBenefits = false }
-    InfoLine("Coins", card.coins?.toString() ?: "Hidden")
+
+        // Coins: always my own, other people's only when they show them
+        val coins = if (isSelf) me?.walletCoins?.let { coinText(it) } else card?.coins?.toString()
+        Row(
+            modifier = Modifier
+                .clip(RoundedCornerShape(50))
+                .background(Color(0xFF5B2A78))
+                .then(if (isSelf) Modifier.clickable(onClick = onTopUp).testTag("profile_top_up") else Modifier),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                if (coins != null) "\uD83E\uDE99 $coins coins" else "\uD83E\uDE99 Coins hidden",
+                color = InfoGold,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+            )
+            if (isSelf) {
+                Text(
+                    "Top up +",
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier
+                        .background(Color(0xFF9B4FC0), RoundedCornerShape(50))
+                        .padding(horizontal = 14.dp, vertical = 8.dp)
+                )
+            }
+        }
+
+        Text(
+            "$name ${Countries.flag(card?.country.orEmpty())}".trim(),
+            fontSize = 28.sp,
+            lineHeight = 34.sp,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp)
+        )
+        Row(
+            modifier = Modifier.padding(top = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            if (level != null) LevelPill(level)
+            if (badge != null) {
+                Text(badge, style = MaterialTheme.typography.labelLarge, color = InfoGold, fontWeight = FontWeight.Bold)
+            }
+        }
+        if (card != null) {
+            if (card.bio.isNotBlank()) {
+                Text(
+                    card.bio,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 8.dp)
+                )
+            }
+            val about = listOfNotNull(
+                card.country.takeIf { it.isNotBlank() }?.let { Countries.nameOf(it) },
+                genderName(card.gender)
+            )
+            if (about.isNotEmpty()) {
+                Text(
+                    about.joinToString("  \u2022  "),
+                    color = Faded,
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.padding(top = 6.dp)
+                )
+            }
+        }
+    }
+}
+
+private fun genderName(gender: String): String? = when (gender) {
+    "male" -> "Male"
+    "female" -> "Female"
+    else -> null
 }
 
 @Composable
-private fun InfoLine(label: String, value: String, onClick: (() -> Unit)? = null) {
-    val tap = if (onClick != null) Modifier.clickable(onClick = onClick).padding(vertical = 4.dp) else Modifier
+private fun HeaderCount(value: String, label: String, modifier: Modifier) {
+    Column(modifier = modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(value, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+        Text(label, color = Faded)
+    }
+}
+
+@Composable
+private fun OnlineGroup(groupId: String, groupName: String, onOpen: (() -> Unit)?) {
+    val viewModel = LocalAppViewModel.current
+    val members = rememberLive(groupId) { viewModel.groups.observeGroup(groupId) }.data?.value?.memberCount
+    Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+        Text(
+            "\uD83D\uDFE2 Online in $groupName" +
+                (if (members != null) "  \uD83D\uDC65 $members" else "") +
+                (if (onOpen != null) "  \u203A" else ""),
+            color = Color(0xFFD8FF7A),
+            fontWeight = FontWeight.Bold,
+            textAlign = TextAlign.Center,
+            modifier = Modifier
+                .clip(RoundedCornerShape(50))
+                .background(Color.White.copy(alpha = 0.12f))
+                .then(if (onOpen != null) Modifier.clickable(onClick = onOpen) else Modifier)
+                .padding(horizontal = 16.dp, vertical = 8.dp)
+        )
+    }
+}
+
+/** The level, every gem and star held, and how many there are of each. */
+@Composable
+private fun AuthoritySection(authority: Long) {
+    val level = AuthorityEngine.getLevel(authority)
+    var showBenefits by remember { mutableStateOf(false) }
+    val have = if (level < 1) 0 else AuthorityBenefits.of(level).size
+    val all = AuthorityBenefits.of(16).size
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .glow(Auras.of(level)?.let { Color(it.glow) } ?: InfoGold, 0.18f)
+            .clickable { showBenefits = true }
+            .testTag("profile_authority")
+            .padding(12.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Text("Authority Level $level  \u203A", fontSize = 22.sp, fontWeight = FontWeight.Bold)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            SmallPill("Level $level of 16")
+            SmallPill("Benefits $have of $all")
+        }
+        if (authority > 0) {
+            AuthorityGemRow(authority)
+            AuthorityBadgesRow(authority)
+        } else {
+            Text("No gems or stars yet.", color = Faded)
+        }
+        Text(
+            "Authority: ${"%,d".format(authority)}" +
+                (AuthorityEngine.nextLevelThreshold(level)
+                    ?.let { "  \u2022  ${"%,d".format(it - authority)} more for Level ${level + 1}" }
+                    ?: ""),
+            color = Faded,
+            style = MaterialTheme.typography.bodySmall,
+            textAlign = TextAlign.Center
+        )
+    }
+    if (showBenefits) BenefitsDialog(level) { showBenefits = false }
+}
+
+@Composable
+private fun SmallPill(text: String) {
+    Text(
+        text,
+        color = Faded,
+        style = MaterialTheme.typography.labelMedium,
+        modifier = Modifier
+            .background(Color.White.copy(alpha = 0.08f), RoundedCornerShape(50))
+            .padding(horizontal = 12.dp, vertical = 5.dp)
+    )
+}
+
+/** The place by authority among all users; nothing is shown if it cannot be counted. */
+@Composable
+private fun RankCard(uid: String, authority: Long, isSelf: Boolean) {
+    val viewModel = LocalAppViewModel.current
+    val rank = rememberLoad(uid, authority) { viewModel.account.authorityRank(authority) }.data ?: return
+    Text(
+        "\uD83C\uDFC6  " + (if (isSelf) "You're ranked $rank" else "Ranked $rank") +
+            " by authority in the app",
+        fontWeight = FontWeight.Bold,
+        textAlign = TextAlign.Center,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(22.dp))
+            .background(InfoTeal.copy(alpha = 0.18f))
+            .border(2.dp, InfoTeal, RoundedCornerShape(22.dp))
+            .padding(16.dp)
+    )
+}
+
+@Composable
+private fun ProfileDetails(card: UserCard) {
+    SectionCard {
+        InfoLine("User ID", card.userId.ifBlank { "Not created yet" })
+        InfoLine("Gender", genderName(card.gender) ?: "-")
+        InfoLine(
+            "Country",
+            if (card.country.isBlank()) "-" else "${Countries.nameOf(card.country)} ${Countries.flag(card.country)}"
+        )
+        InfoLine("Mobile", card.mobile ?: "Hidden")
+        InfoLine("Email", card.email ?: "Hidden")
+        InfoLine("Registration", formatDate(card.createdAt))
+    }
+}
+
+@Composable
+private fun InfoLine(label: String, value: String) {
     Row(
-        modifier = Modifier.fillMaxWidth().then(tap),
+        modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Text(
-            "$label:",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        Text(
-            value,
-            style = MaterialTheme.typography.bodyMedium,
-            color = if (onClick != null) MaterialTheme.colorScheme.primary else Color.Unspecified
-        )
+        Text("$label:", style = MaterialTheme.typography.bodyMedium, color = Faded)
+        Text(value, style = MaterialTheme.typography.bodyMedium)
     }
 }
 

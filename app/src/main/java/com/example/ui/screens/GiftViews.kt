@@ -1,8 +1,11 @@
 package com.example.ui.screens
 
-import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items as gridItems
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -11,7 +14,12 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.data.local.UserEntity
 import com.example.data.remote.Gift
 import com.example.data.remote.Live
@@ -122,28 +130,64 @@ fun GiveGiftDialog(gift: OwnedGift, myUid: String, friends: List<UserEntity>, on
     )
 }
 
-/** The gifts shown small in a person's Info. A friend can be given one of my gifts from here. */
-@Composable
-fun ProfileGifts(uid: String, name: String, myUid: String, isFriend: Boolean) {
-    val viewModel = LocalAppViewModel.current
-    val theirs = rememberLive(uid) { viewModel.gifts.observeOwned(uid) }.data.orEmpty()
-    val shop = rememberLive("gift_shop") { viewModel.gifts.observeShop() }.data.orEmpty()
-    val pictures = shop.associate { it.id to it.image }
-    var choosing by remember { mutableStateOf(false) }
+private val GiftPink = Color(0xFFFF4F9A)
 
-    if (theirs.isNotEmpty()) {
-        Text("Gifts (${theirs.size})", style = MaterialTheme.typography.labelLarge)
-        Row(
-            modifier = Modifier.horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            theirs.take(30).forEach { gift ->
-                AvatarThumb(pictures[gift.itemId], gift.name, Modifier.size(34.dp))
+/** How many gifts the Info page shows before the section is opened. */
+private const val FIRST_GIFTS = 6
+
+/**
+ * The Gifts section at the bottom of a person's Info: the newest six, and a tap opens all of
+ * them. A friend can be given one of my gifts from here.
+ */
+@Composable
+fun ProfileGifts(
+    uid: String,
+    name: String,
+    myUid: String,
+    isFriend: Boolean,
+    theirs: Live<List<OwnedGift>>,
+    pictures: Map<String, ByteArray?>,
+    onSeeAll: () -> Unit
+) {
+    val viewModel = LocalAppViewModel.current
+    var choosing by remember { mutableStateOf(false) }
+    val list = theirs.data
+    val canOpen = !list.isNullOrEmpty()
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .glow(GiftPink)
+            .clickable(enabled = canOpen, onClick = onSeeAll)
+            .testTag("profile_gifts")
+            .padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                if (list == null) "Gifts" else "Gifts (${list.size})",
+                color = Color.White,
+                fontWeight = FontWeight.Bold,
+                fontSize = 18.sp,
+                modifier = Modifier.weight(1f)
+            )
+            if (canOpen) Text("See all  \u203A", color = GiftGold, style = MaterialTheme.typography.labelLarge)
+        }
+        when {
+            theirs.error != null -> Text(theirs.error)
+            list == null -> LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+            list.isEmpty() -> Text("No gifts yet.", color = Color.White.copy(alpha = 0.6f))
+            else -> list.take(FIRST_GIFTS).chunked(3).forEach { row ->
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    row.forEach { gift -> GiftTile(gift, pictures[gift.itemId], Modifier.weight(1f)) }
+                    repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
+                }
             }
         }
     }
+
     if (uid != myUid && isFriend) {
-        OutlinedButton(onClick = { choosing = true }, modifier = Modifier.fillMaxWidth()) { Text("Give a gift") }
+        GlowButton("\uD83C\uDF81  Give a gift", GiftPink, enabled = true, tag = "give_gift") { choosing = true }
     }
 
     if (choosing) {
@@ -153,12 +197,12 @@ fun ProfileGifts(uid: String, name: String, myUid: String, isFriend: Boolean) {
             title = { Text("Which gift for $name?") },
             text = {
                 Column(modifier = Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState())) {
-                    val list = mine.data
+                    val held = mine.data
                     when {
                         mine.error != null -> Text(mine.error)
-                        list == null -> LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-                        list.isEmpty() -> Text("You have no gifts. Buy one from Gifts in the Shop.")
-                        else -> list.forEach { gift ->
+                        held == null -> LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                        held.isEmpty() -> Text("You have no gifts. Buy one from Gifts in the Shop.")
+                        else -> held.forEach { gift ->
                             TextButton(onClick = {
                                 choosing = false
                                 viewModel.runAction("Gift given to $name") {
@@ -177,4 +221,67 @@ fun ProfileGifts(uid: String, name: String, myUid: String, isFriend: Boolean) {
             dismissButton = { TextButton(onClick = { choosing = false }) { Text("Cancel") } }
         )
     }
+}
+
+/** Every gift a person holds, newest first, with who gave it. */
+@Composable
+fun AllGifts(
+    gifts: List<OwnedGift>,
+    pictures: Map<String, ByteArray?>,
+    modifier: Modifier = Modifier
+) {
+    if (gifts.isEmpty()) {
+        Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text("No gifts yet.") }
+        return
+    }
+    LazyVerticalGrid(
+        columns = GridCells.Fixed(3),
+        modifier = modifier.fillMaxSize(),
+        contentPadding = PaddingValues(16.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        gridItems(gifts, key = { it.id }) { gift ->
+            GiftTile(gift, pictures[gift.itemId], details = true)
+        }
+    }
+}
+
+@Composable
+private fun GiftTile(
+    gift: OwnedGift,
+    picture: ByteArray?,
+    modifier: Modifier = Modifier,
+    details: Boolean = false
+) {
+    Column(
+        modifier = modifier
+            .glow(accentFor(gift.itemId), 0.35f)
+            .padding(vertical = 10.dp, horizontal = 4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        Box(modifier = Modifier.size(64.dp), contentAlignment = Alignment.Center) {
+            // A gift that left the shop has no picture any more
+            if (picture == null) Text("\uD83C\uDF81", fontSize = 36.sp)
+            else AvatarThumb(picture, gift.name, Modifier.fillMaxSize())
+        }
+        SmallLine(gift.name, Color.White)
+        if (details) {
+            if (gift.fromName.isNotBlank()) SmallLine("From ${gift.fromName}", GiftGold)
+            SmallLine(formatDate(gift.at), Color.White.copy(alpha = 0.6f))
+        }
+    }
+}
+
+@Composable
+private fun SmallLine(text: String, color: Color) {
+    Text(
+        text,
+        color = color,
+        style = MaterialTheme.typography.labelSmall,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        textAlign = TextAlign.Center
+    )
 }

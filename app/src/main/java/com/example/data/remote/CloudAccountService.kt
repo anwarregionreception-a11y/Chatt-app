@@ -358,6 +358,14 @@ class CloudAccountService {
         }
     }
 
+    /** The place by authority in the whole app, 1 for the most. Equal amounts share a place. */
+    suspend fun authorityRank(authority: Long): Result<Long> = cloudCall {
+        withTimeout(CLOUD_TIMEOUT_MS) {
+            users.whereGreaterThan("authorityCoins", authority)
+                .count().get(AggregateSource.SERVER).await().count + 1
+        }
+    }
+
     private fun DocumentSnapshot.toCard(): UserCard? {
         val name = getString("name") ?: return null
         return UserCard(

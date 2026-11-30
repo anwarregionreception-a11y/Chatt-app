@@ -38,6 +38,9 @@ val LocalAppViewModel = staticCompositionLocalOf<RaabtaViewModel> { error("No vi
 
 private val OkGreen = Color(0xFF3FBF5F)
 
+/** Opens another page of the app (a route) from a shared dialog. */
+val LocalOpenRoute = staticCompositionLocalOf<(String) -> Unit> { {} }
+
 /** Keeps listening to online data while the screen is visible. */
 @Composable
 fun <T> rememberLive(vararg keys: Any?, create: () -> Flow<Live<T>>): Live<T> {

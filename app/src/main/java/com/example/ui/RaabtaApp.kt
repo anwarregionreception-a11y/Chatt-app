@@ -186,6 +186,11 @@ private fun AuthenticatedNavHost(
         )
     }
 
+    // Dialogs such as a person's Info can open pages through this
+    val openRoute: (String) -> Unit = { route ->
+        navController.navigate(route) { launchSingleTop = true }
+    }
+    CompositionLocalProvider(LocalOpenRoute provides openRoute) {
     NavHost(navController = navController, startDestination = Routes.HOME) {
         composable(Routes.HOME) {
             Scaffold(
@@ -532,5 +537,6 @@ private fun AuthenticatedNavHost(
                 navController.navigate(Routes.directChat(uid))
             }
         )
+    }
     }
 }
