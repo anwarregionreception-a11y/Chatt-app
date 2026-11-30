@@ -86,7 +86,9 @@ fun AvatarScreen(currentUser: UserEntity, friends: List<UserEntity>, onBack: () 
                 Text("Your coins: ${coinText(currentUser.walletCoins)}", style = MaterialTheme.typography.titleMedium)
             }
             item {
-                val costumes = shop.data?.let { list -> builtInAvatars.size + list.count { it.enabled } }
+                val costumes = shop.data?.let { list ->
+                    builtInAvatars.size + Costumes.shopItems.size + list.count { it.enabled }
+                }
                 val gifts = giftShop.data?.count { it.enabled }
                 ShopBlocks(
                     listOf(
