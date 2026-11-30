@@ -31,7 +31,9 @@ data class ShopBlock(
     val accent: Color,
     val note: String? = null,
     val tag: String? = null,
-    val selected: Boolean = false
+    val selected: Boolean = false,
+    /** A drawn picture, shown instead of [picture]. */
+    val art: (@Composable () -> Unit)? = null
 )
 
 /** The blocks two in a row (a last single one is wide); [onOpen] gets the tapped position. */
@@ -71,7 +73,8 @@ private fun Block(block: ShopBlock, modifier: Modifier, onClick: () -> Unit) {
             border = BorderStroke(1.5.dp, block.accent)
         ) {
             Box(modifier = Modifier.size(58.dp), contentAlignment = Alignment.Center) {
-                Text(block.picture, fontSize = 28.sp)
+                val art = block.art
+                if (art != null) art() else Text(block.picture, fontSize = 28.sp)
             }
         }
         Text(

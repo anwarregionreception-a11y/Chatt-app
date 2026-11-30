@@ -167,11 +167,11 @@ service cloud.firestore {
             && request.resource.data.coins is int
             && request.resource.data.authority is int
             && request.resource.data.coins >= 0
-            && (spending() || adReward() || knifeTokenPaid(userId) || knifeCollected(userId)
-                || spinReward(userId)));
+            && (spending() || adReward() || lotteryTicketPaid(userId) || lotteryPrizePaid(userId)
+                || knifeTokenPaid(userId) || knifeCollected(userId) || spinReward(userId)));
     }
 
-    // "cents" are hundredths of a coin; only the Crazy Knife game changes them.
+    // "cents" are hundredths of a coin; only the Crazy Knife game and the Lottery change them.
     function centsUnchanged() {
       return request.resource.data.get('cents', 0) == resource.data.get('cents', 0);
     }
@@ -213,6 +213,34 @@ service cloud.firestore {
         && before.level <= 20
         && knifeMoney([30, 50, 100, 150, 200, 300, 400, 500, 600, 700,
                        900, 1100, 1300, 1500, 1700, 1900, 2100, 2300, 2500, 2700][before.level - 1]);
+    }
+
+    // 0.60 coin for a new lottery ticket (LotteryRules.TICKET_PRICE).
+    function lotteryTicketPaid(userId) {
+      return knifeMoney(-60)
+        && getAfter(/databases/$(database)/documents/lottery/$(userId)).data.at == request.time
+        && getAfter(/databases/$(database)/documents/lottery/$(userId)).data.picks.size() == 0;
+    }
+
+    // "Take": the prize of the last right line, once, and the ticket ends.
+    function lotteryPrizePaid(userId) {
+      return walletTotal(request.resource.data) > walletTotal(resource.data)
+        && exists(/databases/$(database)/documents/lottery/$(userId))
+        && lotteryPayout(userId);
+    }
+
+    function lotteryPayout(userId) {
+      let before = get(/databases/$(database)/documents/lottery/$(userId)).data;
+      let after = getAfter(/databases/$(database)/documents/lottery/$(userId)).data;
+      return before.active == true
+        && after.active == false
+        && before.picks.size() >= 1
+        && knifeMoney(lotteryPrize(before.picks.size()));
+    }
+
+    // In hundredths, for 1 to 10 right lines (LotteryRules.PRIZES).
+    function lotteryPrize(lines) {
+      return [100, 200, 400, 800, 1500, 3000, 6000, 12500, 25000, 50000][lines - 1];
     }
 
     function spending() {
@@ -337,6 +365,106 @@ service cloud.firestore {
         && before.claimed == false
         && after.claimed == true
         && before.lastSpin.toMillis() % 6 == 4;
+    }
+
+    // ---------------------------------------------------------------- Lottery
+
+    // The newest ticket of one user: the chosen sides ('L' or 'R') from the bottom line up.
+    // The winning side of a line is decided by the server time at which the choice was saved,
+    // so the phone cannot know it before choosing. A wrong choice allows nothing further.
+    match /lottery/{userId} {
+      allow read: if isSelf(userId) || isOwner();
+      allow create: if isSelf(userId)
+        && lotteryShape()
+        && request.resource.data.ticket == 1
+        && lotteryNewTicket(userId);
+      allow update: if isSelf(userId)
+        && lotteryShape()
+        && ((request.resource.data.ticket == resource.data.ticket + 1 && lotteryNewTicket(userId))
+            || lotteryChosen(userId)
+            || lotteryClosed(userId));
+    }
+
+    function lotteryShape() {
+      return request.resource.data.keys().hasOnly(['ticket', 'picks', 'active', 'at', 'past'])
+        && request.resource.data.ticket is int
+        && request.resource.data.picks is list
+        && request.resource.data.active is bool
+        && request.resource.data.past is list
+        && request.resource.data.past.size() <= 20;
+    }
+
+    function lotteryNewTicket(userId) {
+      let before = get(/databases/$(database)/documents/wallets/$(userId)).data;
+      let after = getAfter(/databases/$(database)/documents/wallets/$(userId)).data;
+      return request.resource.data.picks.size() == 0
+        && request.resource.data.active == true
+        && request.resource.data.at == request.time
+        && walletTotal(after) == walletTotal(before) - 60;
+    }
+
+    // The saved ticket is still in play: no choice yet, or the last one was right
+    // (LotteryRules.winningSide). Never judged in the same write that saved the choice.
+    function lotteryAlive(userId) {
+      return resource.data.active == true
+        && resource.data.at < request.time
+        && (resource.data.picks.size() == 0 || lotteryLastRight(userId, resource.data));
+    }
+
+    function lotteryLastRight(userId, ticket) {
+      let key = userId + ':' + string(ticket.ticket) + ':' + string(ticket.picks.size()) + ':'
+        + string(ticket.at.toMillis());
+      return hashing.md5(key).toHexString().matches('[02468aceACE].*')
+        == (ticket.picks[ticket.picks.size() - 1] == 'L');
+    }
+
+    // One more line, after a right one.
+    function lotteryChosen(userId) {
+      let done = resource.data.picks.size();
+      return lotteryAlive(userId)
+        && done < 10
+        && request.resource.data.ticket == resource.data.ticket
+        && request.resource.data.active == true
+        && request.resource.data.past == resource.data.past
+        && request.resource.data.at == request.time
+        && request.resource.data.picks.size() == done + 1
+        && request.resource.data.picks[done] in ['L', 'R']
+        && request.resource.data.picks == resource.data.picks.concat([request.resource.data.picks[done]]);
+    }
+
+    // The prize is taken (the wallet rule checks the money).
+    function lotteryClosed(userId) {
+      return lotteryAlive(userId)
+        && resource.data.picks.size() >= 1
+        && request.resource.data.active == false
+        && request.resource.data.ticket == resource.data.ticket
+        && request.resource.data.picks == resource.data.picks
+        && request.resource.data.at == resource.data.at
+        && request.resource.data.past == resource.data.past;
+    }
+
+    // The last winners, one record for each prize taken.
+    match /lotteryWins/{winId} {
+      allow read: if signedIn();
+      allow create: if signedIn() && lotteryWinRecord(winId);
+      allow delete: if isOwner();
+    }
+
+    function lotteryWinRecord(winId) {
+      let before = get(/databases/$(database)/documents/lottery/$(request.auth.uid)).data;
+      let after = getAfter(/databases/$(database)/documents/lottery/$(request.auth.uid)).data;
+      let money = walletTotal(getAfter(/databases/$(database)/documents/wallets/$(request.auth.uid)).data)
+        - walletTotal(get(/databases/$(database)/documents/wallets/$(request.auth.uid)).data);
+      return request.resource.data.keys().hasOnly(['uid', 'name', 'amount', 'at'])
+        && request.resource.data.uid == request.auth.uid
+        && winId == request.auth.uid + '_' + string(before.ticket)
+        && before.active == true
+        && after.active == false
+        && request.resource.data.amount == money
+        && money > 0
+        && request.resource.data.name
+           == get(/databases/$(database)/documents/users/$(request.auth.uid)).data.name
+        && request.resource.data.at == request.time;
     }
 
     // Payment methods are added by the Owner.
@@ -828,6 +956,7 @@ service cloud.firestore {
       let before = get(/databases/$(database)/documents/wallets/$(request.auth.uid)).data;
       let after = getAfter(/databases/$(database)/documents/wallets/$(request.auth.uid)).data;
       return after.coins <= before.coins - 200 && after.lastGroupId == groupId
+        && after.get('cents', 0) == before.get('cents', 0)
         && after.get('lastPurchase', '') == before.get('lastPurchase', '')
         && after.authority == before.authority;
     }
@@ -1244,6 +1373,7 @@ service cloud.firestore {
       let before = get(/databases/$(database)/documents/wallets/$(request.auth.uid)).data;
       let after = getAfter(/databases/$(database)/documents/wallets/$(request.auth.uid)).data;
       return after.coins == before.coins - price && after.lastPurchase == purchase
+        && after.get('cents', 0) == before.get('cents', 0)
         && after.authority == before.authority;
     }
 

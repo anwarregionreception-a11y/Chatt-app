@@ -6,7 +6,12 @@ import androidx.compose.ui.graphics.Color
 
 /** All games of the app, one block each. New games are added here as further blocks. */
 @Composable
-fun GamesScreen(onBack: () -> Unit, onOpenSpin: () -> Unit, onOpenKnife: () -> Unit) {
+fun GamesScreen(
+    onBack: () -> Unit,
+    onOpenSpin: () -> Unit,
+    onOpenKnife: () -> Unit,
+    onOpenLottery: () -> Unit
+) {
     ListPage(title = "Games", onBack = onBack) {
         item {
             ShopBlocks(
@@ -18,13 +23,24 @@ fun GamesScreen(onBack: () -> Unit, onOpenSpin: () -> Unit, onOpenKnife: () -> U
                     ShopBlock(
                         "Crazy Knife", "\uD83D\uDD2A", null, Color(0xFFFF5252),
                         note = "Win coins", tag = "game_knife"
+                    ),
+                    ShopBlock(
+                        "Lottery", "", null, Color(0xFFFFC94A),
+                        note = "Win up to 500", tag = "game_lottery", art = { LotteryIcon() }
                     )
                 )
-            ) { index -> if (index == 0) onOpenSpin() else onOpenKnife() }
+            ) { index ->
+                when (index) {
+                    0 -> onOpenSpin()
+                    1 -> onOpenKnife()
+                    else -> onOpenLottery()
+                }
+            }
         }
         item {
             Text(
-                "Crazy Knife: one token per game. Pass levels and collect coins before your knife hits another.",
+                "Crazy Knife: one token per game. Pass levels and collect coins before your knife hits another.\n" +
+                    "Lottery: choose Left or Right line by line and take your coins before a wrong choice.",
                 style = MaterialTheme.typography.bodySmall
             )
         }
