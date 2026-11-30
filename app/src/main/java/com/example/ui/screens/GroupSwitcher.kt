@@ -28,14 +28,15 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.remote.CloudGroup
+import androidx.compose.foundation.border
 
 private val SwitcherGold = Color(0xFFFFD76A)
 
-private enum class SwitcherTab(val title: String, val subtitle: String, val icon: ImageVector) {
-    OWN("OWN GROUP", "Groups you created", Icons.Filled.WorkspacePremium),
-    POPULAR("POPULAR GROUP", "Most members", Icons.Filled.LocalFireDepartment),
-    VISITED("LAST VISITED", "Recently opened", Icons.Filled.History),
-    FAVOURITE("FAVOURITE GROUP", "Your favourites", Icons.Filled.Favorite)
+private enum class SwitcherTab(val title: String, val picture: String, val accent: Color) {
+    OWN("Own Groups", "\uD83D\uDC51", Color(0xFFFFB300)),
+    POPULAR("Popular", "\uD83D\uDD25", Color(0xFFFF7A29)),
+    VISITED("Last Visited", "\uD83D\uDD52", Color(0xFF3AA8FF)),
+    FAVOURITE("Favourites", "\u2764\uFE0F", Color(0xFFFF4F9A))
 }
 
 /**
@@ -91,32 +92,17 @@ fun GroupSwitcherDialog(currentGroupId: String, onPick: (String) -> Unit, onDism
                         Text("Select Group", style = MaterialTheme.typography.titleLarge)
                     }
                 }
-                items(SwitcherTab.entries.toList(), key = { it.name }) { entry ->
-                    val count = listFor(entry).size
-                    Card(
-                        modifier = Modifier.fillMaxWidth().clickable {
-                            tab = entry
-                            query = ""
-                        },
-                        shape = RoundedCornerShape(18.dp),
-                        border = BorderStroke(if (tab == entry && query.isBlank()) 2.dp else 1.dp, SwitcherGold)
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(14.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            Icon(entry.icon, contentDescription = null, tint = SwitcherGold)
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(entry.title, style = MaterialTheme.typography.titleSmall)
-                                Text(
-                                    entry.subtitle,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                            Text(count.toString(), style = MaterialTheme.typography.titleLarge)
+                item {
+                    ShopBlocks(
+                        SwitcherTab.entries.map { entry ->
+                            ShopBlock(
+                                entry.title, entry.picture, listFor(entry).size, entry.accent,
+                                selected = tab == entry && query.isBlank()
+                            )
                         }
+                    ) { index ->
+                        tab = SwitcherTab.entries[index]
+                        query = ""
                     }
                 }
                 item {
@@ -143,9 +129,15 @@ fun GroupSwitcherDialog(currentGroupId: String, onPick: (String) -> Unit, onDism
                 if (groupsLive.data != null && shown.isEmpty()) item { Text("No groups in this list yet") }
                 items(shown, key = { it.id }) { group ->
                     val isFavourite = group.id in favouriteIds
-                    Card(
-                        modifier = Modifier.fillMaxWidth().clickable { onPick(group.id) },
-                        border = if (group.id == currentGroupId) BorderStroke(1.dp, SwitcherGold) else null
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .glow(accentFor(group.id))
+                            .border(
+                                1.dp, if (group.id == currentGroupId) SwitcherGold else Color.Transparent,
+                                RoundedCornerShape(22.dp)
+                            )
+                            .clickable { onPick(group.id) }
                     ) {
                         Row(
                             modifier = Modifier.padding(12.dp),

@@ -142,3 +142,4 @@ account deletion, report/block, and Google Play Billing for selling coins.
 - The Menu, Games and Shop pages share the block design in ui/screens/ShopBlocks.kt (add a ShopBlock to add an entry). The Owner Panel block shows for the Owner only.
 - Crazy Knife (assets/games/knife_hit.html in a WebView): the WebView needs MATCH_PARENT layoutParams, otherwise the page has no height and only the blue background shows.
 - After a push, start the "Build APK" workflow: it does not run by itself.
+- Design rule: every page uses the block look from ui/screens/GlowViews.kt (glow(), BlockBadge, BlockTabs, SectionCard, PersonRow) and ShopBlocks.kt for menus. Use these for new pages; do not add plain Material cards or tab rows.

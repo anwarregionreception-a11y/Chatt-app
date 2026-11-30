@@ -19,6 +19,8 @@ import com.example.data.remote.WhiteEntry
 import com.example.domain.UserIds
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.flowOf
+import androidx.compose.ui.graphics.Color
+import androidx.compose.runtime.saveable.rememberSaveable
 
 /** Supervisors and their permissions, the blacklist and the whitelist of a group. */
 @Composable
@@ -58,6 +60,7 @@ fun GroupSettingsScreen(groupId: String, onBack: () -> Unit) {
         }
     }
 
+    var part by rememberSaveable { mutableIntStateOf(0) } // 0 supervisors, 1 blacklist, 2 whitelist
     var pickSupervisor by remember { mutableStateOf(false) }
     var addTo by remember { mutableStateOf<String?>(null) }
 
@@ -71,6 +74,9 @@ fun GroupSettingsScreen(groupId: String, onBack: () -> Unit) {
             return@ListPage
         }
 
+        item { BlockTabs(settingsParts, part) { part = it } }
+
+        if (part == 0) {
         item {
             Text("Supervisors", style = MaterialTheme.typography.titleMedium)
             Text(
@@ -91,8 +97,10 @@ fun GroupSettingsScreen(groupId: String, onBack: () -> Unit) {
             }
         }
 
+        }
+
+        if (part == 1) {
         item {
-            HorizontalDivider()
             Text("Blacklist", style = MaterialTheme.typography.titleMedium)
             Text(
                 "These users cannot enter the group for 15 days. They drop off when the time ends.",
@@ -125,8 +133,10 @@ fun GroupSettingsScreen(groupId: String, onBack: () -> Unit) {
             }
         }
 
+        }
+
+        if (part == 2) {
         item {
-            HorizontalDivider()
             Text("Whitelist", style = MaterialTheme.typography.titleMedium)
             Text(
                 "Permanent: they can come back even after a kick. After 3 kicks by supervisors " +
@@ -154,6 +164,7 @@ fun GroupSettingsScreen(groupId: String, onBack: () -> Unit) {
                     Text("Whitelist by User ID")
                 }
             }
+        }
         }
     }
 
@@ -237,6 +248,12 @@ fun GroupSettingsScreen(groupId: String, onBack: () -> Unit) {
         )
     }
 }
+
+private val settingsParts = listOf(
+    BlockTab("Supervisors", "\u2B50", Color(0xFFFFB300)),
+    BlockTab("Blacklist", "\u26D4", Color(0xFFFF5252)),
+    BlockTab("Whitelist", "\u2705", Color(0xFF4CD964))
+)
 
 @Composable
 private fun SupervisorCard(group: CloudGroup, supervisor: Supervisor, editable: Boolean) {

@@ -28,6 +28,7 @@ import com.example.ui.components.AuthorityBadgesRow
 import com.example.ui.components.LevelPill
 import com.example.ui.components.RolePill
 import com.example.ui.components.UserAvatar
+import androidx.compose.foundation.border
 
 @Composable
 fun MenuTab(
@@ -244,10 +245,7 @@ fun AuthorityGuideScreen(
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             item {
-                Card(
-                    shape = RoundedCornerShape(16.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
-                ) {
+                Box(modifier = Modifier.fillMaxWidth().glow(Color(0xFFFFB300), 0.35f)) {
                     Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text("Your Current Authority: Level $myLevel", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                         Text("Each level's aura shows behind your avatar in groups.", style = MaterialTheme.typography.bodySmall)
@@ -257,12 +255,15 @@ fun AuthorityGuideScreen(
             }
 
             items(AuthorityEngine.levelThresholds.reversed(), key = { it.level }) { item ->
-                Card(
-                    shape = RoundedCornerShape(16.dp),
-                    colors = CardDefaults.cardColors(
-                        containerColor = if (item.level == myLevel) MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.45f)
-                        else MaterialTheme.colorScheme.surface
-                    )
+                val mine = item.level == myLevel
+                val accent = if (mine) Color(0xFFFFB300) else accentFor("level ${item.level}")
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .glow(accent, if (mine) 0.4f else 0.18f)
+                        .border(
+                            1.5.dp, if (mine) accent else Color.Transparent, RoundedCornerShape(22.dp)
+                        )
                 ) {
                     Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Row(

@@ -11,6 +11,15 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.remote.StaffMember
 import com.example.data.remote.StaffRole
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.Color
+
+/** The picture and colour of a staff role's block. */
+private fun staffLook(role: StaffRole): Pair<String, Color> = when (role) {
+    StaffRole.MODERATOR -> "\uD83D\uDEE1\uFE0F" to Color(0xFF3AA8FF)
+    StaffRole.COP -> "\uD83D\uDC6E" to Color(0xFFFF5252)
+    StaffRole.MENTOR -> "\uD83C\uDF93" to Color(0xFF22C9A8)
+}
 
 /** Staff duties, contact and applications. Only the Owner appoints staff. */
 @Composable
@@ -32,22 +41,36 @@ fun SupportScreen(onBack: () -> Unit, onOpenChat: (String) -> Unit) {
         myRole?.let { item { Text("You are this app's ${it.title}.", color = MaterialTheme.colorScheme.primary) } }
         if (role == null) {
             if (myUid != com.example.data.local.AppConstants.OWNER_UID) item { SuggestionCard() }
-            items(StaffRole.entries.toList(), key = { it.name }) { entry ->
-                SectionCard {
-                    Text(entry.title, style = MaterialTheme.typography.titleLarge)
-                    Text(entry.duties, style = MaterialTheme.typography.bodyMedium)
-                    Button(onClick = { selected = entry }, modifier = Modifier.fillMaxWidth()) {
-                        Text("Contact ${entry.title}s")
+            item {
+                ShopBlocks(
+                    StaffRole.entries.map { entry ->
+                        val look = staffLook(entry)
+                        ShopBlock(
+                            entry.title, look.first, null, look.second,
+                            note = "Contact or apply", tag = "support_${entry.name.lowercase()}"
+                        )
                     }
+                ) { index -> selected = StaffRole.entries[index] }
+            }
+        } else {
+            item {
+                val look = staffLook(role)
+                SectionCard(accent = look.second) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        BlockBadge(look.first, look.second)
+                        Text(role.title, style = MaterialTheme.typography.titleLarge)
+                    }
+                    Text(role.duties, style = MaterialTheme.typography.bodyMedium)
                     if (myRole == null) {
-                        OutlinedButton(onClick = { applying = entry }, modifier = Modifier.fillMaxWidth()) {
-                            Text("Apply to become a ${entry.title}")
-                        }
+                        GlowButton(
+                            "Apply to become a ${role.title}", look.second, true, "support_apply"
+                        ) { applying = role }
                     }
                 }
             }
-        } else {
-            item { Text(role.duties, style = MaterialTheme.typography.bodyMedium) }
             val available: List<StaffMember> =
                 staff.data.orEmpty().filter { it.role == role && it.uid != myUid }
             if (staff.data == null) liveStatus(staff, "")

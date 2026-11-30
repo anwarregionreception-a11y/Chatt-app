@@ -164,18 +164,16 @@ fun LazyListScope.crownSection(
     }
     item {
         Text("Your coins: $coins", style = MaterialTheme.typography.bodySmall)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilterChip(
-                selected = !showMine,
-                onClick = { onShowMine(false) },
-                label = { Text("All crowns (${Crowns.shop.size})") }
-            )
-            FilterChip(
-                selected = showMine,
-                onClick = { onShowMine(true) },
-                label = { Text("My crowns (${Crowns.shop.count { it.id in mine }})") }
-            )
-        }
+        BlockTabs(
+            listOf(
+                BlockTab("All crowns (${Crowns.shop.size})", "\uD83D\uDC51", Color(0xFFFFB300)),
+                BlockTab(
+                    "My crowns (${Crowns.shop.count { it.id in mine }})", "\uD83C\uDF92",
+                    Color(0xFFA24BFF)
+                )
+            ),
+            if (showMine) 1 else 0
+        ) { onShowMine(it == 1) }
     }
     val list = if (showMine) Crowns.shop.filter { it.id in mine } else Crowns.shop
     if (list.isEmpty()) item { Text("You have no crowns yet.") }

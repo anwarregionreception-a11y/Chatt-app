@@ -114,42 +114,49 @@ fun <T> LazyListScope.liveStatus(live: Live<List<T>>, emptyText: String) {
 }
 
 @Composable
-fun SectionCard(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
-    Card(modifier = modifier.fillMaxWidth()) {
-        Column(
-            modifier = Modifier.padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-            content = content
-        )
-    }
+fun SectionCard(
+    modifier: Modifier = Modifier,
+    accent: Color = BlockAccent,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    Column(
+        modifier = modifier.fillMaxWidth().glow(accent).padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+        content = content
+    )
 }
 
+/** One entry of a list. With a [picture] it shows that in place of the person's initials. */
 @Composable
 fun PersonRow(
     name: String,
     subtitle: String,
     onClick: () -> Unit,
+    picture: String? = null,
+    accent: Color = accentFor(name),
     trailing: @Composable RowScope.() -> Unit = {}
 ) {
-    Card(modifier = Modifier.fillMaxWidth().clickable(onClick = onClick)) {
-        Row(
-            modifier = Modifier.padding(12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            UserAvatar(name, null, size = 40.dp)
-            Column(modifier = Modifier.weight(1f)) {
-                Text(name, style = MaterialTheme.typography.titleSmall)
-                if (subtitle.isNotBlank()) {
-                    Text(
-                        subtitle,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .glow(accent)
+            .clickable(onClick = onClick)
+            .padding(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        if (picture != null) BlockBadge(picture, accent) else UserAvatar(name, null, size = 40.dp)
+        Column(modifier = Modifier.weight(1f)) {
+            Text(name, style = MaterialTheme.typography.titleSmall)
+            if (subtitle.isNotBlank()) {
+                Text(
+                    subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
-            trailing()
         }
+        trailing()
     }
 }
 

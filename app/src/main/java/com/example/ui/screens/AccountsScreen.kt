@@ -11,6 +11,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.SavedAccount
+import androidx.compose.ui.graphics.Color
 
 fun accountSubtitle(account: SavedAccount): String = when {
     account.userId.isNotBlank() -> "ID: ${account.userId}"
@@ -47,8 +48,8 @@ fun AccountsScreen(onBack: () -> Unit) {
             }
         }
         item {
-            Button(onClick = viewModel::addAnotherAccount, modifier = Modifier.fillMaxWidth()) {
-                Text("Add another ID")
+            GlowButton("\u2795  Add another ID", Color(0xFF3AA8FF), true, "add_account") {
+                viewModel.addAnotherAccount()
             }
         }
         if (saved.none { it.uid == myUid }) {

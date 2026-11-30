@@ -44,10 +44,7 @@ fun RatingTab(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item {
-            Card(
-                shape = RoundedCornerShape(20.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
-            ) {
+            Box(modifier = Modifier.fillMaxWidth().glow(Color(0xFFFFB300), 0.35f)) {
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(18.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -66,7 +63,7 @@ fun RatingTab(
         }
 
         item {
-            Card(shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+            Box(modifier = Modifier.fillMaxWidth().glow(Color(0xFFFF4F9A))) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("Rate Millionaire", style = MaterialTheme.typography.titleMedium)
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -104,7 +101,7 @@ fun RatingTab(
         }
 
         items(ratings, key = { it.id }) { item ->
-            Card(shape = RoundedCornerShape(14.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+            Box(modifier = Modifier.fillMaxWidth().glow(accentFor(item.userName))) {
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         Text(item.userName, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
@@ -172,7 +169,7 @@ fun AdsTab(
         }
 
         item {
-            Card(shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+            Box(modifier = Modifier.fillMaxWidth().glow(Color(0xFFA24BFF), 0.28f)) {
                 Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                         Column {

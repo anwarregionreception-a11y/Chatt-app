@@ -12,6 +12,7 @@ import androidx.compose.ui.unit.dp
 import com.example.data.remote.Live
 import com.example.domain.AuthorityEngine
 import com.example.domain.Countries
+import androidx.compose.ui.graphics.Color
 
 private data class Rank(
     val id: String,
@@ -20,7 +21,15 @@ private data class Rank(
     val isGroup: Boolean = false
 )
 
-private val tabs = listOf("Coin Buyers", "Authority", "Groups", "App Review")
+private val tabs = listOf(
+    BlockTab("Coin Buyers", "\uD83D\uDCB0", Color(0xFFFFB300)),
+    BlockTab("Authority", "\uD83C\uDFC5", Color(0xFFFF7A29)),
+    BlockTab("Groups", "\uD83E\uDE90", Color(0xFF3AA8FF)),
+    BlockTab("App Review", "\u2B50", Color(0xFFFF4F9A))
+)
+
+private val medals = listOf("\uD83E\uDD47", "\uD83E\uDD48", "\uD83E\uDD49")
+private val medalColors = listOf(Color(0xFFFFC400), Color(0xFFB8C4D6), Color(0xFFD07A3A))
 
 /** Top 10 lists, plus the app review page. */
 @Composable
@@ -32,10 +41,8 @@ fun LeaderboardTab(
 ) {
     var tab by remember { mutableIntStateOf(0) }
     Column(modifier = modifier.fillMaxSize()) {
-        ScrollableTabRow(selectedTabIndex = tab, edgePadding = 8.dp) {
-            tabs.forEachIndexed { index, title ->
-                Tab(selected = tab == index, onClick = { tab = index }, text = { Text(title) })
-            }
+        Box(modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 12.dp)) {
+            BlockTabs(tabs, tab) { tab = it }
         }
         if (tab == 3) {
             reviews()
@@ -75,9 +82,13 @@ private fun TopTen(tab: Int, onOpenGroup: (String) -> Unit, onOpenProfile: (Stri
         liveStatus(ranks, "The list is empty")
         val list = ranks.data.orEmpty()
         items(list, key = { it.id }) { rank ->
+            val place = list.indexOf(rank)
             PersonRow(
-                name = "#${list.indexOf(rank) + 1}  ${rank.name}",
+                name = "#${place + 1}  ${rank.name}",
                 subtitle = rank.detail,
+                // Gold, silver and bronze for the first three
+                picture = medals.getOrNull(place),
+                accent = medalColors.getOrNull(place) ?: tabs[tab].accent,
                 onClick = {
                     if (rank.isGroup) onOpenGroup(rank.id) else onOpenProfile(rank.id, rank.name)
                 }

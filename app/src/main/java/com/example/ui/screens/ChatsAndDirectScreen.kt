@@ -33,6 +33,7 @@ import com.example.ui.FriendSearchState
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import androidx.compose.ui.graphics.Color
 
 @Composable
 fun ChatsTab(
@@ -97,39 +98,44 @@ fun ChatsTab(
                 )
             }
 
-            // Messages from the Owner, pinned
+            // The pinned entries as blocks: the Owner's messages first
             item {
-                PersonRow(
-                    name = "(System) Official",
-                    subtitle = "Messages and notifications from the Owner",
-                    onClick = onOpenSystemInbox
-                ) {
-                    Icon(Icons.Filled.Shield, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                }
-            }
-
-            if (complaints.isNotEmpty()) {
-                item {
-                    val fresh = complaints.count { it.status == "open" }
-                    PersonRow(
-                        name = "(System)",
-                        subtitle = "Kick complaints" + if (fresh > 0) " \u2022 $fresh new" else "",
-                        onClick = { showComplaints = true }
-                    ) {
-                        Icon(Icons.Filled.Gavel, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                    }
-                }
-            }
-
-            // Suggestions of users arrive in the Owner's inbox
-            if (currentUser.id == AppConstants.OWNER_UID) {
-                item {
-                    PersonRow(
-                        name = "\uD83D\uDCE5 Suggestions Box",
-                        subtitle = "Suggestions from users",
-                        onClick = onOpenSuggestions
-                    )
-                }
+                val fresh = complaints.count { it.status == "open" }
+                val entries = listOfNotNull(
+                    ChatEntry(
+                        ShopBlock(
+                            "(System) Official", "\uD83D\uDCE2", null, Color(0xFFFFB300),
+                            "From the Owner", "chat_official"
+                        ),
+                        onOpenSystemInbox
+                    ),
+                    ChatEntry(
+                        ShopBlock(
+                            "Find Friends", "\uD83D\uDD0D", null, Color(0xFF3AA8FF),
+                            "ID, name or email", "chat_find"
+                        )
+                    ) { showAddFriendDialog = true },
+                    if (complaints.isNotEmpty()) {
+                        ChatEntry(
+                            ShopBlock(
+                                "(System)", "\u2696\uFE0F", null, Color(0xFFFF5252),
+                                if (fresh > 0) "$fresh new complaints" else "Kick complaints",
+                                "chat_complaints"
+                            )
+                        ) { showComplaints = true }
+                    } else null,
+                    // Suggestions of users arrive in the Owner's inbox
+                    if (currentUser.id == AppConstants.OWNER_UID) {
+                        ChatEntry(
+                            ShopBlock(
+                                "Suggestions Box", "\uD83D\uDCE5", null, Color(0xFF22C9A8),
+                                "From users", "chat_suggestions"
+                            ),
+                            onOpenSuggestions
+                        )
+                    } else null
+                )
+                ShopBlocks(entries.map { it.block }) { index -> entries[index].open() }
             }
 
             // Incoming Friend Requests
@@ -144,10 +150,7 @@ fun ChatsTab(
                 items(incomingRequests, key = { it.id }) { req ->
                     val sender = allUsers.firstOrNull { it.id == req.requestedBy }
                     if (sender != null) {
-                        Card(
-                            shape = RoundedCornerShape(14.dp),
-                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
-                        ) {
+                        Box(modifier = Modifier.fillMaxWidth().glow(Color(0xFF4CD964))) {
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -183,10 +186,7 @@ fun ChatsTab(
 
             if (friends.isEmpty()) {
                 item {
-                    Card(
-                        shape = RoundedCornerShape(16.dp),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
-                    ) {
+                    Box(modifier = Modifier.fillMaxWidth().glow(BlockAccent)) {
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -216,13 +216,12 @@ fun ChatsTab(
                             (it.senderId == friend.id && it.receiverId == currentUser.id)
                     }
                     val level = AuthorityEngine.getLevel(friend.authorityCoins)
-                    Card(
+                    Box(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .glow(accentFor(friend.id))
                             .clickable { onOpenDirectChat(friend.id) }
-                            .testTag("friend_chat_${friend.id}"),
-                        shape = RoundedCornerShape(16.dp),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                            .testTag("friend_chat_${friend.id}")
                     ) {
                         Row(
                             modifier = Modifier.padding(14.dp),
@@ -554,3 +553,6 @@ fun UserProfileModal(
 fun formatTime(ts: Long): String {
     return SimpleDateFormat("hh:mm a", Locale.getDefault()).format(Date(ts))
 }
+
+/** A pinned block of the chat page and what tapping it does. */
+private class ChatEntry(val block: ShopBlock, val open: () -> Unit)

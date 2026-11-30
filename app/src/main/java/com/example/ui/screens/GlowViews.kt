@@ -18,6 +18,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.border
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.Dp
 
 /* Parts in the look of the Shop blocks, shared by the games and the Owner panel. */
 
@@ -79,6 +85,76 @@ fun GlowButton(text: String, accent: Color, enabled: Boolean, tag: String, onCli
                 fontWeight = FontWeight.Bold,
                 textAlign = TextAlign.Center
             )
+        }
+    }
+}
+
+/** The usual colour of a card, and the colours that list rows take turns with. */
+val BlockAccent = Color(0xFF5C7CFF)
+
+private val accents = listOf(
+    Color(0xFF3AA8FF), Color(0xFF22C9A8), Color(0xFFFF4F9A), Color(0xFFA24BFF),
+    Color(0xFFFFB300), Color(0xFF4CD964), Color(0xFF5C7CFF), Color(0xFFFF7A29)
+)
+
+/** A colour that stays the same for the same name or id. */
+fun accentFor(key: String): Color = accents[(key.hashCode() and Int.MAX_VALUE) % accents.size]
+
+/** The glowing rounded background of a block. */
+fun Modifier.glow(accent: Color, strength: Float = 0.2f): Modifier = this
+    .clip(RoundedCornerShape(22.dp))
+    .background(Brush.verticalGradient(listOf(lerp(BlockDark, accent, strength), BlockDark)))
+
+/** A picture in a coloured ring, as on the menu blocks. */
+@Composable
+fun BlockBadge(picture: String, accent: Color, size: Dp = 46.dp) {
+    Surface(
+        shape = CircleShape,
+        color = accent.copy(alpha = 0.22f),
+        border = BorderStroke(1.5.dp, accent)
+    ) {
+        Box(modifier = Modifier.size(size), contentAlignment = Alignment.Center) {
+            Text(picture, fontSize = (size.value * 0.46f).sp)
+        }
+    }
+}
+
+/** One choice of [BlockTabs]. */
+data class BlockTab(val title: String, val picture: String, val accent: Color)
+
+/** Small blocks side by side that switch between the parts of a page. */
+@Composable
+fun BlockTabs(tabs: List<BlockTab>, selected: Int, onSelect: (Int) -> Unit) {
+    Row(
+        modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Max).selectableGroup(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        tabs.forEachIndexed { index, tab ->
+            val chosen = index == selected
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .glow(tab.accent, if (chosen) 0.45f else 0.1f)
+                    .border(
+                        1.5.dp, if (chosen) tab.accent else Color.Transparent, RoundedCornerShape(22.dp)
+                    )
+                    .selectable(selected = chosen, role = Role.Tab) { onSelect(index) }
+                    .padding(vertical = 10.dp, horizontal = 4.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                BlockBadge(tab.picture, tab.accent, 38.dp)
+                Text(
+                    tab.title,
+                    color = if (chosen) Color.White else Color.White.copy(alpha = 0.65f),
+                    fontWeight = if (chosen) FontWeight.Bold else FontWeight.Normal,
+                    fontSize = 11.sp,
+                    lineHeight = 14.sp,
+                    textAlign = TextAlign.Center,
+                    maxLines = 2
+                )
+            }
         }
     }
 }

@@ -32,14 +32,13 @@ fun LazyListScope.giftSection(
     onDelete: (OwnedGift) -> Unit
 ) {
     item {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilterChip(selected = !showMine, onClick = { onShowMine(false) }, label = { Text("Shop") })
-            FilterChip(
-                selected = showMine,
-                onClick = { onShowMine(true) },
-                label = { Text("My Gifts (${mine.data?.size ?: 0})") }
-            )
-        }
+        BlockTabs(
+            listOf(
+                BlockTab("Gift Shop", "\uD83C\uDF81", Color(0xFFFF4F9A)),
+                BlockTab("My Gifts (${mine.data?.size ?: 0})", "\uD83C\uDF92", Color(0xFFA24BFF))
+            ),
+            if (showMine) 1 else 0
+        ) { onShowMine(it == 1) }
     }
     if (!showMine) {
         item { Text("Your coins: $coins", style = MaterialTheme.typography.bodySmall) }

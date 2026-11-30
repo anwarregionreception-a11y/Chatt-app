@@ -18,6 +18,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.border
 
 /**
  * One block of the Shop, Games or Menu page. The small line under the title is [note], or else
@@ -29,7 +30,8 @@ data class ShopBlock(
     val count: Int?,
     val accent: Color,
     val note: String? = null,
-    val tag: String? = null
+    val tag: String? = null,
+    val selected: Boolean = false
 )
 
 /** The blocks two in a row (a last single one is wide); [onOpen] gets the tapped position. */
@@ -57,6 +59,7 @@ private fun Block(block: ShopBlock, modifier: Modifier, onClick: () -> Unit) {
             .background(
                 Brush.verticalGradient(listOf(block.accent.copy(alpha = 0.28f), Color(0xFF151520)))
             )
+            .border(2.dp, if (block.selected) block.accent else Color.Transparent, shape)
             .clickable(onClick = onClick)
             .padding(vertical = 18.dp, horizontal = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,

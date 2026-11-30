@@ -67,41 +67,36 @@ fun OnlineGroupsTab(onOpenGroup: (String) -> Unit, modifier: Modifier = Modifier
         ) {
             liveStatus(live, "No groups yet. Create one below.")
             items(groups, key = { it.id }) { group ->
-                Card(
+                val accent = accentFor(group.id)
+                Row(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .glow(accent, 0.28f)
                         .clickable { onOpenGroup(group.id) }
                         .testTag("group_card_${group.id}")
+                        .padding(14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Row(
-                        modifier = Modifier.padding(14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Icon(
-                            if (group.isPublic) Icons.Filled.Public else Icons.Filled.Lock,
-                            contentDescription = if (group.isPublic) "Public" else "Private",
-                            tint = MaterialTheme.colorScheme.primary
+                    BlockBadge(if (group.isPublic) "\uD83E\uDE90" else "\uD83D\uDD12", accent, 56.dp)
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(group.name, style = MaterialTheme.typography.titleMedium)
+                        if (group.description.isNotBlank()) {
+                            Text(group.description, style = MaterialTheme.typography.bodySmall, maxLines = 2)
+                        }
+                        Text(
+                            (if (group.isPublic) "Public" else "Private") +
+                                " • ${group.memberCount} members" +
+                                if (group.ownerUid == AppConstants.OWNER_UID) " • Owner's group" else "",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(group.name, style = MaterialTheme.typography.titleMedium)
-                            if (group.description.isNotBlank()) {
-                                Text(group.description, style = MaterialTheme.typography.bodySmall, maxLines = 2)
-                            }
+                        if (room?.groupId == group.id) {
                             Text(
-                                (if (group.isPublic) "Public" else "Private") +
-                                    " • ${group.memberCount} members" +
-                                    if (group.ownerUid == AppConstants.OWNER_UID) " • Owner's group" else "",
+                                "\u25CF You are online here",
                                 style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                color = MaterialTheme.colorScheme.primary
                             )
-                            if (room?.groupId == group.id) {
-                                Text(
-                                    "\u25CF You are online here",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.primary
-                                )
-                            }
                         }
                     }
                 }

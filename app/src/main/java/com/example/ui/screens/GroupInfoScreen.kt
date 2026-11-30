@@ -17,8 +17,14 @@ import com.example.data.remote.DAY_MS
 import com.example.data.remote.Live
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.flowOf
+import androidx.compose.ui.graphics.Color
 
 private val WeatherChoices = listOf("simple" to "Simple", "snow" to "Snow", "rain" to "Rain")
+private val WeatherBlocks = listOf(
+    BlockTab("Simple", "\uD83C\uDF24\uFE0F", Color(0xFFFFB300)),
+    BlockTab("Snow", "\u2744\uFE0F", Color(0xFF8FD8FF)),
+    BlockTab("Rain", "\uD83C\uDF27\uFE0F", Color(0xFF3A7BFF))
+)
 
 /** Group details and settings. Everyone can favourite; the group owner can customise. */
 @Composable
@@ -80,9 +86,9 @@ fun GroupInfoScreen(
                 if (group.description.isNotBlank()) Text(group.description)
                 HorizontalDivider()
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                    StatBlock("Members", group.memberCount.toString())
-                    StatBlock("Favourites", group.favoriteCount.toString())
-                    StatBlock("Online", online?.toString() ?: "...")
+                    GroupNumber("Members", group.memberCount.toString())
+                    GroupNumber("Favourites", group.favoriteCount.toString())
+                    GroupNumber("Online", online?.toString() ?: "...")
                 }
                 HorizontalDivider()
                 Text(
@@ -106,15 +112,55 @@ fun GroupInfoScreen(
             }
         }
 
+        // Everything that can be done with this group, as blocks
         item {
-            Button(
-                onClick = {
+            val entries = listOfNotNull(
+                GroupEntry(
+                    ShopBlock(
+                        "Favourite", if (isFavourite) "\u2764\uFE0F" else "\uD83E\uDD0D", null,
+                        Color(0xFFFF4F9A), if (isFavourite) "Tap to remove" else "Tap to add",
+                        "group_favourite", selected = isFavourite
+                    )
+                ) {
                     viewModel.runAction { uid ->
                         viewModel.store.setFavorite(group.id, group.name, uid, add = !isFavourite)
                     }
                 },
-                modifier = Modifier.fillMaxWidth()
-            ) { Text(if (isFavourite) "Remove from Favourites" else "Add to Favourites") }
+                if (manages || amSupervisor) {
+                    GroupEntry(
+                        ShopBlock(
+                            "Group Settings", "\u2699\uFE0F", null, Color(0xFF8FA3B8),
+                            "Supervisors and lists", "group_settings"
+                        )
+                    ) { onOpenSettings(group.id) }
+                } else null,
+                if (manages) {
+                    GroupEntry(
+                        ShopBlock(
+                            "Edit Info", "\u270F\uFE0F", null, Color(0xFF3AA8FF),
+                            "Name and description", "group_edit"
+                        )
+                    ) { showEdit = true }
+                } else null,
+                if (manages) {
+                    GroupEntry(
+                        ShopBlock(
+                            "Buy Background", "\uD83D\uDDBC\uFE0F", null, Color(0xFFA24BFF),
+                            "Shop", "group_shop"
+                        )
+                    ) { onOpenShop(group.id) }
+                } else null,
+                if (manages) {
+                    GroupEntry(
+                        ShopBlock(
+                            "My Backgrounds", "\uD83D\uDDC2\uFE0F", null, Color(0xFF22C9A8),
+                            if (showMine) "Tap to close" else "Use a bought one",
+                            "group_backgrounds", selected = showMine
+                        )
+                    ) { showMine = !showMine }
+                } else null
+            )
+            ShopBlocks(entries.map { it.block }) { index -> entries[index].open() }
         }
 
         item {
@@ -124,46 +170,19 @@ fun GroupInfoScreen(
             }
         }
 
-        if (manages || amSupervisor) {
-            item {
-                Button(onClick = { onOpenSettings(group.id) }, modifier = Modifier.fillMaxWidth()) {
-                    Text("Group Settings (Supervisor, Blacklist, Whitelist)")
-                }
-            }
-        }
-
         if (manages) {
             item {
-                SectionCard {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Weather (free)", style = MaterialTheme.typography.titleSmall)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        WeatherChoices.forEach { (key, label) ->
-                            FilterChip(
-                                selected = group.weather == key,
-                                onClick = {
-                                    viewModel.runAction("Weather changed") {
-                                        viewModel.store.setWeather(group.id, key)
-                                    }
-                                },
-                                label = { Text(label) }
-                            )
+                    BlockTabs(
+                        WeatherBlocks,
+                        WeatherChoices.indexOfFirst { it.first == group.weather }.coerceAtLeast(0)
+                    ) { index ->
+                        val key = WeatherChoices[index].first
+                        viewModel.runAction("Weather changed") {
+                            viewModel.store.setWeather(group.id, key)
                         }
                     }
-                }
-            }
-            item {
-                OutlinedButton(onClick = { showEdit = true }, modifier = Modifier.fillMaxWidth()) {
-                    Text("Edit Group Info")
-                }
-            }
-            item {
-                Button(onClick = { onOpenShop(group.id) }, modifier = Modifier.fillMaxWidth()) {
-                    Text("Buy Background")
-                }
-            }
-            item {
-                OutlinedButton(onClick = { showMine = !showMine }, modifier = Modifier.fillMaxWidth()) {
-                    Text(if (showMine) "Close My Backgrounds" else "My Backgrounds")
                 }
             }
             if (showMine) {
@@ -272,7 +291,7 @@ fun GroupInfoScreen(
 }
 
 @Composable
-private fun StatBlock(label: String, value: String) {
+private fun GroupNumber(label: String, value: String) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Text(value, style = MaterialTheme.typography.titleLarge)
         Text(label, style = MaterialTheme.typography.labelMedium)
@@ -281,3 +300,6 @@ private fun StatBlock(label: String, value: String) {
 
 fun daysLeft(purchase: BgPurchase, now: Long): Long =
     ((purchase.until - now + DAY_MS - 1L) / DAY_MS).coerceAtLeast(0L)
+
+/** A block of the group page and what tapping it does. */
+private class GroupEntry(val block: ShopBlock, val open: () -> Unit)

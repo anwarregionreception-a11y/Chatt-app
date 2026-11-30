@@ -10,6 +10,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.Alignment
 
 private val questions = listOf(
     "What is the Millionaire app?" to
@@ -71,20 +72,24 @@ fun FaqScreen(onBack: () -> Unit) {
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             items(questions, key = { it.first }) { (question, answer) ->
-                Card(
+                val open = openQuestion == question
+                val accent = accentFor(question)
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clickable { openQuestion = if (openQuestion == question) null else question }
+                        .glow(accent, if (open) 0.35f else 0.18f)
+                        .clickable { openQuestion = if (open) null else question }
+                        .padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Column(
-                        modifier = Modifier.padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        Text(question, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
-                        if (openQuestion == question) {
-                            Text(answer, style = MaterialTheme.typography.bodyMedium)
-                        }
+                        BlockBadge(if (open) "\uD83D\uDCA1" else "\u2753", accent, 40.dp)
+                        Text(question, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
                     }
+                    if (open) Text(answer, style = MaterialTheme.typography.bodyMedium)
                 }
             }
         }

@@ -38,7 +38,7 @@ private val BlackGoldColorScheme = darkColorScheme(
     surfaceContainerLow = Color(0xFF0F0F0F),
     surfaceContainer = BlackSurface,
     surfaceContainerHigh = Color(0xFF171717),
-    surfaceContainerHighest = BlackRaised,
+    surfaceContainerHighest = BlockNavy,
     outline = BorderGold,
     outlineVariant = DeepGold,
     error = Color(0xFFF87171),
@@ -50,7 +50,7 @@ private val BlackGoldColorScheme = darkColorScheme(
 
 val RaabtaShapes = Shapes(
     small = RoundedCornerShape(10.dp),
-    medium = RoundedCornerShape(16.dp),
+    medium = RoundedCornerShape(22.dp),
     large = RoundedCornerShape(22.dp)
 )
 
