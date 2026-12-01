@@ -10,7 +10,8 @@ fun GamesScreen(
     onBack: () -> Unit,
     onOpenSpin: () -> Unit,
     onOpenKnife: () -> Unit,
-    onOpenLottery: () -> Unit
+    onOpenLottery: () -> Unit,
+    onOpenCannon: () -> Unit
 ) {
     ListPage(title = "Games", onBack = onBack) {
         item {
@@ -27,20 +28,26 @@ fun GamesScreen(
                     ShopBlock(
                         "Lottery", "", null, Color(0xFFFFC94A),
                         note = "Win up to 500", tag = "game_lottery", art = { LotteryIcon() }
+                    ),
+                    ShopBlock(
+                        "Cannon", "\uD83D\uDCA3", null, Color(0xFFB07CFF),
+                        note = "Win gifts", tag = "game_cannon"
                     )
                 )
             ) { index ->
                 when (index) {
                     0 -> onOpenSpin()
                     1 -> onOpenKnife()
-                    else -> onOpenLottery()
+                    2 -> onOpenLottery()
+                    else -> onOpenCannon()
                 }
             }
         }
         item {
             Text(
                 "Crazy Knife: one token per game. Pass levels and collect coins before your knife hits another.\n" +
-                    "Lottery: choose Left or Right line by line and take your coins before a wrong choice.",
+                    "Lottery: choose Left or Right line by line and take your coins before a wrong choice.\n" +
+                    "Cannon: buy cannon balls, aim at the barrels and win what they hold.",
                 style = MaterialTheme.typography.bodySmall
             )
         }

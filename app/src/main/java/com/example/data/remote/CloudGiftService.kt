@@ -169,6 +169,13 @@ class CloudGiftService {
         withTimeout(CLOUD_TIMEOUT_MS * 2) {
             val sold = sales.whereEqualTo("itemId", id).limit(1).get().await()
             check(sold.isEmpty) { "This gift has been bought. It cannot be deleted, only disabled." }
+            val cannon = db.collection("cannonConfig").document("main").get(Source.SERVER).await()
+            val inBarrels = listOf("barrel", "armored", "goldArmored").any { list ->
+                (cannon.get(list) as? List<*>).orEmpty().any { (it as? Map<*, *>)?.get("id") == id }
+            }
+            check(!inBarrels) { "This gift is in the Cannon barrels. Remove it there first." }
+            val won = owned.whereEqualTo("itemId", id).limit(1).get().await()
+            check(won.isEmpty) { "Someone has this gift. It cannot be deleted, only disabled." }
             shop.document(id).delete().await()
             Unit
         }

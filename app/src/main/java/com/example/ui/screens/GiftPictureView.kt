@@ -163,7 +163,7 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.sparkle(
     drawPath(star, color)
 }
 
-private fun pictureOf(gift: LiveGift): Int = when (gift.id) {
+internal fun pictureOf(gift: LiveGift): Int = when (gift.id) {
     "live_midnight_rose" -> R.drawable.gift_midnight_rose
     "live_sunrise_tulips" -> R.drawable.gift_sunrise_tulips
     "live_sky_hearts" -> R.drawable.gift_sky_hearts

@@ -1,0 +1,738 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>Cannon</title>
+<style>
+:root{color-scheme:dark;--bg:#111a2b;--bar:#1b2942;--card:#2a3b5a;--line:#33476a;--gold:#ffc64b;--mint:#70e4c1;--muted:#a3b4cc;--ink:#f4f7fc;--side-l:max(16px,env(safe-area-inset-left,0px));--side-r:max(16px,env(safe-area-inset-right,0px))}
+*{box-sizing:border-box}
+html,body{margin:0;background:#0b111d}
+body{color:var(--ink);font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+[hidden]{display:none!important}
+button{font:inherit;color:inherit;cursor:pointer;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+button:disabled{opacity:.35;cursor:default}
+button:active:not(:disabled){transform:scale(.96)}
+button:focus-visible,input:focus-visible{outline:2px solid var(--gold);outline-offset:1px}
+.app{max-width:760px;margin:auto;height:100vh;height:100dvh;min-height:480px;display:flex;flex-direction:column;background:var(--bg);overflow:hidden;position:relative}
+.pad{padding-left:var(--side-l);padding-right:var(--side-r)}
+
+.top{position:relative;display:flex;align-items:center;justify-content:space-between;background:var(--bar);padding-top:7px;padding-bottom:7px}
+.title{font-size:19px;font-weight:800;line-height:1.2}
+.sub{font-size:11px;color:var(--muted)}
+.icon{border:0;background:none;font-size:22px;font-weight:900;width:40px;height:36px;border-radius:10px}
+.rules{position:absolute;top:100%;left:0;right:0;z-index:20;box-shadow:0 10px 18px #0009;background:#223351;font-size:12px;line-height:1.5;color:#d8e2f1;padding-top:10px;padding-bottom:10px;border-bottom:1px solid var(--line)}
+.stats button{border:0;background:none;padding:0}
+.stats{display:grid;grid-template-columns:repeat(5,1fr);background:#16223a;border-top:1px solid var(--line);border-bottom:1px solid var(--line);padding-top:4px;padding-bottom:4px;text-align:center}
+.stats b{display:block;font-size:14px;color:var(--gold);line-height:1.2}
+.stats span{display:block;font-size:9px;color:var(--muted);letter-spacing:.3px}
+
+.feed{flex:1;min-height:56px;overflow-y:auto;padding-top:8px;padding-bottom:8px;background:radial-gradient(circle at 20% 30%,#1a2842 0 2px,transparent 3px) 0 0/46px 52px,radial-gradient(circle at 70% 70%,#1d2c47 0 5px,transparent 6px) 0 0/90px 76px,var(--bg)}
+.msg{display:flex;gap:9px;margin-bottom:9px;align-items:flex-start}
+.msg .pic{flex:none;width:36px;height:36px;border-radius:50%;overflow:hidden;background:#caa23c}
+.msg .pic svg{display:block;width:100%;height:100%}
+.msg .pic img{display:block;width:100%;height:100%}
+.msg .who{font-size:12px;font-weight:800;color:#b9c8e4}
+.msg .who small{font-weight:400;color:#7788a5;margin-left:6px;font-size:10px}
+.msg .act{font-size:13px;font-style:italic;color:var(--muted);overflow-wrap:anywhere}
+.msg .text{font-size:13px;line-height:1.4;overflow-wrap:anywhere}
+.msg .bubble{background:var(--card);border-radius:4px 14px 14px 14px;padding:7px 11px 8px;min-width:0;max-width:100%}
+.sys{text-align:center;font-size:12px;color:var(--muted);margin:2px 0 9px}
+
+.stage{position:relative;height:256px;flex:none;overflow:hidden;background:#2c6f8e}
+.stage .back{position:absolute;inset:0;width:100%;height:100%}
+.view{position:absolute;inset:0}
+.barrels{position:absolute;width:240px;height:164px;top:64px;left:max(34px,calc(50% - 140px))}
+.barrel{position:absolute;width:58px;height:58px;transition:left .42s ease-in,top .34s ease-in}
+.barrel svg{display:block;width:100%;height:100%;filter:drop-shadow(0 3px 3px #06101c99)}
+.barrel small{position:absolute;left:50%;bottom:2px;transform:translateX(-50%);font-size:9px;font-weight:900;line-height:1;background:#1b1008cc;color:#ffe4aa;border-radius:6px;padding:2px 5px}
+.crate{position:absolute;left:0;top:44px;width:26px;height:196px;z-index:4}
+.lamp{position:absolute;right:14px;top:0;width:36px;height:112px;z-index:3}
+.lamp .glow{fill:#ff3b30;filter:drop-shadow(0 0 7px #ff3b30);transition:fill .2s}
+.lamp.green .glow{fill:#38e667;filter:drop-shadow(0 0 7px #38e667)}
+.barrel.aimed svg{filter:drop-shadow(0 0 7px #fff07a) drop-shadow(0 0 2px #fff07a)}
+.burst{position:absolute;width:58px;height:58px;pointer-events:none;z-index:5}
+.burst:before{content:"";position:absolute;inset:4px;border-radius:50%;border:5px solid #ffd34e;box-shadow:0 0 18px 6px #ff7a2f;animation:boom .55s ease-out forwards}
+.burst svg{position:absolute;inset:8px;width:42px;height:42px;animation:rise .85s ease-out forwards}
+@keyframes boom{from{transform:scale(.2);opacity:1}to{transform:scale(1.45);opacity:0}}
+@keyframes rise{0%{transform:scale(.5)}45%{transform:translateY(-14px) scale(1.15);opacity:1}100%{transform:translateY(-34px) scale(.9);opacity:0}}
+#pathSvg{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:4}
+#pathline{display:none;fill:none;stroke:#fff4a6;stroke-width:3;stroke-dasharray:7 6;stroke-linecap:round;filter:drop-shadow(0 0 3px #ffb41e)}
+#pathline.visible{display:block}
+.ball-fly{position:absolute;left:0;top:0;width:24px;height:24px;margin:-12px 0 0 -12px;border-radius:50%;z-index:6;pointer-events:none}
+.ball-fly.gold{background:radial-gradient(circle at 35% 30%,#fff7c2,#ffc62e 45%,#8a5a00);box-shadow:0 0 14px #ffd34e}
+.ball-fly.fire{background:radial-gradient(circle at 35% 30%,#fff1b0,#ff7a1f 45%,#9c1600);box-shadow:0 0 18px 5px #ff5a1f}
+.ball-fly.explosive{background:radial-gradient(circle at 35% 30%,#8f9bad,#2c3442 50%,#07090d);box-shadow:0 0 12px 3px #ff3b6b}
+.deck{position:absolute;inset:0}
+.deck.moving{touch-action:none;cursor:ew-resize}
+.player{position:absolute;bottom:30px;left:0;width:130px;height:170px;transition:transform .3s,filter .3s;filter:brightness(.78);pointer-events:none}
+.player.shown{filter:none;z-index:3}
+.player .tag{position:absolute;left:78px;top:6px;transform:translateX(-50%);background:#060b14b3;border-radius:8px;padding:1px 7px;font-size:10px;font-weight:800;white-space:nowrap}
+.player.me .tag{background:#a66b17}
+.flag{position:absolute;bottom:28px;left:0;width:34px;height:132px;transition:transform .3s;z-index:4;pointer-events:none}
+.player .man{position:absolute;left:78px;bottom:4px;height:142px;width:auto;max-width:none;transform:translateX(-50%)}
+.player .gun{position:absolute;left:4px;bottom:0;width:112px;height:72px;overflow:visible}
+.player .tube{transform-origin:76px 38px;transition:transform .25s}
+.player.recoil .gun{animation:recoil .4s ease-out}
+.player.recoil .gun .flash{animation:flash .5s ease-out}
+@keyframes recoil{30%{transform:translateX(12px)}}
+@keyframes flash{0%,100%{opacity:0}20%{opacity:1}}
+.flash{opacity:0}
+.switch{position:absolute;top:6px;left:var(--side-l);right:var(--side-r);display:flex;align-items:center;justify-content:center;gap:8px;z-index:8;pointer-events:none}
+.switch button{pointer-events:auto;border:0;background:#060b14d9;width:36px;height:36px;border-radius:50%;font-size:20px;line-height:1;font-weight:900;flex:none}
+.switch .label{background:#060b14d9;border-radius:14px;padding:4px 12px;text-align:center;width:150px;height:40px;overflow:hidden}
+.switch .label b{display:block;font-size:13px;line-height:1.25;white-space:nowrap}
+.switch .label small{display:block;font-size:10px;color:var(--muted);white-space:nowrap}
+.switch #myCannon{margin-left:4px;font-size:16px}
+.adjust{display:flex;justify-content:center;gap:8px;background:var(--bar);padding-top:6px;flex:none}
+.adjust button{flex:1;max-width:140px;border:0;border-radius:18px;background:#35507a;height:38px;font-weight:900;font-size:14px;padding:0 8px;user-select:none;-webkit-user-select:none}
+.adjust #adjDone{background:#a66b17}
+.banner{position:absolute;top:122px;left:50%;transform:translateX(-50%);width:max-content;max-width:calc(100% - 40px);background:#060b14ee;border:1px solid var(--gold);border-radius:14px;padding:9px 15px;text-align:center;font-size:13px;font-weight:800;z-index:10;pointer-events:none}
+.chip{position:absolute;bottom:4px;background:#060b14c7;border-radius:9px;padding:3px 8px;font-size:10px;font-weight:800;z-index:7}
+#turnState{left:var(--side-l)}#angleLabel{right:var(--side-r)}
+
+.chat{display:flex;align-items:center;gap:8px;background:var(--bar);border-top:1px solid var(--line);padding-top:6px;padding-bottom:max(8px,env(safe-area-inset-bottom,0px))}
+.chat span{flex:1;min-width:0;font-size:12px;color:var(--muted)}
+.chat #shopBtn{flex:none;border:0;border-radius:20px;background:#35507a;height:40px;padding:0 16px;font-weight:900;font-size:13px}
+#menuHand{position:relative;flex:none;border:0;border-radius:50%;width:44px;height:44px;font-size:22px;background:linear-gradient(180deg,#e4a936,#a96817)}
+#menuHand.armed{background:linear-gradient(180deg,#2da982,#17674f);box-shadow:0 0 0 3px #38e66788}
+.shade{position:absolute;inset:0;background:#000a;z-index:30;display:flex;flex-direction:column;justify-content:flex-end}
+.sheet{background:#303a52;border-radius:22px 22px 0 0;max-height:88%;display:flex;flex-direction:column;padding-bottom:max(8px,env(safe-area-inset-bottom,0px))}
+.handle{width:44px;height:5px;border-radius:3px;background:#a3b4cc;margin:10px auto 4px;flex:none}
+.sheet h2{margin:6px 0 4px;font-size:18px;color:#ffd53f;flex:none}
+.items{overflow-y:auto}
+.item{display:flex;align-items:center;gap:16px;width:100%;border:0;background:none;text-align:left;padding-top:11px;padding-bottom:11px;font-size:15px}
+.item i{font-style:normal;width:24px;text-align:center;flex:none;filter:grayscale(1) brightness(1.4)}
+.item.none{color:#8b97b0}
+.flame{position:absolute;width:58px;height:58px;pointer-events:none;z-index:5}
+.flame svg{width:100%;height:100%;overflow:visible;transform-origin:50% 85%;animation:flicker .22s ease-in-out infinite alternate;filter:drop-shadow(0 0 8px #ff7a1f)}
+.flame .f1{opacity:.78}.flame .f2{opacity:.85}
+@keyframes flicker{from{transform:scale(1.02,.94)}to{transform:scale(.94,1.16)}}
+.sheet p{margin:0;padding-top:4px;padding-bottom:5px;font-size:13px;line-height:1.5;color:#dbe5f5}
+.sheet p.note{font-size:11px;color:var(--muted)}.sheet p.empty{padding:0;grid-column:1/-1;color:var(--muted)}
+.sheet h3{margin:10px 0 6px;font-size:13px;color:#ffd53f}
+.pic60{width:44px;height:44px;flex:none}.pic60 svg{display:block;width:100%;height:100%}.pic60.big{width:64px;height:64px}
+.grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;padding-bottom:6px}
+.tile{display:flex;flex-direction:column;align-items:center;text-align:center;gap:2px;min-width:0}
+.tile b{font-size:11px;line-height:1.2;overflow-wrap:anywhere}.tile small{font-size:9px;line-height:1.2;color:var(--muted)}
+.choice{border:1px solid #4a5878;border-radius:12px;background:#26304a;padding:6px 3px;min-width:0}
+.info-head{display:flex;gap:16px;align-items:center;font-size:13px;line-height:1.55}.info-head img{height:130px}.info-head b{font-size:17px}.info-head .auth{color:#ffd53f;font-weight:900;font-size:16px}
+.special{display:grid;grid-template-columns:1fr 1fr;gap:10px;padding-top:4px;padding-bottom:6px}
+.card{display:flex;flex-direction:column;align-items:center;text-align:center;gap:5px;background:#26405a;border-radius:14px;padding:12px 6px;min-width:0}
+.card b{font-size:13px}.card small{font-size:10px;color:#c2d3ea;line-height:1.35}.card small.names{color:var(--muted);font-size:9px}
+.mini{display:grid;grid-template-columns:repeat(4,30px);gap:4px;justify-content:center}.mini span,.mini svg{display:block;width:30px;height:30px}
+.offer{display:flex;align-items:center;gap:10px;padding-top:5px;padding-bottom:5px}.offer>span{flex:1;min-width:0}.offer b{display:block;font-size:13px}.offer small{display:block;font-size:10px;color:var(--muted)}
+.packs{display:flex;gap:5px;flex:none}.packs button{border:0;border-radius:9px;background:#a66b17;font-size:12px;font-weight:900;height:34px;min-width:40px;padding:0 6px}
+.msg .pic img.face{object-fit:cover}
+#notice{position:absolute;left:34px;right:48px;top:96px;background:#060b14e6;border:1px solid var(--gold);border-radius:14px;padding:12px;text-align:center;font-size:13px;line-height:1.5;font-weight:700;z-index:9}
+.actions{display:flex;gap:8px;padding-top:8px;padding-bottom:8px}
+.wide{flex:1;border:0;border-radius:11px;background:#45577e;min-height:40px;font-size:12px;font-weight:800}.wide.gold{background:linear-gradient(180deg,#e4a936,#a96817);color:#201606}
+.items{flex:1 1 auto;min-height:0}
+.stats b{white-space:nowrap}#ammo{font-size:12px;line-height:17px}
+@media(min-width:600px){.title{font-size:22px}}
+@media(prefers-reduced-motion:reduce){.burst,.player.recoil .gun{animation:none}}
+</style>
+</head>
+<body>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+  <linearGradient id="cGold" gradientUnits="userSpaceOnUse" x1="0" y1="21" x2="0" y2="52"><stop offset="0" stop-color="#ffe88a"/><stop offset=".45" stop-color="#e5ac2c"/><stop offset="1" stop-color="#7c4c06"/></linearGradient>
+  <linearGradient id="cWood" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#9a5c26"/><stop offset="1" stop-color="#4a260c"/></linearGradient>
+  <radialGradient id="cGlow"><stop offset="0" stop-color="#ffd94a" stop-opacity=".55"/><stop offset="1" stop-color="#ffd94a" stop-opacity="0"/></radialGradient>
+</defs></svg>
+<main class="app">
+  <header class="top pad">
+    <div><div class="title">Cannon Arena</div><div class="sub" id="coins">Coins</div></div>
+    <button class="icon" id="menuBtn" aria-label="Menu">⋮</button>
+  </header>
+  <div class="stats pad">
+    <div><b id="score">0</b><span>REWARDS</span></div><div><b id="shots">0</b><span>SHOTS</span></div><button id="infoStat" aria-label="My info"><div><b id="authority">0</b><span>AUTHORITY</span></div></button><div><b id="green">0</b><span>GREEN LIGHT</span></div><div><b id="ammo">—</b><span>LOADED</span></div>
+  </div>
+  <div class="feed pad" id="feed" aria-live="polite"></div>
+
+  <section class="stage" id="stage">
+    <svg class="back" viewBox="0 0 400 236" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+      <defs>
+        <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2f7fc4"/><stop offset="1" stop-color="#b8e6ee"/></linearGradient>
+        <linearGradient id="sea" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1f8f9c"/><stop offset="1" stop-color="#0a3552"/></linearGradient>
+      </defs>
+      <rect width="400" height="150" fill="url(#sky)"/>
+      <g fill="#fff" opacity=".75"><ellipse cx="70" cy="62" rx="46" ry="13"/><ellipse cx="95" cy="52" rx="25" ry="15"/><ellipse cx="300" cy="40" rx="40" ry="10"/><ellipse cx="325" cy="33" rx="22" ry="12"/></g>
+      <g fill="#2b4a5c" opacity=".75"><path d="M196 132h52l-9 14h-33z"/><path d="M220 92h3v40h-3z"/><path d="M219 96c-22 6-22 24-2 28zM225 100c18 6 18 20 0 23z"/></g>
+      <rect y="142" width="400" height="94" fill="url(#sea)"/>
+      <path d="M268 150c20-30 38-42 56-30 14-18 38-8 46 6l30 18v10H262z" fill="#2f6b45"/>
+      <path d="M260 152q60-10 140 0v6H260z" fill="#e3c98b"/>
+      <g stroke="#bfeaf0" stroke-width="2" fill="none" opacity=".5"><path d="M10 168q12-7 24 0t24 0M120 190q14-8 28 0t28 0M250 178q12-7 24 0t24 0M40 216q16-9 32 0t32 0M300 212q14-8 28 0t28 0"/></g>
+    </svg>
+
+    <div class="view" id="barrelView">
+      <div class="barrels" id="barrels"></div>
+      <svg class="crate" viewBox="0 0 26 196" preserveAspectRatio="none" aria-hidden="true"><rect width="26" height="196" fill="#6b4425"/><path d="M0 0h26v196H0zM8 0v196M17 0v196" fill="none" stroke="#3d2412" stroke-width="2"/><path d="M0 14h26M0 182h26" stroke="#d9a840" stroke-width="5"/></svg>
+      <svg class="lamp" id="lamp" viewBox="0 0 36 112" role="img" aria-label="Signal light"><path d="M18 0v62" stroke="#2a2f38" stroke-width="3" stroke-dasharray="7 3"/><path d="M8 70q10-14 20 0z" fill="#2a2f38"/><rect class="glow" x="9" y="70" width="18" height="28" rx="6"/><path d="M7 70h22M7 98h22M14 70v28M22 70v28" stroke="#2a2f38" stroke-width="2.5" fill="none"/><path d="M11 99h14l-3 8h-8z" fill="#2a2f38"/></svg>
+      <svg id="pathSvg" aria-hidden="true"><path id="pathline"/></svg>
+    </div>
+    <div class="view" id="deckView" hidden>
+      <svg class="back" viewBox="0 0 400 236" preserveAspectRatio="xMidYMax slice" aria-hidden="true"><path d="M0 188h400v48H0z" fill="#6b4425"/><path d="M0 188h400M0 204h400M0 221h400M60 188v16M190 204v17M320 188v16M110 221v15M270 221v15" stroke="#3d2412" stroke-width="2"/></svg>
+      <div class="deck" id="deck"></div>
+    </div>
+
+    <div class="switch">
+      <button id="prevView" aria-label="Previous view">‹</button>
+      <div class="label"><b id="viewName"></b><small id="viewSub"></small></div>
+      <button id="nextView" aria-label="Next view">›</button>
+      <button id="myCannon" aria-label="Go to my cannon">👤</button>
+    </div>
+    <div class="chip" id="turnState"></div>
+    <div class="chip" id="angleLabel"></div>
+    <div class="banner" id="banner" role="status" hidden></div>
+    <div id="notice" hidden></div>
+  </section>
+  <div class="adjust pad" id="adjust" hidden><button id="adjA"></button><button id="adjB"></button><button id="adjDone">Done</button></div>
+
+  <div class="chat pad">
+    <button id="shopBtn">🛒 Shop</button>
+    <span>Press ✋ for the cannon</span>
+    <button id="menuHand" aria-label="Cannon menu">✋</button>
+  </div>
+  <div class="shade" id="shade" hidden><div class="sheet" role="dialog" aria-modal="true" aria-labelledby="sheetTitle"><div class="handle"></div><h2 class="pad" id="sheetTitle">You</h2><div class="items" id="items"></div></div></div>
+</main>
+
+<script>
+/*
+ * The Cannon game page. The app (ui/screens/CannonScreen.kt) owns the balls, the barrels and the
+ * rewards and saves them online; this page shows them and asks the app for every change:
+ *   page -> app : CannonApp.send(id, action, json)
+ *   app -> page : cannon.setup(), cannon.player(), cannon.state(), cannon.reply(id, answer)
+ */
+const $=id=>document.getElementById(id);
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+const sleep=ms=>new Promise(done=>setTimeout(done,ms));
+const esc=t=>String(t).replace(/[&<>"']/g,c=>`&#${c.charCodeAt(0)};`);
+function el(tag,cls,text){const e=document.createElement(tag);if(cls)e.className=cls;if(text!==undefined)e.textContent=text;return e}
+
+/* ---------- gifts, items, authority and coins ---------- */
+const BALLS={gold:'Gold Cannon Ball',fire:'Fire Cannon Ball',explosive:'Explosive Cannon Ball'};
+const SHORT={gold:'GOLD',fire:'FIRE',explosive:'BOOM'};
+const ITEMS={...BALLS,green:'Green Light',knife:'Knife Token'};
+/* names and values of the app's stars */
+const STARS={
+  outline:{name:'Outline Authority Star',value:1,fill:'none',edge:'#f2f6ff'},
+  orange:{name:'Orange Authority Star',value:5,fill:'#ff8a2a',edge:'#7c3606'},
+  lightgold:{name:'Light Gold Authority Star',value:25,fill:'#ffe680',edge:'#a8800c'},
+  silver:{name:'Silver Authority Star',value:75,fill:'#e7eef7',edge:'#5c6e86'},
+  darkgold:{name:'Dark Gold Authority Star',value:375,fill:'#e59a00',edge:'#6e4200'}
+};
+/* the app's authority levels and badges (domain/AuthorityEngine.kt) */
+const LEVELS=[5,80,500,1000,5000,10000,50000,100000,237500,1000000,3809375,9716875,50918375,70701250,276902725,389357350];
+const levelOf=a=>LEVELS.filter(v=>a>=v).length;
+const BADGES=[['White Diamond',146484375,'#eef8ff',1],['Black Gem',29296875,'#222833',1],['Yellow Gem',5859375,'#ffd91f',1],['Purple Gem',1171875,'#a24bff',1],['Cyan Gem',234375,'#25e0ee',1],['Green Gem',46875,'#2fd36a',1],['Blue Gem',9375,'#3a7bff',1],['Red Gem',1875,'#ff3d52',1],['Dark Gold Star',375,'#e59a00'],['Silver Star',75,'#e7eef7'],['Light Gold Star',25,'#ffe680'],['Orange Star',5,'#ff8a2a'],['Outline Star',1,'none']];
+function badgesOf(total){let left=total;const out=[];BADGES.forEach(b=>{const n=Math.floor(left/b[1]);if(n){out.push([b,n]);left%=b[1]}});return out}
+
+const starPath='M30 13l5 10.6 11.6 1.5-8.5 8 2.2 11.5L30 39l-10.3 5.6 2.2-11.5-8.5-8L25 23.6z';
+const starShape=(fill,edge)=>`<path d="${starPath}" fill="${fill}" stroke="${edge}" stroke-width="2.4" stroke-linejoin="round"/>`;
+const orb=(a,b,c)=>`<circle cx="30" cy="30" r="15" fill="${a}"/><circle cx="28" cy="27" r="10.5" fill="${b}"/><ellipse cx="25" cy="23" rx="6" ry="4" fill="${c}"/>`;
+const ITEM_ART={
+  gold:orb('#b86e00','#ffc62e','#fff3b8'),
+  fire:'<path d="M30 8c4 8 15 12 15 23a15 15 0 01-30 0c0-6 3-9 6-12 0 4 2 6 4 7-1-8 2-12 5-18z" fill="#ff5a1f"/><circle cx="30" cy="34" r="9" fill="#ffc62e"/><circle cx="28" cy="32" r="4" fill="#fff3b8"/>',
+  explosive:'<circle cx="28" cy="33" r="14" fill="#222a38"/><circle cx="23" cy="28" r="4" fill="#8e9bb0"/><path d="M37 22q3-9 10-8" fill="none" stroke="#e8d6a0" stroke-width="3"/><path d="M48 6l2 6 6 2-6 3-2 6-2-6-6-3 6-2z" fill="#ffb02e"/>',
+  green:'<path d="M30 8v8" stroke="#1d252e" stroke-width="3"/><path d="M19 22h22l-4-7H23z" fill="#25303b"/><rect x="21" y="22" width="18" height="24" rx="6" fill="#2ee66b"/><path d="M21 22v24M30 22v24M39 22v24M20 34h20" fill="none" stroke="#25303b" stroke-width="2.5"/><path d="M20 46h20l-4 7H24z" fill="#25303b"/>',
+  knife:'<path d="M41 9q9 14-9 29l-7-7z" fill="#e5edf6" stroke="#6a7a90" stroke-width="2"/><path d="M25 31l7 7-4 4-7-7z" fill="#d9a840"/><path d="M22 37l5 5-9 11q-5 1-6-5z" fill="#8a3b2a"/>'
+};
+
+/* ---------- what the app told the page ---------- */
+let config=null;           /* {ready, price:{}, barrel:[], armored:[], goldArmored:[]} */
+let gifts={};              /* shop gift id -> {name, src} */
+let player={name:'You',avatar:'',coins:'0',authority:0,knife:0,gifts:{}};
+let game=null;             /* balls and barrels as saved online */
+let failure='';
+
+/* a reward is {t:'coin'|'item'|'star'|'gift', id, n} */
+const giftOf=id=>gifts[id]||{name:'Gift',src:''};
+function art(e){
+  if(!e)return '';
+  if(e.t==='gift'){const g=giftOf(e.id);return g.src?`<image href="${g.src}" x="9" y="9" width="42" height="42" preserveAspectRatio="xMidYMid meet"/>`:'<text x="30" y="40" text-anchor="middle" font-size="28">🎁</text>'}
+  if(e.t==='item')return ITEM_ART[e.id]||'';
+  if(e.t==='star'){const s=STARS[e.id]||STARS.outline;return starShape(s.fill,s.edge)}
+  return '<circle cx="30" cy="30" r="16" fill="#d99a00"/><circle cx="30" cy="30" r="11.5" fill="#ffd23f" stroke="#fff0a8" stroke-width="2"/><text x="30" y="36" text-anchor="middle" font-size="17" font-weight="900" fill="#8a5a00" font-family="system-ui,sans-serif">C</text>';
+}
+const many=e=>e&&e.n>1&&(e.t==='coin'||e.t==='item');
+const qtyMark=e=>{if(!many(e))return '';const t=e.n>999?'999+':'×'+e.n,w=Math.max(25,t.length*7+8);return `<g><rect x="${58-w}" y="35" width="${w}" height="15" rx="7.5" fill="#e8334f"/><text x="${58-w/2}" y="46" text-anchor="middle" font-size="11" font-weight="900" fill="#fff" font-family="system-ui,sans-serif">${t}</text></g>`};
+const icon=e=>`<svg viewBox="0 0 60 60">${art(e)}${qtyMark(e)}</svg>`;
+function baseName(e){return e.t==='gift'?giftOf(e.id).name:e.t==='item'?(ITEMS[e.id]||'Item'):e.t==='star'?(STARS[e.id]||STARS.outline).name:'Coins'}
+const label=e=>!e?'Barrel':e.t==='coin'?`${e.n} Coin${e.n>1?'s':''}`:baseName(e)+(many(e)?` x${e.n}`:'');
+function rewardList(entries){
+  const sum=new Map();let coins=0;
+  entries.forEach(e=>{if(e.t==='coin')coins+=e.n;else sum.set(baseName(e),(sum.get(baseName(e))||0)+(e.t==='item'?e.n:1))});
+  const out=[...sum].map(([n,c])=>c>1?`${n} x${c}`:n);
+  if(coins)out.push(`${coins} Coin${coins>1?'s':''}`);
+  return out.join(', ');
+}
+
+/* ---------- talking to the app ---------- */
+const waiting=new Map();
+let asked=0;
+function call(action,data={}){
+  return new Promise(done=>{
+    const id=++asked;
+    const late=setTimeout(()=>{waiting.delete(id);done({ok:false,error:'No answer. Check your internet.'})},25000);
+    waiting.set(id,answer=>{clearTimeout(late);done(answer)});
+    CannonApp.send(id,action,JSON.stringify(data));
+  });
+}
+
+/* ---------- board rules (barrel #1 is spot 0, #10 is spot 9) ---------- */
+/*      1 2 3
+       4 5 6 7
+        8 9 10      new barrels roll in from the left, cannon balls come from the right */
+const SPOTS=[[30,0],[90,0],[150,0],[0,52],[60,52],[120,52],[180,52],[30,104],[90,104],[150,104]];
+const GOLD_HITS={0:[0,3],1:[1,0,4],2:[2,1,5,6],5:[5,4,8,7],6:[6,5,9],9:[9,6,5]};
+/* the barrels a Fire ball flies through, in order */
+const FIRE_PATH={9:[9,8],6:[6,9,8],2:[2,5,8,7],5:[5,8,7],1:[1,4,7],0:[0,3]};
+const FALL={2:[6,5],1:[5,4],0:[4,3]}; /* a top barrel drops right first, then left */
+const SILVER_SPOT=7,CRACKS_TO_BREAK=3,STREAM=9;
+let board=Array(10).fill(null),silverNumber=1,placed=false;
+const isSpecial=b=>!!b&&(b.kind==='armored'||b.kind==='goldArmored');
+const silverBarrel=()=>({id:'silver'+silverNumber,kind:'silver',prize:{t:'star',id:'silver',n:1},hits:0});
+function barrelOf(serial){
+  const b=game.barrels.find(x=>x.s===serial);
+  return {id:serial,kind:b.kind,prize:b.prize,hits:serial===game.special?game.specialHits:0};
+}
+const layoutOf=list=>list.map(b=>!b?0:b.kind==='silver'?-1:b.id);
+/* puts the saved barrels back in their places, and any other barrel into the empty ones */
+function buildBoard(saved){
+  const alive=game.barrels.map(b=>b.s),used=new Set();let silver=false;
+  const next=Array.from({length:10},(_,i)=>{
+    const v=saved[i];
+    if(v===-1&&!silver){silver=true;return silverBarrel()}
+    if(alive.includes(v)&&!used.has(v)){used.add(v);return barrelOf(v)}
+    return null;
+  });
+  const rest=alive.filter(s=>!used.has(s)).sort((a,b)=>a-b);
+  if(!silver){const i=!next[SILVER_SPOT]?SILVER_SPOT:next.findIndex(b=>!b);if(i>=0)next[i]=silverBarrel()}
+  let empty=next.map((b,i)=>b?-1:i).filter(i=>i>=0);
+  /* #3 stays open if it was left open */
+  if(saved[2]===0)empty=empty.filter(i=>i!==2);
+  empty.forEach(i=>{if(rest.length)next[i]=barrelOf(rest.shift())});
+  return next;
+}
+const X_MIN=108,X_MAX=696,WORLD=770,AIM_MIN=-30,AIM_MAX=60;
+/* which barrel a shot reaches: higher aim and standing further left send the ball deeper */
+function targetSpot(list,aim,x){
+  const t=(x-X_MIN)/(X_MAX-X_MIN),reach=Math.round((aim-AIM_MIN)/10+(0.5-t)*2.4);
+  if(reach<=1)return 9;
+  if(reach<=3)return 6;
+  if(reach<=5)return list[2]?2:5; /* #6 is open only while #3 is empty */
+  if(reach===6)return 1;
+  return 0;
+}
+function hitsFor(type,list,hit){
+  const present=list.map((b,i)=>b?i:null).filter(i=>i!==null);
+  if(type==='explosive')return present;
+  return (type==='fire'?FIRE_PATH:GOLD_HITS)[hit].filter(i=>list[i]);
+}
+/* what one hit does to a barrel: 'break', 'crack' or 'none' */
+function damage(type,b){
+  if(!isSpecial(b)||type==='explosive'||(type==='fire'&&b.kind==='armored'))return 'break';
+  const works=(b.kind==='armored'&&type==='gold')||(b.kind==='goldArmored'&&type==='fire');
+  if(!works)return 'none';
+  return b.hits>=CRACKS_TO_BREAK-1?'break':'crack';
+}
+/* step 1: top barrels drop into holes under them */
+function dropTop(list){for(const t of [2,1,0]){if(!list[t])continue;const d=FALL[t].find(i=>!list[i]);if(d!==undefined){list[d]=list[t];list[t]=null}}}
+/* step 2: the bottom row rolls to the front and new barrels come in; #3 stays empty for one turn */
+function refill(list,hadHole3){
+  const left=[7,8,9].map(i=>list[i]).filter(Boolean),holes=3-left.length;
+  [7,8,9].forEach((i,n)=>list[i]=n<holes?null:left[n-holes]);
+  const here=new Set(list.filter(Boolean).map(b=>b.id));
+  const fresh=game.barrels.map(b=>b.s).filter(s=>!here.has(s)).sort((a,b)=>a-b);
+  for(let i=0;i<10;i++){
+    if(list[i]||(i===2&&!hadHole3))continue;
+    if(i===SILVER_SPOT&&!list.some(b=>b&&b.kind==='silver'))list[i]=silverBarrel();
+    else if(fresh.length)list[i]=barrelOf(fresh.shift());
+  }
+}
+const KIND_NAME={armored:'Armored Barrel',goldArmored:'Gold Armored Barrel'};
+const CRACKS=['','<path d="M17 12l8 11-5 7 7 6" fill="none" stroke="#15100c" stroke-width="2.2" stroke-linejoin="round"/>',
+  '<path d="M17 12l8 11-5 7 9 7-3 12M47 17l-11 8 3 8 13 5M25 23l9-3M29 37l12 6" fill="none" stroke="#15100c" stroke-width="2.8" stroke-linejoin="round"/><path d="M45 42l9 2-5 8z" fill="#15100c"/>'];
+function barrelArt(b){
+  if(isSpecial(b)){
+    const c=b.kind==='armored'?['#59636f','#aab5c2','#dfe6ee','#7e8997']:['#8a5a00','#f0b323','#ffe58a','#c88a0c'];
+    const bolts=[0,45,90,135,180,225,270,315].map(a=>`<circle cx="${(30+23*Math.cos(a*Math.PI/180)).toFixed(1)}" cy="${(30+23*Math.sin(a*Math.PI/180)).toFixed(1)}" r="2.4" fill="${c[2]}" stroke="${c[0]}"/>`).join('');
+    return `<svg viewBox="0 0 60 60" role="img" aria-label="${KIND_NAME[b.kind]}, ${b.hits} cracks"><circle cx="30" cy="30" r="29" fill="${c[0]}"/><circle cx="30" cy="30" r="27" fill="${c[1]}" stroke="${c[2]}" stroke-width="1.5"/><circle cx="30" cy="30" r="18.5" fill="${c[3]}" stroke="${c[0]}" stroke-width="2.5"/>${bolts}<text x="30" y="40" text-anchor="middle" font-size="27" font-weight="900" fill="#d0202c" stroke="#fff" stroke-width="1" font-family="system-ui,sans-serif">?</text>${CRACKS[Math.min(b.hits,2)]}</svg>`;
+  }
+  return `<svg viewBox="0 0 60 60" role="img" aria-label="${esc(label(b.prize))}"><circle cx="30" cy="30" r="29" fill="#4a2c15"/><circle cx="30" cy="30" r="25" fill="#b9783a" stroke="#e5ad66" stroke-width="3"/><path d="M18 9v42M30 6v48M42 9v42" stroke="#0002" stroke-width="2"/>${art(b.prize)}${qtyMark(b.prize)}</svg>`;
+}
+
+/* ---------- the player and the cannon ---------- */
+const STORE='cannon-place-v1';
+const me={x:405,aim:10,loaded:null};
+try{const saved=JSON.parse(localStorage.getItem(STORE));if(saved){me.x=clamp(+saved.x||405,X_MIN,X_MAX);me.aim=clamp(+saved.aim||0,AIM_MIN,AIM_MAX);if(BALLS[saved.loaded])me.loaded=saved.loaded}}catch(e){}
+function keep(){try{localStorage.setItem(STORE,JSON.stringify(me))}catch(e){}}
+const GREEN_AFTER=2500;
+let busy=false,greenQueued=false,showPath=false,view=0,adjusting=null,bannerTimer=0,sticky='';
+const els=new Map();
+const stock=k=>game?game.stock[k]||0:0;
+const ready=()=>!!(config&&config.ready&&game);
+
+const cannonArt=`<ellipse cx="62" cy="48" rx="60" ry="32" fill="url(#cGlow)"/>
+<g class="tube"><path d="M13 27L84 21q18 0 18 15t-18 15L13 45z" fill="url(#cGold)" stroke="#5a3806" stroke-width="1.6"/><circle cx="106" cy="36" r="5.5" fill="url(#cGold)" stroke="#5a3806" stroke-width="1.4"/><rect x="7" y="23" width="10" height="26" rx="4" fill="url(#cGold)" stroke="#5a3806" stroke-width="1.4"/><ellipse cx="9" cy="36" rx="2.6" ry="8" fill="#1d1204"/><path d="M30 25.5v21M36 25v22M72 22v28M78 21.5v29" stroke="#7d5209" stroke-width="2.2"/><path d="M19 31l62-5" stroke="#fff4bd" stroke-width="2.6" stroke-linecap="round" opacity=".85"/><path d="M54 28.5l2.4 5 5.4.7-4 3.7 1 5.4-4.8-2.6-4.8 2.6 1-5.4-4-3.7 5.4-.7z" fill="#fff0a0" stroke="#8a5a08"/><g class="flash"><path d="M7 36L-12 20l2 11-17-3 13 8-15 8 19-1-4 12 13-11z" fill="#ffd34e" stroke="#ff6a1f" stroke-width="3"/></g></g>
+<path d="M42 41h58l5 10 7 4v13H34V56z" fill="url(#cWood)" stroke="#2a1606" stroke-width="1.6"/><path d="M38 57h70M45 44h52" stroke="#e8b83c" stroke-width="2.4"/><circle cx="73" cy="44" r="5.5" fill="url(#cGold)" stroke="#4a2d05" stroke-width="1.4"/><path d="M66 61l7-4 7 4-7 5z" fill="#e8b83c"/>`
+  +[50,98].map(x=>`<g><circle cx="${x}" cy="66" r="12.5" fill="#33200d" stroke="url(#cGold)" stroke-width="3"/><path d="M${x} 55v22M${x-11} 66h22M${x-8} 58l16 16M${x+8} 58l-16 16" stroke="#c9952a" stroke-width="1.6"/><circle cx="${x}" cy="66" r="3.4" fill="#ffe27a"/></g>`).join('');
+/* the mouth of the cannon follows the aim: higher aim, higher mouth */
+const tilt=aim=>(aim-AIM_MIN)*0.6-6;
+
+const flagArt=(c,i)=>`<svg class="flag" data-f="${i}" viewBox="0 0 34 132" role="img" aria-label="${i?'Right':'Left'} boundary flag"><path d="M17 6v126" stroke="#e9dcb4" stroke-width="4"/><path d="M${i?'15 10L0 22 15 36':'19 10L34 22 19 36'}z" fill="${c}" stroke="#fff" stroke-width="1.5"/><circle cx="17" cy="6" r="4" fill="#ffd25a"/></svg>`;
+$('deck').innerHTML=`<div class="player shown me"><img class="man" alt=""><svg class="gun" viewBox="0 0 124 80">${cannonArt}</svg><span class="tag"></span></div>`+['#e8334f','#2f7fe0'].map(flagArt).join('');
+
+/* ---------- screen ---------- */
+function render(){
+  $('coins').textContent=`Coins: ${player.coins}`;
+  $('score').textContent=game?game.claimed:0;$('shots').textContent=game?game.shots:0;
+  $('authority').textContent=player.authority;$('green').textContent=stock('green');
+  $('ammo').textContent=me.loaded?`${SHORT[me.loaded]} ×${stock(me.loaded)}`:'—';
+  $('menuHand').classList.toggle('armed',greenQueued);
+  $('lamp').classList.toggle('green',!busy);$('lamp').setAttribute('aria-label',`Light is ${busy?'red':'green'}`);
+  $('turnState').textContent=greenQueued?'⏳ GREEN FIRE WAITING':busy?'🔴 LOADING…':sticky&&!me.loaded?'🟢 LOAD YOUR BALL':'🟢 GREEN LIGHT';
+  $('angleLabel').textContent=`Aim: ${me.aim}°`+(showPath&&ready()?` · #${targetSpot(board,me.aim,me.x)+1}`:'');
+  $('adjust').hidden=!adjusting;
+  if(adjusting){const m=adjusting==='move';$('adjA').textContent=m?'◀ Left':'▲ Up';$('adjB').textContent=m?'Right ▶':'▼ Down'}
+  $('deck').classList.toggle('moving',adjusting==='move');
+  if(!bannerTimer)$('banner').hidden=true;
+  const note=failure||(!config?'Loading…':!config.ready?'The Cannon game is not set up yet. The Owner sets the prices and rewards in Owner panel > Cannon.':!game?'Loading…':'');
+  $('notice').textContent=note;$('notice').hidden=!note||view!==0;
+  renderBarrels();renderStage();
+}
+function banner(text,ms=1800){clearTimeout(bannerTimer);$('banner').textContent=text;$('banner').hidden=false;bannerTimer=setTimeout(()=>{bannerTimer=0;render()},ms)}
+function renderBarrels(){
+  const seen=new Set();
+  if(ready())board.forEach((b,i)=>{
+    if(!b)return;const key=String(b.id);seen.add(key);
+    let e=els.get(key);const [x,y]=SPOTS[i];
+    if(!e){
+      e=el('div','barrel');e.style.left=(placed?-80:x)+'px';e.style.top=y+'px';$('barrels').appendChild(e);els.set(key,e);
+      if(placed)void e.offsetWidth;
+    }
+    const look=JSON.stringify([b.kind,b.hits,b.prize,b.prize&&b.prize.t==='gift'&&!!giftOf(b.prize.id).src]);
+    if(e.dataset.look!==look){e.innerHTML=barrelArt(b)+'<small></small>';e.dataset.look=look}
+    e.dataset.i=i;e.dataset.kind=b.kind;e.querySelector('small').textContent=i+1;e.style.left=x+'px';e.style.top=y+'px';
+  });
+  els.forEach((e,key)=>{if(!seen.has(key)){e.remove();els.delete(key)}});
+  if(seen.size)placed=true;
+}
+function camera(focus){
+  const w=$('stage').clientWidth;
+  if(w>=WORLD)return (WORLD-w)/2;
+  return clamp(focus-w/2,0,WORLD-w);
+}
+let frozenCamera=null;
+function renderStage(){
+  const onBarrels=view===0;
+  $('barrelView').hidden=!onBarrels;$('deckView').hidden=onBarrels;
+  $('viewName').textContent=onBarrels?'Barrels':player.name;
+  $('viewSub').textContent=onBarrels?'Treasure barrels':'Your cannon';
+  const cam=frozenCamera!==null?frozenCamera:camera(me.x),e=document.querySelector('.player');
+  e.style.transform=`translateX(${me.x-78-cam}px)`;
+  /* the cannon points left, so a clockwise turn lifts its mouth */
+  e.querySelector('.tube').style.transform=`rotate(${tilt(me.aim)}deg)`;
+  document.querySelectorAll('.flag').forEach((f,i)=>f.style.transform=`translateX(${(i?WORLD-22:-6)-cam}px)`);
+  drawPath();
+}
+const centre=i=>{const box=$('barrels');return [box.offsetLeft+SPOTS[i][0]+29,box.offsetTop+SPOTS[i][1]+29]};
+function curve(i,aim){
+  const x0=$('stage').clientWidth-26,y0=212,[x1,y1]=centre(i);
+  return {x0,y0,x1,y1,cx:(x0+x1)/2,cy:Math.max(-20,Math.min(y0,y1)-30-aim*1.1)};
+}
+function drawPath(){
+  const line=$('pathline'),on=showPath&&view===0&&!busy&&ready();
+  const hit=on?targetSpot(board,me.aim,me.x):null;
+  const route=on?(me.loaded==='fire'?FIRE_PATH[hit]:[hit]):[];
+  line.classList.toggle('visible',on);
+  els.forEach(e=>e.classList.toggle('aimed',route.includes(+e.dataset.i)));
+  if(!on)return;
+  const c=curve(hit,me.aim);
+  line.setAttribute('d',`M${c.x0} ${c.y0}Q${c.cx} ${c.cy} ${c.x1} ${c.y1}`+route.slice(1).map(i=>'L'+centre(i).join(' ')).join(''));
+}
+const FLIGHT=620,STEP=170;
+/* the ball arcs onto the first barrel, then a Fire ball goes on through the rest of its route */
+function flyBall(type,route,aim,burning){
+  const c=curve(route[0],aim),ball=el('div','ball-fly '+type),start=performance.now(),total=FLIGHT+STEP*(route.length-1);
+  ball.style.transform=`translate(${c.x0}px,${c.y0}px)`;$('barrelView').appendChild(ball);
+  const step=now=>{
+    const gone=clamp(now-start,0,total);let x,y;
+    if(gone<=FLIGHT){const t=gone/FLIGHT,u=1-t;x=u*u*c.x0+2*u*t*c.cx+t*t*c.x1;y=u*u*c.y0+2*u*t*c.cy+t*t*c.y1}
+    else{const s=(gone-FLIGHT)/STEP,n=Math.min(route.length-2,Math.floor(s)),f=s-n,a=centre(route[n]),b=centre(route[n+1]);x=a[0]+(b[0]-a[0])*f;y=a[1]+(b[1]-a[1])*f}
+    ball.style.transform=`translate(${x}px,${y}px)`;
+    if(gone<total&&ball.isConnected)requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
+  setTimeout(()=>ball.remove(),total+60);
+  if(type==='fire')route.forEach((i,n)=>{if(burning.includes(i))setTimeout(()=>flame(i,total+250-(FLIGHT+STEP*n)),FLIGHT+STEP*n)});
+}
+function overlay(cls,i,html,ms){
+  const e=el('div',cls);e.innerHTML=html;
+  e.style.left=$('barrels').offsetLeft+SPOTS[i][0]+'px';e.style.top=$('barrels').offsetTop+SPOTS[i][1]+'px';
+  $('barrelView').appendChild(e);setTimeout(()=>e.remove(),ms);
+}
+const FLAME='<svg viewBox="0 0 60 60"><path class="f1" d="M30 1c6 11 24 17 24 36a24 21 0 01-48 0c0-9 4-14 9-19 0 6 3 9 6 10-2-12 3-19 9-27z" fill="#ff4a12"/><path class="f2" d="M31 17c4 8 15 12 15 24a15 15 0 01-30 0c0-6 3-9 6-12 0 4 2 6 4 7-1-8 2-13 5-19z" fill="#ffa51f"/><path class="f3" d="M30 33c3 5 8 7 8 14a8 9 0 01-16 0c0-6 5-8 8-14z" fill="#fff08a"/></svg>';
+const flame=(i,ms)=>overlay('flame',i,FLAME,ms);
+const burst=(i,prize)=>overlay('burst',i,icon(prize),900);
+function recoil(){const e=document.querySelector('.player');e.classList.remove('recoil');void e.offsetWidth;e.classList.add('recoil')}
+
+/* ---------- messages ---------- */
+/* the face in the chat is cut from the top of the avatar picture */
+let head='';
+function cutHead(src){
+  const picture=new Image();
+  picture.onload=()=>{
+    const h=picture.height*0.38,side=Math.min(picture.width,h),canvas=document.createElement('canvas');
+    canvas.width=canvas.height=72;
+    canvas.getContext('2d').drawImage(picture,(picture.width-side)/2,0,side,side,0,0,72,72);
+    head=canvas.toDataURL();
+    document.querySelectorAll('img.face').forEach(f=>f.src=head);
+  };
+  picture.src=src;
+}
+function clock(){const d=new Date();return String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0')}
+function add(e){const f=$('feed');f.appendChild(e);while(f.children.length>60)f.firstChild.remove();f.scrollTop=f.scrollHeight}
+const say=s=>add(el('div','sys',s));
+const BOT_FACE='<svg viewBox="0 0 36 36"><rect width="36" height="36" fill="#7a4a22"/><path d="M9 0v36M18 0v36M27 0v36" stroke="#0003"/><circle cx="17" cy="20" r="10" fill="#171c26"/><circle cx="13" cy="16" r="3" fill="#8e9bb0"/><path d="M23 12q3-7 8-5" fill="none" stroke="#e8d6a0" stroke-width="2"/><circle cx="31" cy="7" r="3" fill="#ffb02e"/></svg>';
+function post(kind,text){
+  const bot=kind==='bot',e=el('div','msg');
+  e.innerHTML=`<div class="pic">${bot?BOT_FACE:'<img alt="">'}</div><div class="${bot?'bubble':''}" style="min-width:0"><div class="who"><span></span><small></small></div><div class="${kind==='act'?'act':'text'}"></div></div>`;
+  if(!bot){const face=e.querySelector('img');face.className='face';if(head)face.src=head}
+  e.querySelector('.who span').textContent=bot?'Cannon':player.name;
+  e.querySelector('small').textContent=clock();
+  e.querySelector(kind==='act'?'.act':'.text').textContent=text;
+  add(e);
+}
+
+/* ---------- shooting and the light ---------- */
+function reload(type){
+  if(stock(type)<1){banner(`You don't have ${BALLS[type]}.`);say(`You don't have ${BALLS[type]}.`)}
+  else{me.loaded=type;sticky='';keep();banner(`${BALLS[type]} loaded.`,1200);say(`${BALLS[type]} loaded.`)}
+  render();
+}
+function canShoot(){
+  if(!ready()){banner('The game is not ready yet.');return false}
+  if(!me.loaded||stock(me.loaded)<1){banner('Load your ball.');return false}
+  return true;
+}
+/* Fire: only on a green light. */
+function pressFire(){
+  if(busy||greenQueued){banner('Red light! Wait for green.');return}
+  if(canShoot())shoot(false);
+}
+/* Green Light: may be pressed on red, and fires the moment the light is green. */
+function pressGreen(){
+  if(stock('green')<1){banner("You don't have a Green Light.");return}
+  if(!canShoot())return;
+  if(greenQueued){banner('Green Fire is already waiting.');return}
+  if(!busy){shoot(true);return}
+  greenQueued=true;banner('Green Fire ready. It fires on green.');render();
+}
+async function shoot(isGreen){
+  const type=me.loaded,aim=me.aim,x=me.x;
+  busy=true;sticky='';render();
+  call('busy',{on:true});
+  const hadHole3=!board[2];
+  const fired=await call('shoot',{ball:type,green:isGreen});
+  if(!fired.ok){endShot();banner(fired.error,3000);say(fired.error);return}
+  const shotAt=performance.now();
+  const hit=targetSpot(board,aim,x),hitList=hitsFor(type,board,hit),route=type==='fire'?FIRE_PATH[hit]:[hit];
+  const lands=FLIGHT+STEP*(route.length-1)+(type==='fire'?260:30);
+  post('act',isGreen?'shoots from Cannon with Green Light':'shoots from Cannon');
+  if(!adjusting)view=0;
+  render();recoil();if(view===0)flyBall(type,route,aim,hitList);
+  await sleep(lands);
+  const won=[],notes=[];let problem='';
+  for(const i of hitList){
+    const b=board[i],result=damage(type,b);
+    if(result==='none'){notes.push(`${KIND_NAME[b.kind]} cannot be cracked by a ${BALLS[type]}.`);continue}
+    const silver=b.kind==='silver';
+    const answer=await call(result==='crack'?'crack':silver?'silver':'claim',{serial:silver?-1:b.id});
+    if(!answer.ok){problem=answer.error;continue}
+    if(result==='crack'){b.hits++;notes.push(`${KIND_NAME[b.kind]} cracked (${b.hits}/${CRACKS_TO_BREAK}).`)}
+    else{
+      const prize=answer.prize;won.push(prize);board[i]=null;
+      if(silver)silverNumber++;
+      if(view===0)burst(i,prize);
+      if(prize.t==='star')say(`Authority +${STARS[prize.id].value}`);
+    }
+    render();
+  }
+  const result=won.length?`earned ${won.length} reward${won.length===1?'':'s'}: ${rewardList(won)}`:'won no reward';
+  post('bot',`${player.name} shot with ${isGreen?'Green Light ':''}${BALLS[type]} and ${result}${notes.length?'. '+notes.join(' '):''}`);
+  if(problem){banner(problem,4000);say(problem)}
+  dropTop(board);render();
+  await sleep(420);
+  refill(board,hadHole3);render();
+  call('layout',{layout:layoutOf(board)});
+  await sleep(Math.max(0,GREEN_AFTER-(performance.now()-shotAt)));
+  endShot();
+}
+function endShot(){
+  busy=false;call('busy',{on:false});
+  /* the same ball stays loaded until it runs out */
+  if(me.loaded&&stock(me.loaded)<1){
+    const empty=me.loaded;me.loaded=null;keep();
+    sticky='Load your ball.';banner(sticky,3000);say(`No ${BALLS[empty]} left. Load your ball.`);
+  }
+  if(greenQueued){
+    greenQueued=false;
+    if(me.loaded&&stock('green')>0){render();shoot(true);return}
+    banner('Green Fire stopped. Load your ball.');
+  }
+  if(game)board=buildBoard(layoutOf(board));
+  render();
+}
+
+/* ---------- sheets: cannon menu, shop, info, special barrels ---------- */
+function openSheet(title){$('sheetTitle').textContent=title;$('items').textContent='';$('shade').hidden=false;$('items').scrollTop=0;return $('items')}
+function closeSheet(){$('shade').hidden=true}
+function menuItems(box,items){
+  items.forEach(([key,symbol,text,run,none])=>{
+    const b=el('button','item pad'+(none?' none':''));b.dataset.k=key;
+    b.append(el('i','',symbol),el('span','',text));
+    b.onclick=()=>{closeSheet();run()};box.appendChild(b);
+  });
+}
+function startAdjust(mode){adjusting=mode;view=1;if(mode==='move')banner('Tap or drag between the flags.',1500);render()}
+function move(x){me.x=clamp(Math.round(x),X_MIN,X_MAX);keep();render()}
+function turn(step){me.aim=clamp(me.aim+step,AIM_MIN,AIM_MAX);keep();render()}
+function togglePath(){showPath=!showPath;if(showPath){view=0;adjusting=null}say(showPath?'Shot path preview enabled.':'Shot path preview hidden.');render()}
+function cannonMenu(){
+  menuItems(openSheet(player.name),[
+    ['move','↔','Move',()=>startAdjust('move')],
+    ['fire','✋','Fire!',()=>{adjusting=null;view=0;render();pressFire()}],
+    ['green','✋',`Fire - Green Light (${stock('green')})`,()=>{adjusting=null;view=0;render();pressGreen()},!stock('green')],
+    ...Object.keys(BALLS).map(k=>[k,'✋',`Reload with ${BALLS[k]} (${stock(k)})`,()=>reload(k),!stock(k)]),
+    ['up','✋','Set cannon up',()=>{startAdjust('aim');turn(10)}],
+    ['down','✋','Set cannon down',()=>{startAdjust('aim');turn(-10)}],
+    ['path','✋',showPath?'Hide path':'Show path',togglePath],
+    ['shop','🛒','Shop',shopSheet],
+    ['info','✋','My info',infoSheet],
+    ['special','✋','Special barrels',specialSheet],
+    ['help','✋','How to play',helpSheet]
+  ]);
+}
+function shopSheet(){
+  const box=openSheet(`Shop · ${player.coins} coins`);
+  if(!ready()){box.appendChild(el('p','pad','The game is not ready yet.'));return}
+  Object.keys(ITEMS).filter(k=>config.price[k]).forEach(k=>{
+    const row=el('div','offer pad'),pic=el('div','pic60'),text=el('span'),buttons=el('div','packs');
+    pic.innerHTML=icon({t:'item',id:k,n:1});
+    text.append(el('b','',ITEMS[k]),el('small','',`${config.price[k]} coin${config.price[k]>1?'s':''} each · you have ${stock(k)}`));
+    [1,5,10].forEach(n=>{const b=el('button','buy',`+${n}`);b.dataset.buy=k;b.dataset.n=n;b.onclick=()=>confirmSheet(k,n);buttons.appendChild(b)});
+    row.append(pic,text,buttons);box.appendChild(row);
+  });
+}
+function confirmSheet(k,n){
+  const cost=config.price[k]*n,box=openSheet('Confirm');
+  box.appendChild(el('p','pad',`Buy ${n} × ${ITEMS[k]} for ${cost} coin${cost>1?'s':''}?`));
+  const row=el('div','pad actions'),no=el('button','wide','Cancel'),yes=el('button','wide gold',`Buy for ${cost}`);
+  no.id='buyNo';yes.id='buyYes';no.onclick=shopSheet;
+  yes.onclick=async()=>{
+    yes.disabled=no.disabled=true;yes.textContent='Buying…';
+    const answer=await call('buy',{ball:k,quantity:n});
+    const text=answer.ok?`${n} × ${ITEMS[k]} added.`:answer.error;
+    banner(text,2600);say(text);render();
+    if(!$('shade').hidden&&$('buyYes')===yes)shopSheet();
+  };
+  row.append(no,yes);box.appendChild(row);
+}
+function tile(html,name,note){
+  const t=el('div','tile'),pic=el('div','pic60');pic.innerHTML=html;t.append(pic,el('b','',name));if(note)t.append(el('small','',note));return t;
+}
+const badgeIcon=b=>b[3]?`<svg viewBox="0 0 60 60"><path d="M30 52L8 23 18 10h24l10 13z" fill="${b[2]}" stroke="#fff" stroke-width="2"/><path d="M8 23h44M18 10l12 42 12-42" fill="none" stroke="#fff8" stroke-width="1.5"/></svg>`:`<svg viewBox="0 0 60 60">${starShape(b[2],b[2]==='none'?'#f2f6ff':'#0008')}</svg>`;
+function infoSheet(){
+  const box=openSheet('My info'),head=el('div','info-head pad'),pic=el('img');pic.src=player.avatar;pic.alt='';
+  const text=el('div'),level=levelOf(player.authority),next=LEVELS[level];
+  text.append(el('b','',player.name),el('div','auth',`Authority ${player.authority}`),el('div','',`Level ${level}`+(next?` · ${next-player.authority} more for level ${level+1}`:'')),el('div','',`Coins ${player.coins}`));
+  head.append(pic,text);box.appendChild(head);
+  const section=(title,tiles,empty)=>{box.appendChild(el('h3','pad',title));const g=el('div','grid pad');g.append(...tiles);if(!tiles.length)g.append(el('p','empty',empty));box.appendChild(g)};
+  section('Authority stars and gems',badgesOf(player.authority).map(([b,n])=>tile(badgeIcon(b),`×${n}`,b[0])),'No authority yet.');
+  section('Gifts',Object.entries(player.gifts).map(([id,n])=>tile(icon({t:'gift',id,n:1}),`×${n}`,giftOf(id).name)),'No gifts yet.');
+  section('Game items',Object.keys(ITEMS).map(k=>tile(icon({t:'item',id:k,n:1}),`×${k==='knife'?player.knife:stock(k)}`,ITEMS[k])),'');
+}
+function specialSheet(){
+  const box=openSheet('Special barrels');
+  if(!ready()){box.appendChild(el('p','pad','The game is not ready yet.'));return}
+  const row=el('div','special pad');
+  [['goldArmored','3 Fire ball hits, or 1 Explosive'],['armored','3 Gold ball hits, or 1 Fire or Explosive']].forEach(([kind,rule])=>{
+    const card=el('div','card'),pic=el('div','pic60 big');pic.innerHTML=barrelArt({kind,hits:0});
+    const list=el('div','mini');config[kind].forEach(e=>{const m=el('span');m.innerHTML=icon(e);m.title=label(e);list.appendChild(m)});
+    card.append(pic,el('b','',KIND_NAME[kind]),el('small','',rule),list,el('small','names',config[kind].map(label).join(' · ')));row.appendChild(card);
+  });
+  box.appendChild(row);box.appendChild(el('p','pad note','Breaking one gives one of its gifts at random.'));
+}
+function helpSheet(){
+  const box=openSheet('How to play');
+  ['1. Buy balls in the Shop. Press ✋ and reload a ball once. It stays loaded until that ball runs out.',
+   '2. Move between the flags and set the cannon up or down. Show path marks what you will hit.',
+   '3. Fire works only on a green light. The light turns red after a shot.',
+   '4. Fire - Green Light uses one Green Light. It can be pressed on red and fires when the light turns green.',
+   'Gold ball: #1 takes 1,4 · #2 takes 2,1,5 · #3 takes 3,2,6,7 · #6 (only while #3 is empty) takes 6,5,9,8 · #7 takes 7,6,10 · #10 takes 10,7,6.',
+   'Fire ball burns every barrel it flies through: #1: 1,4 · #2: 2,5,8 · #3: 3,6,9,8 · #6: 6,9,8 · #7: 7,10,9 · #10: 10,9.',
+   'Explosive clears every barrel and opens armored barrels at once.',
+   'Armored Barrel: 3 Gold hits, or 1 Fire or Explosive. Gold Armored Barrel: 3 Fire hits, or 1 Explosive.',
+   'There is one Silver Star (75 authority). A new one enters at #8 after it is won.',
+   'Rewards are saved while the light is red. Keep the game open until it is green again.'
+  ].forEach(t=>box.appendChild(el('p','pad',t)));
+}
+function mainMenu(){
+  menuItems(openSheet('Menu'),[
+    ['shop','🛒','Shop',shopSheet],
+    ['info','👤','My info',infoSheet],
+    ['special','🛢','Special barrels',specialSheet],
+    ['help','?','How to play',helpSheet]
+  ]);
+}
+
+/* ---------- what the app calls ---------- */
+window.cannon={
+  setup(data){
+    config=data.config;Object.assign(gifts,data.gifts||{});
+    render();
+  },
+  player(data){
+    player=data;
+    const img=document.querySelector('.player .man');
+    if(data.avatar&&img.getAttribute('src')!==data.avatar){img.src=data.avatar;cutHead(data.avatar)}
+    document.querySelector('.player .tag').textContent=data.name;
+    render();
+  },
+  state(data){
+    if(game&&data.rev<game.rev)return;
+    game=data;failure='';
+    if(!busy){board=buildBoard(board.some(Boolean)?layoutOf(board):game.layout)}
+    render();
+  },
+  problem(text){failure=text;render()},
+  reply(id,answer){const done=waiting.get(id);if(done){waiting.delete(id);done(answer)}},
+  back(){if($('shade').hidden)return false;closeSheet();return true}
+};
+
+/* ---------- controls ---------- */
+$('menuHand').onclick=cannonMenu;
+$('menuBtn').onclick=mainMenu;
+$('shopBtn').onclick=shopSheet;
+$('infoStat').onclick=infoSheet;
+$('shade').onclick=e=>{if(e.target===$('shade'))closeSheet()};
+document.querySelector('.handle').onclick=closeSheet;
+$('adjA').onclick=()=>adjusting==='move'?move(me.x-20):turn(10);
+$('adjB').onclick=()=>adjusting==='move'?move(me.x+20):turn(-10);
+$('adjDone').onclick=()=>{adjusting=null;if(showPath)view=0;render()};
+let dragging=false;
+const toWorld=e=>e.clientX-$('stage').getBoundingClientRect().left+frozenCamera;
+$('deck').addEventListener('pointerdown',e=>{if(adjusting!=='move'||view!==1)return;dragging=true;frozenCamera=camera(me.x);$('deck').setPointerCapture(e.pointerId);move(toWorld(e))});
+$('deck').addEventListener('pointermove',e=>{if(dragging)move(toWorld(e))});
+['pointerup','pointercancel'].forEach(n=>$('deck').addEventListener(n,()=>{if(!dragging)return;dragging=false;frozenCamera=null;render()}));
+$('prevView').onclick=$('nextView').onclick=()=>{view=1-view;render()};
+$('myCannon').onclick=()=>{view=1;render()};
+window.addEventListener('resize',renderStage);
+render();
+post('bot','Welcome to the Cannon game. Press ✋, reload a ball, aim and fire at the barrels!');
+call('ready');
+</script>
+</body>
+</html>
