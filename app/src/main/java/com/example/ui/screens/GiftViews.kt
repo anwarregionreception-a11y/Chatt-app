@@ -52,19 +52,11 @@ fun LazyListScope.giftSection(
         item { Text("Your coins: $coins", style = MaterialTheme.typography.bodySmall) }
         val offers = shop.data.orEmpty().filter { it.enabled }
         liveStatus(Live(shop.data?.let { offers }, shop.error), "No gifts in the shop yet")
-        items(offers, key = { "shop_${it.id}" }) { gift ->
-            SectionCard {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    AvatarThumb(gift.image, gift.name, Modifier.size(64.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(gift.name, style = MaterialTheme.typography.titleSmall)
-                        Text("${gift.price} Coin", color = GiftGold)
-                    }
-                    Button(onClick = { onBuy(gift) }, enabled = !busy) { Text("Buy") }
-                }
+        // Two large gifts in a row, so that the pictures can be seen well
+        items(offers.chunked(2), key = { "shop_${it.first().id}" }) { row ->
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                row.forEach { gift -> ShopGift(gift, busy, Modifier.weight(1f)) { onBuy(gift) } }
+                if (row.size == 1) Spacer(Modifier.weight(1f))
             }
         }
     } else {
@@ -76,7 +68,7 @@ fun LazyListScope.giftSection(
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    AvatarThumb(pictures[gift.itemId], gift.name, Modifier.size(56.dp))
+                    GiftPicture(gift.itemId, pictures[gift.itemId], gift.name, Modifier.size(76.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(gift.name, style = MaterialTheme.typography.titleSmall)
                         if (gift.fromName.isNotBlank()) {
@@ -90,6 +82,31 @@ fun LazyListScope.giftSection(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun ShopGift(gift: Gift, busy: Boolean, modifier: Modifier, onBuy: () -> Unit) {
+    Column(
+        modifier = modifier
+            .glow(accentFor(gift.id), 0.3f)
+            .clickable(enabled = !busy, onClick = onBuy)
+            .padding(10.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        GiftPicture(gift.id, gift.image, gift.name, Modifier.size(124.dp))
+        Text(
+            gift.name,
+            color = Color.White,
+            style = MaterialTheme.typography.titleSmall,
+            textAlign = TextAlign.Center,
+            maxLines = 2,
+            minLines = 2,
+            overflow = TextOverflow.Ellipsis
+        )
+        Text("${gift.price} Coin", color = GiftGold, fontWeight = FontWeight.Bold)
+        Button(onClick = onBuy, enabled = !busy, modifier = Modifier.fillMaxWidth()) { Text("Buy") }
     }
 }
 
@@ -209,7 +226,7 @@ fun ProfileGifts(
                                     viewModel.gifts.give(myUid, uid, gift.id)
                                 }
                             }, modifier = Modifier.fillMaxWidth()) {
-                                AvatarThumb(pictures[gift.itemId], gift.name, Modifier.size(32.dp))
+                                GiftPicture(gift.itemId, pictures[gift.itemId], gift.name, Modifier.size(44.dp))
                                 Spacer(Modifier.width(8.dp))
                                 Text(gift.name)
                             }
@@ -261,11 +278,7 @@ private fun GiftTile(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
-        Box(modifier = Modifier.size(64.dp), contentAlignment = Alignment.Center) {
-            // A gift that left the shop has no picture any more
-            if (picture == null) Text("\uD83C\uDF81", fontSize = 36.sp)
-            else AvatarThumb(picture, gift.name, Modifier.fillMaxSize())
-        }
+        GiftPicture(gift.itemId, picture, gift.name, Modifier.size(84.dp))
         SmallLine(gift.name, Color.White)
         if (details) {
             if (gift.fromName.isNotBlank()) SmallLine("From ${gift.fromName}", GiftGold)

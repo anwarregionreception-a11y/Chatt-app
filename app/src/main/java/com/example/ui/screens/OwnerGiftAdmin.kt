@@ -11,6 +11,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.example.data.remote.Gift
+import com.example.domain.LiveGifts
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -27,6 +28,7 @@ fun GiftAdmin() {
 
     var name by remember { mutableStateOf("") }
     var price by remember { mutableStateOf("1") }
+    var collectionPrice by remember { mutableStateOf("2") }
     var picked by remember { mutableStateOf<Uri?>(null) }
     var saving by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<Gift?>(null) }
@@ -38,6 +40,42 @@ fun GiftAdmin() {
     val salesByItem = allSales.groupBy { it.itemId }
 
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        // The app's own gifts that are not in the shop yet
+        val missing = shop.data?.let { list -> LiveGifts.all.count { gift -> list.none { it.id == gift.id } } }
+        SectionCard {
+            Text("Animated Gifts", style = MaterialTheme.typography.titleMedium)
+            Text(
+                when (missing) {
+                    null -> "Loading..."
+                    0 -> "All ${LiveGifts.all.size} animated gifts are in the shop. " +
+                        "You can edit or disable each one below."
+                    else -> "$missing of ${LiveGifts.all.size} animated gifts are not in the shop yet."
+                },
+                style = MaterialTheme.typography.bodySmall
+            )
+            if (missing != null && missing > 0) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    LiveGifts.all.take(5).forEach {
+                        GiftPicture(it.id, null, it.name, Modifier.weight(1f).aspectRatio(1f))
+                    }
+                }
+                DigitsField("Price of each (coins)", collectionPrice, 9, Modifier.fillMaxWidth()) {
+                    collectionPrice = it
+                }
+                Button(
+                    onClick = {
+                        saving = true
+                        viewModel.runAction("Animated gifts added to the shop") {
+                            viewModel.gifts.addLiveGifts(collectionPrice.toLongOrNull() ?: 0L)
+                                .also { saving = false }
+                        }
+                    },
+                    enabled = !saving && (collectionPrice.toLongOrNull() ?: 0L) >= 1L,
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text(if (saving) "Saving..." else "Add $missing animated gifts") }
+            }
+        }
+
         SectionCard {
             Text("New Gift", style = MaterialTheme.typography.titleMedium)
             Text(
@@ -93,7 +131,7 @@ fun GiftAdmin() {
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    AvatarThumb(item.image, item.name, Modifier.size(52.dp))
+                    GiftPicture(item.id, item.image, item.name, Modifier.size(60.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(item.name, style = MaterialTheme.typography.titleSmall)
                         Text(

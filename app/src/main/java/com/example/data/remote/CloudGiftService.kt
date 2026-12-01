@@ -1,5 +1,6 @@
 package com.example.data.remote
 
+import com.example.domain.LiveGifts
 import com.google.firebase.firestore.Blob
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
@@ -142,6 +143,23 @@ class CloudGiftService {
             val data = mutableMapOf<String, Any>("name" to cleanName, "price" to price, "enabled" to enabled)
             if (image != null) data["image"] = Blob.fromBytes(image)
             ref.set(data, SetOptions.merge()).await()
+            Unit
+        }
+    }
+
+    /**
+     * Puts the app's own animated gifts that are missing into the shop, all at [price]. Their
+     * pictures are inside the app, so the records have none.
+     */
+    suspend fun addLiveGifts(price: Long): Result<Unit> = cloudCall {
+        require(price >= 1L) { "The price must be at least 1 coin" }
+        withTimeout(CLOUD_TIMEOUT_MS * 3) {
+            val saved = shop.get(Source.SERVER).await().documents.map { it.id }.toSet()
+            val batch = db.batch()
+            LiveGifts.all.filter { it.id !in saved }.forEach {
+                batch.set(shop.document(it.id), mapOf("name" to it.name, "price" to price, "enabled" to true))
+            }
+            batch.commit().await()
             Unit
         }
     }

@@ -18,6 +18,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.local.UserEntity
@@ -299,7 +300,12 @@ fun AvatarScreen(currentUser: UserEntity, friends: List<UserEntity>, onBack: () 
         AlertDialog(
             onDismissRequest = { buyGift = null },
             title = { Text("Buy gift?") },
-            text = { Text("${gift.name}\n${gift.price} Coin") },
+            text = {
+                Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
+                    GiftPicture(gift.id, gift.image, gift.name, Modifier.size(150.dp))
+                    Text("${gift.name}\n${gift.price} Coin", textAlign = TextAlign.Center)
+                }
+            },
             confirmButton = {
                 Button(onClick = {
                     buyGift = null
