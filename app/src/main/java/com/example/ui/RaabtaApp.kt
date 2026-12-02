@@ -360,6 +360,17 @@ private fun AuthenticatedNavHost(
             arguments = listOf(navArgument("groupId") { type = NavType.StringType })
         ) { entry ->
             val groupId = entry.arguments?.getString("groupId") ?: return@composable
+            // The Cannon group always opens with its game, however it was reached
+            if (groupId == com.example.data.remote.CloudGroupService.ARENA_ID) {
+                CannonArenaScreen(
+                    currentUser = user,
+                    friendRelations = friendRelations,
+                    onBack = { navController.popBackStack() },
+                    onOpenChat = { peerId -> navController.navigate(Routes.directChat(peerId)) },
+                    onOpenInfo = { navController.navigate(Routes.groupInfo(groupId)) }
+                )
+                return@composable
+            }
             OnlineGroupScreen(
                 groupId = groupId,
                 friendRelations = friendRelations,
