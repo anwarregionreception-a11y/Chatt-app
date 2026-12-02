@@ -156,7 +156,35 @@ object GiftImageProcessor {
     private const val SIZE = 192
     private const val MAX_BYTES = 25_000
 
+    /** An animated GIF is kept as it is; one this size still fits in the gift's record. */
+    const val MAX_GIF_BYTES = 250_000
+
+    fun isGif(bytes: ByteArray): Boolean =
+        bytes.size > 6 && bytes[0] == 'G'.code.toByte() && bytes[1] == 'I'.code.toByte() &&
+            bytes[2] == 'F'.code.toByte() && bytes[3] == '8'.code.toByte()
+
+    /** The first bytes of the picture, at most [MAX_GIF_BYTES] + 1 of them. */
+    private fun head(context: Context, uri: Uri): ByteArray {
+        val out = ByteArrayOutputStream()
+        context.contentResolver.openInputStream(uri)?.use { input ->
+            val chunk = ByteArray(8192)
+            while (out.size() <= MAX_GIF_BYTES) {
+                val count = input.read(chunk)
+                if (count < 0) break
+                out.write(chunk, 0, count)
+            }
+        }
+        return out.toByteArray()
+    }
+
     fun process(context: Context, uri: Uri): ByteArray {
+        val start = head(context, uri)
+        if (isGif(start)) {
+            require(start.size <= MAX_GIF_BYTES) {
+                "This GIF is bigger than ${MAX_GIF_BYTES / 1000} KB. Make it smaller first (for example at ezgif.com) and choose it again."
+            }
+            return start
+        }
         val trimmed = AvatarImageProcessor.trim(AvatarImageProcessor.decode(context, uri, SIZE))
         return compress(AvatarImageProcessor.fit(trimmed, SIZE, SIZE), MAX_BYTES)
     }

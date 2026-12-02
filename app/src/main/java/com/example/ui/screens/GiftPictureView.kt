@@ -1,5 +1,10 @@
 package com.example.ui.screens
 
+import android.annotation.TargetApi
+import android.graphics.ImageDecoder
+import android.graphics.drawable.AnimatedImageDrawable
+import android.os.Build
+import android.widget.ImageView
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -26,10 +31,12 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
 import com.example.domain.GiftMotion
 import com.example.domain.LiveGift
 import com.example.domain.LiveGifts
 import com.rabbta.chatapp.v1.R
+import java.nio.ByteBuffer
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.sin
@@ -129,6 +136,8 @@ fun GiftPicture(itemId: String, bytes: ByteArray?, description: String, modifier
                     }
                 }
             }
+            bytes != null && GiftImageProcessor.isGif(bytes) && Build.VERSION.SDK_INT >= 28 ->
+                AnimatedGif(bytes, description, Modifier.fillMaxSize())
             bytes != null -> AvatarThumb(bytes, description, Modifier.fillMaxSize())
             // A gift that left the shop has no picture any more
             else -> BoxWithConstraints(contentAlignment = Alignment.Center) {
@@ -136,6 +145,34 @@ fun GiftPicture(itemId: String, bytes: ByteArray?, description: String, modifier
             }
         }
     }
+}
+
+/** An uploaded GIF keeps moving (Android 9 and newer; older phones show the first picture). */
+@TargetApi(28)
+@Composable
+private fun AnimatedGif(bytes: ByteArray, description: String, modifier: Modifier) {
+    AndroidView(
+        factory = { context ->
+            ImageView(context).apply {
+                scaleType = ImageView.ScaleType.FIT_CENTER
+                contentDescription = description
+            }
+        },
+        update = { view ->
+            if (view.tag !== bytes) {
+                view.tag = bytes
+                val drawable = runCatching {
+                    ImageDecoder.decodeDrawable(ImageDecoder.createSource(ByteBuffer.wrap(bytes)))
+                }.getOrNull()
+                view.setImageDrawable(drawable)
+                (drawable as? AnimatedImageDrawable)?.apply {
+                    repeatCount = AnimatedImageDrawable.REPEAT_INFINITE
+                    start()
+                }
+            }
+        },
+        modifier = modifier
+    )
 }
 
 /** Places of the sparkles, as parts of the picture's width and height. */
