@@ -460,7 +460,13 @@ private fun AuthenticatedNavHost(
         }
 
         composable(Routes.GAME_CANNON) {
-            CannonGameScreen(currentUser = user, onBack = { navController.popBackStack() })
+            CannonArenaScreen(
+                currentUser = user,
+                friendRelations = friendRelations,
+                onBack = { navController.popBackStack() },
+                onOpenChat = { peerId -> navController.navigate(Routes.directChat(peerId)) },
+                onOpenInfo = { navController.navigate(Routes.groupInfo(com.example.data.remote.CloudGroupService.ARENA_ID)) }
+            )
         }
 
         composable(Routes.GAME_LOTTERY) {

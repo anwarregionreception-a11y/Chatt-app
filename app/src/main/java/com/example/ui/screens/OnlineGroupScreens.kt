@@ -40,6 +40,7 @@ import com.example.data.remote.CloudGroup
 import com.example.data.remote.GroupChatMessage
 import com.example.data.remote.Live
 import androidx.compose.ui.text.style.TextAlign
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.flowOf
 import com.example.data.remote.StaffRole
 import com.example.ui.theme.ChatSentBubble
@@ -165,7 +166,9 @@ fun OnlineGroupScreen(
     onBack: () -> Unit,
     onOpenChat: (String) -> Unit,
     onOpenInfo: () -> Unit,
-    onSwitchGroup: (String) -> Unit
+    onSwitchGroup: (String) -> Unit,
+    /** The Cannon arena: the game panel shown above the stage. */
+    panel: (@Composable () -> Unit)? = null
 ) {
     val viewModel = LocalAppViewModel.current
     val myUid = viewModel.currentUserId.collectAsStateWithLifecycle().value ?: return
@@ -252,6 +255,7 @@ fun OnlineGroupScreen(
                     supervisors = supervisors,
                     roomView = roomView,
                     scene = scene,
+                    panel = panel,
                     onOpenProfile = { uid, name ->
                         viewModel.rememberPerson(uid, name)
                         selected = uid to name
@@ -423,10 +427,17 @@ private fun GroupMessages(
     supervisors: List<Supervisor>,
     roomView: RoomView,
     scene: StageScene,
+    panel: (@Composable () -> Unit)?,
     onOpenProfile: (String, String) -> Unit
 ) {
     val viewModel = LocalAppViewModel.current
     val myUid by viewModel.currentUserId.collectAsStateWithLifecycle()
+    // In the Cannon arena: who has a loaded ball (they stand between the flags)
+    val holders: Set<String>? = if (panel == null) null else {
+        val arena = remember { viewModel.cannonRoom.observe().catch { emit(emptyList()) } }
+            .collectAsStateWithLifecycle(initialValue = emptyList())
+        arena.value.filter { it.ball.isNotEmpty() }.map { it.uid }.toSet()
+    }
     val ban by viewModel.myBan.collectAsStateWithLifecycle()
     val kickedUntil = rememberLive(group.id, myUid) {
         viewModel.groups.observeKick(group.id, myUid.orEmpty())
@@ -674,8 +685,12 @@ private fun GroupMessages(
                 }
             }
         }
+        if (!typing && panel != null) {
+            Box(modifier = Modifier.fillMaxWidth().height(300.dp)) { panel() }
+        }
         if (!typing) {
             GroupStage(
+                holders = holders,
                 group = group,
                 myUid = me,
                 myName = memberName,

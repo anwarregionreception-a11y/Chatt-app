@@ -192,6 +192,14 @@ private fun placesFor(people: List<StagePerson>, travel: Float): Map<String, Flo
     return places
 }
 
+private const val ARENA_FLAG_LEFT = 0.04f
+private const val ARENA_FLAG_RIGHT = 0.62f
+
+/** Cannon arena: a person with a ball stays between the flags, everyone else right of the right flag. */
+private fun arenaSpot(x: Float, hasBall: Boolean): Float =
+    if (hasBall) x.coerceIn(ARENA_FLAG_LEFT + 0.02f, ARENA_FLAG_RIGHT - 0.06f)
+    else x.coerceIn(ARENA_FLAG_RIGHT + 0.06f, 1f)
+
 /**
  * The chat stage of a group: the active background (blank by default), the group's weather and
  * the avatars of the people who are in the room now. In move mode ([moving]) a member swipes
@@ -212,7 +220,9 @@ fun GroupStage(
     onAvatarClick: (StagePerson, List<StagePerson>) -> Unit,
     modifier: Modifier = Modifier,
     /** A swipe over the stage: -1 to the left, 1 to the right (not while moving). */
-    onSwipe: (Int) -> Unit = {}
+    onSwipe: (Int) -> Unit = {},
+    /** Cannon arena only: who holds a loaded ball. Null in every other group. */
+    holders: Set<String>? = null
 ) {
     val viewModel = LocalAppViewModel.current
     val context = LocalContext.current
@@ -250,7 +260,11 @@ fun GroupStage(
     ) {
         val travel = (maxWidth - AVATAR_WIDTH).value.coerceAtLeast(1f)
         val travelPx = with(LocalDensity.current) { travel.dp.toPx() }
-        val places = placesFor(people, travel)
+        val places = placesFor(people, travel).let { base ->
+            if (holders == null) base else base.mapValues { (uid, left) ->
+                arenaSpot(left / travel, uid in holders) * travel
+            }
+        }
         val myPlace by rememberUpdatedState((places[myUid] ?: 0f) / travel)
 
         val move by rememberUpdatedState(onDraft)
@@ -288,6 +302,22 @@ fun GroupStage(
             )
         }
         WeatherLayer(group.weather)
+        if (holders != null) {
+            // The flags mark the cannon zone; chatting and watching happen right of the right flag
+            val flagLeft = (travel * ARENA_FLAG_LEFT).dp
+            val flagRight = (travel * ARENA_FLAG_RIGHT + AVATAR_WIDTH.value / 2).dp
+            Box(
+                modifier = Modifier.align(Alignment.BottomStart).offset(x = flagLeft)
+                    .width(flagRight - flagLeft).fillMaxHeight()
+                    .background(Color(0x22FFC107))
+            )
+            Text("\uD83D\uDEA9", fontSize = 26.sp, modifier = Modifier.align(Alignment.BottomStart).offset(x = flagLeft - 8.dp))
+            Text("\uD83D\uDEA9", fontSize = 26.sp, modifier = Modifier.align(Alignment.BottomStart).offset(x = flagRight - 8.dp))
+            Text(
+                "CANNON ZONE", color = StageGold, fontSize = 10.sp,
+                modifier = Modifier.align(Alignment.TopStart).offset(x = flagLeft + 6.dp, y = 4.dp)
+            )
+        }
 
         Box(modifier = Modifier.fillMaxSize().then(swipe)) {
             val ghosts = scene.departures.filter { it.person.uid !in places }
@@ -303,7 +333,7 @@ fun GroupStage(
                     val dragging = moving && person.uid == myUid && draft != null
                     val target = when {
                         ghost != null -> ghost.place * travel
-                        dragging -> (draft ?: 0f) * travel
+                        dragging -> (if (holders == null) (draft ?: 0f) else arenaSpot(draft ?: 0f, person.uid in holders)) * travel
                         else -> places[person.uid] ?: 0f
                     }
                     if (ghost == null) SideEffect { scene.drawn[person.uid] = target / travel }

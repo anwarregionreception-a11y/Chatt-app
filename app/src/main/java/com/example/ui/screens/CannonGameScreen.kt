@@ -48,7 +48,7 @@ import org.json.JSONObject
  * change.
  */
 @Composable
-fun CannonGameScreen(currentUser: UserEntity, onBack: () -> Unit) {
+fun CannonPanel(currentUser: UserEntity, onBack: () -> Unit, modifier: Modifier = Modifier) {
     val viewModel = LocalAppViewModel.current
     val context = LocalContext.current
     val myUid by viewModel.currentUserId.collectAsStateWithLifecycle()
@@ -257,24 +257,11 @@ fun CannonGameScreen(currentUser: UserEntity, onBack: () -> Unit) {
 
     BackHandler { goBack() }
 
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text("Cannon") },
-                navigationIcon = {
-                    IconButton(onClick = { goBack() }) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
-                    }
-                }
-            )
-        }
-    ) { padding ->
-        CannonPage(
-            onCreated = { page.value = it },
-            onMessage = { id, action, data -> received(id, action, data) },
-            modifier = Modifier.fillMaxSize().padding(padding)
-        )
-    }
+    CannonPage(
+        onCreated = { page.value = it },
+        onMessage = { id, action, data -> received(id, action, data) },
+        modifier = modifier
+    )
 }
 
 private const val LEAVE_AGAIN_MS = 4_000L
