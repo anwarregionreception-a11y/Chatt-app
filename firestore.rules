@@ -167,9 +167,27 @@ service cloud.firestore {
             && request.resource.data.coins is int
             && request.resource.data.authority is int
             && request.resource.data.coins >= 0
-            && (spending() || adReward() || vaultCoinsPaid(userId) || vaultAuthorityWon(userId)
-                || lotteryTicketPaid(userId) || lotteryPrizePaid(userId)
-                || knifeTokenPaid(userId) || knifeCollected(userId) || spinReward(userId)));
+            && (spending() || cannonCollected(userId) || adReward() || vaultCoinsPaid(userId)
+                || vaultAuthorityWon(userId) || lotteryTicketPaid(userId) || lotteryPrizePaid(userId) || knifeTokenPaid(userId) || knifeCollected(userId)
+                || spinReward(userId)));
+    }
+
+    // Coins and authority out of a broken Cannon barrel: exactly what the cannon record of the
+    // same write says was paid.
+    function cannonCollected(userId) {
+      return exists(/databases/$(database)/documents/cannon/$(userId))
+        && cannonPayout(userId);
+    }
+
+    function cannonPayout(userId) {
+      let before = get(/databases/$(database)/documents/cannon/$(userId)).data;
+      let after = getAfter(/databases/$(database)/documents/cannon/$(userId)).data;
+      return after.claimed == before.claimed + 1
+        && after.paidCoins + after.paidAuth > 0
+        && request.resource.data.coins == resource.data.coins + after.paidCoins
+        && request.resource.data.authority == resource.data.authority + after.paidAuth
+        && centsUnchanged()
+        && request.resource.data.get('lastAdAt', null) == resource.data.get('lastAdAt', null);
     }
 
     // "cents" are hundredths of a coin; only the Crazy Knife game and the Lottery change them.
@@ -312,7 +330,18 @@ service cloud.firestore {
             && request.resource.data.level is int
             && request.resource.data.active is bool
             && (knifeStarted() || knifeLevelPassed() || knifeEnded() || knifeTokenWonInVault(userId)
-                || knifeTokenBought(userId) || knifeTokenSpun(userId)));
+                || knifeTokenBought(userId) || knifeTokenFromCannon(userId) || knifeTokenSpun(userId)));
+    }
+
+    // Knife tokens out of a broken Cannon barrel.
+    function knifeTokenFromCannon(userId) {
+      return knifeSameGame()
+        && request.resource.data.tokens > resource.data.tokens
+        && exists(/databases/$(database)/documents/cannon/$(userId))
+        && getAfter(/databases/$(database)/documents/cannon/$(userId)).data.claimed
+           == get(/databases/$(database)/documents/cannon/$(userId)).data.claimed + 1
+        && request.resource.data.tokens - resource.data.tokens
+           == getAfter(/databases/$(database)/documents/cannon/$(userId)).data.paidKnife;
     }
 
     function knifeSameGame() {
@@ -366,6 +395,261 @@ service cloud.firestore {
         && before.claimed == false
         && after.claimed == true
         && before.lastSpin.toMillis() % 6 == 4;
+    }
+
+    // ---------------------------------------------------------------- Cannon
+
+    // The Owner sets the ball prices and what the barrels hold.
+    match /cannonConfig/{configId} {
+      allow read: if signedIn();
+      allow write: if isOwner();
+    }
+
+    // One user's cannon: balls and the last shot. The nine numbered barrels are the same for
+    // every player (cannonBoard/main); what a barrel holds follows from its number (cannonMix),
+    // so the phone cannot choose it. The game itself runs on the phone, so the rules cannot see
+    // where a ball was aimed. They limit it: balls are paid for, a shot uses one, one shot wins
+    // only a few barrels, an armored barrel needs its three hits, every reward comes from the
+    // Owner's lists, and a barrel can be won only once: the second player to ask is refused.
+    match /cannon/{userId} {
+      allow read: if isSelf(userId) || isOwner();
+      allow create: if isSelf(userId) && cannonNew();
+      allow update: if isOwner()
+        || (isSelf(userId)
+            && (cannonBought() || cannonShot() || cannonCracked() || cannonBroken() || cannonSilverBroken()));
+    }
+
+    function cannonNew() {
+      let d = request.resource.data;
+      return d.keys().hasOnly(['gold', 'fire', 'explosive', 'green', 'buys', 'shots', 'claimed', 'qty',
+               'left', 'silverLeft', 'spShot', 'taken', 'paidCoins', 'paidAuth', 'paidKnife',
+               'rev', 'ball', 'bought', 'gift', 'giftItem', 'at'])
+        && [d.gold, d.fire, d.explosive, d.green, d.buys, d.shots, d.claimed, d.qty]
+           == [0, 0, 0, 0, 0, 0, 0, 0]
+        && [d.left, d.silverLeft, d.spShot, d.taken, d.paidCoins, d.paidAuth, d.paidKnife, d.rev]
+           == [0, 0, 0, 0, 0, 0, 0, 0]
+        && [d.ball, d.bought, d.gift, d.giftItem] == ['', '', '', '']
+        && d.at == request.time;
+    }
+
+    // The barrels everybody shoots at. Created once; afterwards only a claim or a crack in the
+    // same write as the player's own record (checked there) changes the barrels, or the places
+    // they stand at.
+    match /cannonBoard/{boardId} {
+      allow read: if signedIn();
+      allow create: if signedIn() && boardId == 'main' && cannonBoardNew();
+      allow update: if boardId == 'main'
+        && (isOwner() || cannonBoardArranged() || cannonBoardWon() || cannonBoardCracked());
+    }
+
+    function cannonBoardNew() {
+      let d = request.resource.data;
+      return d.keys().hasOnly(['alive', 'next', 'sp', 'spHits', 'layout', 'born', 'rev'])
+        && d.alive == [1, 2, 3, 4, 5, 6, 7, 8, 9]
+        && d.next == 10
+        && d.sp == 7
+        && d.spHits == 0
+        && d.layout is list
+        && d.layout.size() == 10
+        && d.born == request.time
+        && d.rev == 0;
+    }
+
+    // Where the barrels stand on the screen.
+    function cannonBoardArranged() {
+      return signedIn()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['layout'])
+        && request.resource.data.layout is list
+        && request.resource.data.layout.size() == 10;
+    }
+
+    function cannonMine() {
+      return /databases/$(database)/documents/cannon/$(request.auth.uid);
+    }
+
+    // A barrel is won: the player's own record of the same write says so (cannonBroken checks
+    // the details of the new board).
+    function cannonBoardWon() {
+      return signedIn()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['alive', 'next', 'sp', 'spHits', 'rev'])
+        && request.resource.data.rev == resource.data.rev + 1
+        && exists(cannonMine())
+        && getAfter(cannonMine()).data.claimed == get(cannonMine()).data.claimed + 1
+        && getAfter(cannonMine()).data.taken in resource.data.alive;
+    }
+
+    // A crack in the armored barrel: the player's own record says the same.
+    function cannonBoardCracked() {
+      return signedIn()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['spHits', 'rev'])
+        && request.resource.data.rev == resource.data.rev + 1
+        && exists(cannonMine())
+        && getAfter(cannonMine()).data.spShot != get(cannonMine()).data.spShot
+        && getAfter(cannonMine()).data.spShot == getAfter(cannonMine()).data.shots;
+    }
+
+    // 1, 5 or 10 balls (or Green Lights) at the Owner's price, paid in the same write.
+    function cannonBought() {
+      let changed = request.resource.data.diff(resource.data).affectedKeys();
+      return changed.hasAll(['buys'])
+        && request.resource.data.bought in ['gold', 'fire', 'explosive', 'green']
+        && changed.hasOnly(['bought', 'qty', 'buys', 'rev', request.resource.data.bought])
+        && request.resource.data.qty in [1, 5, 10]
+        && request.resource.data.buys == resource.data.buys + 1
+        && request.resource.data[request.resource.data.bought]
+           == resource.data[request.resource.data.bought] + request.resource.data.qty
+        && cannonPaidFor(get(/databases/$(database)/documents/cannonConfig/main).data
+             .price[request.resource.data.bought]);
+    }
+
+    function cannonPaidFor(price) {
+      return price is int
+        && price > 0
+        && paidFor('cannon/' + string(request.resource.data.buys), price * request.resource.data.qty);
+    }
+
+    // One ball leaves the stock (with Green Light also one of those) and the shot opens.
+    function cannonShot() {
+      let d = request.resource.data;
+      let changed = d.diff(resource.data).affectedKeys();
+      return changed.hasAll(['shots'])
+        && changed.hasOnly(['gold', 'fire', 'explosive', 'green', 'ball', 'left', 'silverLeft',
+             'shots', 'at', 'rev'])
+        && d.ball in ['gold', 'fire', 'explosive']
+        && d.gold == resource.data.gold - (d.ball == 'gold' ? 1 : 0)
+        && d.fire == resource.data.fire - (d.ball == 'fire' ? 1 : 0)
+        && d.explosive == resource.data.explosive - (d.ball == 'explosive' ? 1 : 0)
+        && d[d.ball] >= 0
+        && d.green in [resource.data.green, resource.data.green - 1]
+        && d.green >= 0
+        && d.shots == resource.data.shots + 1
+        && d.left == (d.ball == 'explosive' ? 9 : 4)
+        && d.silverLeft == 1
+        && d.at == request.time
+        && request.time >= resource.data.at + duration.value(2, 's');
+    }
+
+    // The same formula as CannonRules.mix: a number from 0 to 996.
+    function cannonMix(born, serial, salt) {
+      let k = (born.toMillis() % 999983) + serial * 7919;
+      return ((((k * salt) % 999983) * ((k + salt) % 65521)) % 997);
+    }
+
+    function cannonKind(born, serial) {
+      return (cannonMix(born, serial, 20011) % 100) < 65 ? 'armored' : 'goldArmored';
+    }
+
+    // Gold cracks the Armored barrel and Fire the Gold Armored one.
+    function cannonCracks(ball, kind) {
+      return (ball == 'gold' && kind == 'armored') || (ball == 'fire' && kind == 'goldArmored');
+    }
+
+    // One crack in the armored barrel, at most one for each shot of a player and two in all.
+    function cannonCracked() {
+      let d = request.resource.data;
+      let changed = d.diff(resource.data).affectedKeys();
+      let b0 = get(/databases/$(database)/documents/cannonBoard/main).data;
+      let b1 = getAfter(/databases/$(database)/documents/cannonBoard/main).data;
+      return changed.hasAll(['spShot', 'left'])
+        && changed.hasOnly(['spShot', 'left', 'rev'])
+        && b0.sp > 0
+        && cannonCracks(resource.data.ball, cannonKind(b0.born, b0.sp))
+        && d.spShot == resource.data.shots
+        && resource.data.spShot != resource.data.shots
+        && b1.spHits == b0.spHits + 1
+        && b1.spHits <= 2
+        && d.left == resource.data.left - 1
+        && d.left >= 0;
+    }
+
+    // One barrel breaks: a new one takes its place and its reward is given.
+    function cannonBroken() {
+      let d = request.resource.data;
+      let changed = d.diff(resource.data).affectedKeys();
+      let b0 = get(/databases/$(database)/documents/cannonBoard/main).data;
+      let b1 = getAfter(/databases/$(database)/documents/cannonBoard/main).data;
+      return changed.hasAll(['claimed', 'left'])
+        && changed.hasOnly(['taken', 'left', 'claimed', 'paidCoins',
+             'paidAuth', 'paidKnife', 'gift', 'giftItem', 'gold', 'fire', 'explosive', 'green', 'rev'])
+        && d.claimed == resource.data.claimed + 1
+        && d.left == resource.data.left - 1
+        && d.left >= 0
+        && cannonReplaced(d.taken, b0, b1)
+        && cannonArmoredNext(d.taken, b0, b1)
+        && (d.taken != b0.sp || cannonArmoredOpens(cannonKind(b0.born, d.taken), b0))
+        && cannonPays(cannonEntry(
+             d.taken == b0.sp ? cannonKind(b0.born, d.taken) : 'barrel', d.taken, b0.born));
+    }
+
+    function cannonReplaced(taken, b0, b1) {
+      let alive = b1.alive;
+      return taken in b0.alive
+        && alive.size() == 9
+        && alive.toSet().size() == 9
+        && !(taken in alive)
+        && alive.hasOnly(b0.alive.concat([b0.next]))
+        && b1.next == b0.next + 1;
+    }
+
+    // Only one armored barrel at a time; a new one may arrive when there is none.
+    function cannonArmoredNext(taken, b0, b1) {
+      let kept = taken == b0.sp ? 0 : b0.sp;
+      let fresh = b0.next;
+      return b1.sp == ((kept == 0 && (cannonMix(b0.born, fresh, 10007) % 100) < 20) ? fresh : kept)
+        && b1.spHits == (taken == b0.sp ? 0 : b0.spHits);
+    }
+
+    // Explosive always, Fire for the Armored one, otherwise the third cracking hit.
+    function cannonArmoredOpens(kind, b0) {
+      return resource.data.ball == 'explosive'
+        || (resource.data.ball == 'fire' && kind == 'armored')
+        || (cannonCracks(resource.data.ball, kind)
+            && b0.spHits == 2
+            && resource.data.spShot != resource.data.shots);
+    }
+
+    function cannonEntry(which, serial, born) {
+      let entries = get(/databases/$(database)/documents/cannonConfig/main).data[which];
+      return entries[cannonMix(born, serial, 30011) % entries.size()];
+    }
+
+    function cannonStar(id) {
+      return {'outline': 1, 'orange': 5, 'lightgold': 25, 'silver': 75, 'darkgold': 375}[id];
+    }
+
+    function cannonGets(prize, item) {
+      return request.resource.data[item]
+        == resource.data[item] + ((prize.t == 'item' && prize.id == item) ? prize.n : 0);
+    }
+
+    // What the record says was given is exactly the reward of this barrel.
+    function cannonPays(prize) {
+      let d = request.resource.data;
+      return d.paidCoins == (prize.t == 'coin' ? prize.n : 0)
+        && d.paidAuth == (prize.t == 'star' ? cannonStar(prize.id) : 0)
+        && d.paidKnife == ((prize.t == 'item' && prize.id == 'knife') ? prize.n : 0)
+        && cannonGets(prize, 'gold')
+        && cannonGets(prize, 'fire')
+        && cannonGets(prize, 'explosive')
+        && cannonGets(prize, 'green')
+        && (prize.t == 'gift'
+            ? (d.gift != resource.data.gift && d.giftItem == prize.id)
+            : (d.gift == resource.data.gift && d.giftItem == resource.data.giftItem));
+    }
+
+    // The Silver Star (75 authority): once for each shot.
+    function cannonSilverBroken() {
+      let d = request.resource.data;
+      let changed = d.diff(resource.data).affectedKeys();
+      return changed.hasAll(['claimed', 'silverLeft'])
+        && changed.hasOnly(['taken', 'silverLeft', 'claimed', 'paidCoins', 'paidAuth', 'paidKnife', 'rev'])
+        && d.taken == -1
+        && resource.data.silverLeft == 1
+        && d.silverLeft == 0
+        && d.claimed == resource.data.claimed + 1
+        && d.paidAuth == 75
+        && d.paidCoins == 0
+        && d.paidKnife == 0;
     }
 
     // ---------------------------------------------------------------- Lottery
@@ -1715,10 +1999,27 @@ service cloud.firestore {
       allow write: if isOwner();
     }
 
-    // Bought gifts. "holder" is the one person who has the gift. Giving it to a friend only
-    // changes the holder, so a gift can never be in two places.
+    // A gift out of a broken Cannon barrel: the cannon record of the same write names it.
+    function cannonGift(giftId) {
+      let mine = /databases/$(database)/documents/cannon/$(request.auth.uid);
+      return request.resource.data.keys().hasOnly(['holder', 'itemId', 'name', 'price', 'at'])
+        && request.resource.data.holder == request.auth.uid
+        && request.resource.data.at == request.time
+        && request.resource.data.price == 0
+        && exists(mine)
+        && getAfter(mine).data.claimed == get(mine).data.claimed + 1
+        && get(mine).data.gift != giftId
+        && getAfter(mine).data.gift == giftId
+        && getAfter(mine).data.giftItem == request.resource.data.itemId
+        && request.resource.data.name
+           == get(/databases/$(database)/documents/gifts/$(request.resource.data.itemId)).data.name;
+    }
+
+    // Bought and won gifts. "holder" is the one person who has the gift. Giving it to a friend
+    // only changes the holder, so a gift can never be in two places.
     match /ownedGifts/{giftId} {
       allow read: if signedIn();
+      allow create: if signedIn() && cannonGift(giftId);
       allow create: if signedIn()
         && request.resource.data.keys().hasOnly(['holder', 'itemId', 'name', 'price', 'at'])
         && request.resource.data.holder == request.auth.uid

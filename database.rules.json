@@ -1,5 +1,26 @@
 {
   "rules": {
+    "cannon": {
+      ".read": "auth != null",
+      "$uid": {
+        ".write": "auth != null && auth.uid === $uid",
+        ".validate": "newData.hasChildren(['n', 'l', 'x', 'g', 'b', 's'])",
+        "n": { ".validate": "newData.isString() && newData.val().length <= 50" },
+        "l": { ".validate": "newData.isString() && newData.val().length <= 80" },
+        "x": { ".validate": "newData.isNumber() && newData.val() >= 108 && newData.val() <= 696" },
+        "g": { ".validate": "newData.isNumber() && newData.val() >= -30 && newData.val() <= 60" },
+        "b": { ".validate": "newData.isString() && (newData.val() === '' || newData.val() === 'gold' || newData.val() === 'fire' || newData.val() === 'explosive')" },
+        "s": { ".validate": "newData.isNumber() && newData.val() <= now" },
+        "f": { ".validate": "newData.isNumber()" },
+        "h": {
+          ".validate": "newData.hasChildren(['i', 't'])",
+          "i": { ".validate": "newData.isNumber()" },
+          "t": { ".validate": "newData.isString() && newData.val().length <= 200" },
+          "$other": { ".validate": false }
+        },
+        "$other": { ".validate": false }
+      }
+    },
     "stage": {
       "$groupId": {
         ".read": "auth != null",

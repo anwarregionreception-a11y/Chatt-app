@@ -12,7 +12,8 @@ fun GamesScreen(
     onOpenSpin: () -> Unit,
     onOpenKnife: () -> Unit,
     onOpenLottery: () -> Unit,
-    onOpenVaults: () -> Unit
+    onOpenVaults: () -> Unit,
+    onOpenCannon: () -> Unit
 ) {
     ListPage(title = "Games", onBack = onBack) {
         item {
@@ -34,6 +35,10 @@ fun GamesScreen(
                         "Aqua Vault", "", null, Color(0xFF00BCD4),
                         note = "Open vaults, win gifts", tag = "game_vaults",
                         art = { VaultPicture(null, androidx.compose.ui.Modifier.fillMaxSize()) }
+                    ),
+                    ShopBlock(
+                        "Cannon", "\uD83D\uDCA3", null, Color(0xFFB07CFF),
+                        note = "Win gifts", tag = "game_cannon"
                     )
                 )
             ) { index ->
@@ -41,14 +46,16 @@ fun GamesScreen(
                     0 -> onOpenSpin()
                     1 -> onOpenKnife()
                     2 -> onOpenLottery()
-                    else -> onOpenVaults()
+                    3 -> onOpenVaults()
+                    else -> onOpenCannon()
                 }
             }
         }
         item {
             Text(
                 "Crazy Knife: one token per game. Pass levels and collect coins before your knife hits another.\n" +
-                    "Lottery: choose Left or Right line by line and take your coins before a wrong choice.",
+                    "Lottery: choose Left or Right line by line and take your coins before a wrong choice.\n" +
+                    "Cannon: buy cannon balls, aim at the barrels and win what they hold.",
                 style = MaterialTheme.typography.bodySmall
             )
         }

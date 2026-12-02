@@ -80,7 +80,7 @@ fun GiftAdmin() {
             Text("New Gift", style = MaterialTheme.typography.titleMedium)
             Text(
                 "Choose the gift picture (a transparent PNG is best). The app shrinks it " +
-                    "so that it looks good in Info.",
+                    "so that it looks good in Info. An animated GIF (up to 250 KB) keeps moving.",
                 style = MaterialTheme.typography.bodySmall
             )
             OutlinedButton(onClick = { picker.launch("image/*") }) {

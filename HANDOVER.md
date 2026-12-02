@@ -1,7 +1,7 @@
 # Millionaire app: project notes
 
 Read this first, then check the code. These notes may be out of date.
-Last updated: 28 November 2026.
+Last updated: 1 December 2026.
 
 ## Owner
 - Owner UID (Firebase Authentication): `AT0ZQHRqVIaSMHP2a8PYfU8MT7A2`
@@ -16,10 +16,10 @@ Last updated: 28 November 2026.
 - WhatsApp-like community chat: groups, coins, 16 authority levels. Display name: Millionaire (was Raabta).
 - Made with Gemini AI Studio. Kotlin, Jetpack Compose, Room, Firebase.
 - Package: `com.rabbta.chatapp.v1`. Firebase project: `rabbta-16040` (Spark plan). Target: about 5000 users.
-- Current work is on branch `spin-wheel-owner-wallet`.
+- Newest work is on branch `cannon-game` (built on `spin-wheel-owner-wallet`: Lottery and animated gifts). Neither is in `main` until the user allows it.
 
 ## Build and install
-- GitHub Actions > Build APK > Run workflow > branch `spin-wheel-owner-wallet` > artifact `app-debug`.
+- GitHub Actions > Build APK > Run workflow > branch `cannon-game` > artifact `app-debug`.
 - Install with a Split APK Installer (the file manager showed "App wasn't installed", cause unknown).
 
 ## Done
@@ -116,7 +116,7 @@ account deletion, report/block, and Google Play Billing for selling coins.
 - Menu > Shop has two tabs: Costume (avatars) and Gifts. Group backgrounds are bought from Group Info; weather is only in Group Info.
 - Room presence: com.example.room.StageRoom (one room at a time, outside the screens) plus RoomService (foreground service, quiet notification, partial wake lock). Leaving: exit button, other group, "Group chhorein", logout or account switch, app swiped away, removed or kicked.
 - Gifts: gifts/{itemId} (shop, small WebP inside, Owner panel tab "Gifts"), ownedGifts/{id} (holder; giving to an accepted friend changes only the holder), giftSales/{id}. The profile Info page shows the newest six; tapping the section shows all.
-- Wallet.lastPurchase names the kind and id ("avatar/..", "bg/group/..", "gift/.."), so one payment cannot buy two things.
+- Wallet.lastPurchase names the kind and id ("avatar/..", "bg/group/..", "gift/..", "cannon/.."), so one payment cannot buy two things.
 - Chats follow new messages (ChatFollow.kt); a reader of older messages is not moved.
 - Setup needed once: create the Realtime Database in us-central1, publish database.rules.json there, and publish firestore.rules. Spark plan limit: 100 simultaneous Realtime Database connections.
 - Realtime Database rules cannot check group membership; the app shows only members. The branch claude-stage-costumes-gifts is an unmerged parallel attempt; its ideas were reworked here.
@@ -148,3 +148,10 @@ account deletion, report/block, and Google Play Billing for selling coins.
 - The winning side of a line comes from the MD5 of uid, ticket, line and the server time of the choice, computed the same way in the app and in the rules. It is a true 50/50; the best average return is 0.50 coin per ticket. Do not move the decision to the phone, and do not judge a choice in the write that saves it.
 - Game payments change wallets/{uid}.cents; paidFor and paidForGroup require cents unchanged, so one wallet write cannot pay for a game and a shop item.
 - Animated gifts: 24 original pictures drawn by tools/gift_art.py (res/drawable-nodpi/gift_*.png), listed in domain/LiveGifts.kt. The Owner adds them to the shop from Owner panel > Gifts ("Animated Gifts"); their records have no picture. GiftPicture (GiftPictureView.kt) shows every gift with a glow and animates these. Do not add artwork copied from other apps.
+- Cannon game (Menu > Games): page assets/games/cannon.html in a WebView; the app side is ui/screens/CannonGameScreen.kt, data/remote/CloudCannonService.kt (balls, barrels), data/remote/CloudCannonRoomService.kt (the arena) and domain/CannonRules.kt. All players share one set of barrels and one arena.
+  - Owner panel > Cannon saves cannonConfig/main: price of Gold, Fire, Explosive ball and Green Light (coins), and up to 10 rewards each for wooden, Armored and Gold Armored barrels (gift, game item, authority star, coins). The Silver Star (75 authority) is a fixed barrel.
+  - cannon/{uid}: ball stock and the running shot. cannonBoard/main: the nine numbered barrels, the armored one, its cracks and the layout, the same for every player. A barrel's content follows from the board's start time and the barrel number (cannonMix, same formula in CannonRules and firestore.rules). A claim is one transaction on both documents, so when several players hit one barrel only the first wins; the others get "Another player won this barrel first." The rules tie a board change to the player's own record in the same write (cannonBoardWon / cannonBoardCracked and cannonBroken / cannonCracked).
+  - Arena (Realtime Database, database.rules.json node cannon/{uid}): name, avatar look, place, aim, loaded ball, shot counter and the latest result text. Removed by onDisconnect. Players without a ball stand outside the flags; everybody waits 30 s (red light) after coming in.
+  - Limit to know: the rules cannot see where a ball was aimed. A modified app could pick which barrels a shot wins (at most 4, or 9 and the Silver Star for Explosive, and the Silver Star once per shot). It cannot get free balls or rewards that are not in the barrels.
+  - Won gifts are ownedGifts records with price 0. Leaving the screen in the middle of a shot loses the barrels that were not saved yet.
+  - The rules were not run on a server or emulator. Page logic was tested in a browser with a stand-in for the app.

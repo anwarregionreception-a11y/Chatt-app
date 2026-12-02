@@ -161,6 +161,40 @@ class CloudGroupService {
         }
     }
 
+    /**
+     * The Cannon arena is one ordinary public group with a fixed id. The Owner creates it the
+     * first time; everyone else joins it.
+     */
+    suspend fun ensureArena(uid: String): Result<String> = cloudCall {
+        withTimeout(CLOUD_TIMEOUT_MS) {
+            val id = ARENA_ID
+            val exists = runCatching { group(id).get().await().exists() }.getOrDefault(false)
+            val mine = runCatching { member(id, uid).get().await().exists() }.getOrDefault(false)
+            val name = userName(uid)
+            if (!exists) {
+                check(uid == com.example.data.local.AppConstants.OWNER_UID) { "The Cannon arena is not open yet" }
+                db.runBatch { batch ->
+                    batch.set(
+                        group(id),
+                        mapOf(
+                            "name" to "Cannon", "description" to "Shoot barrels together",
+                            "isPublic" to true, "ownerUid" to uid, "ownerName" to name,
+                            "memberCount" to 1L, "lastMember" to uid,
+                            "createdAt" to FieldValue.serverTimestamp()
+                        )
+                    )
+                    batch.set(member(id, uid), memberData(name))
+                }.await()
+            } else if (!mine) {
+                db.runBatch { batch ->
+                    batch.set(member(id, uid), memberData(name))
+                    batch.update(group(id), counter(uid, 1))
+                }.await()
+            }
+            id
+        }
+    }
+
     suspend fun join(groupId: String, uid: String): Result<Unit> = cloudCall {
         withTimeout(CLOUD_TIMEOUT_MS) {
             val name = userName(uid)
@@ -295,6 +329,7 @@ class CloudGroupService {
     }
 
     companion object {
+        const val ARENA_ID = "cannon_arena"
         const val PENALTY_MS = 2L * 60L * 60L * 1000L
         private const val LIST_LIMIT = 200L
         private const val MESSAGE_LIMIT = 100L

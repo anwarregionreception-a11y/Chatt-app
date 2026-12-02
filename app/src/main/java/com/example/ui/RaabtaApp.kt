@@ -49,6 +49,7 @@ object Routes {
     const val GAME_LOTTERY = "game_lottery"
     const val VAULTS = "vaults"
     const val VAULT = "vault/{vaultId}"
+    const val GAME_CANNON = "game_cannon"
     const val SUGGESTIONS = "suggestions"
     const val SUPPORT = "support"
     const val ACCOUNTS = "accounts"
@@ -457,8 +458,13 @@ private fun AuthenticatedNavHost(
                 onOpenSpin = { navController.navigate(Routes.SPIN) },
                 onOpenKnife = { navController.navigate(Routes.GAME_KNIFE) },
                 onOpenLottery = { navController.navigate(Routes.GAME_LOTTERY) },
-                onOpenVaults = { navController.navigate(Routes.VAULTS) }
+                onOpenVaults = { navController.navigate(Routes.VAULTS) },
+                onOpenCannon = { navController.navigate(Routes.GAME_CANNON) }
             )
+        }
+
+        composable(Routes.GAME_CANNON) {
+            CannonGameScreen(currentUser = user, onBack = { navController.popBackStack() })
         }
 
         composable(Routes.VAULTS) {

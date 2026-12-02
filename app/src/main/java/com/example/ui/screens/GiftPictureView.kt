@@ -1,5 +1,10 @@
 package com.example.ui.screens
 
+import android.annotation.TargetApi
+import android.graphics.ImageDecoder
+import android.graphics.drawable.AnimatedImageDrawable
+import android.os.Build
+import android.widget.ImageView
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -18,20 +23,28 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.imageResource
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
 import com.example.domain.GiftMotion
 import com.example.domain.LiveGift
 import com.example.domain.LiveGifts
 import com.rabbta.chatapp.v1.R
+import java.nio.ByteBuffer
 import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.roundToInt
 import kotlin.math.sin
 
 private val GiftLight = Color(0xFFFFE3A3)
@@ -72,6 +85,7 @@ fun GiftPicture(itemId: String, bytes: ByteArray?, description: String, modifier
             )
         }
         when {
+            gift != null && gemSheetOf(gift) != null -> GemSpin(gemSheetOf(gift)!!, shift)
             gift != null -> {
                 Image(
                     painter = painterResource(pictureOf(gift)),
@@ -129,6 +143,8 @@ fun GiftPicture(itemId: String, bytes: ByteArray?, description: String, modifier
                     }
                 }
             }
+            bytes != null && GiftImageProcessor.isGif(bytes) && Build.VERSION.SDK_INT >= 28 ->
+                AnimatedGif(bytes, description, Modifier.fillMaxSize())
             bytes != null -> AvatarThumb(bytes, description, Modifier.fillMaxSize())
             // A gift that left the shop has no picture any more
             else -> BoxWithConstraints(contentAlignment = Alignment.Center) {
@@ -136,6 +152,80 @@ fun GiftPicture(itemId: String, bytes: ByteArray?, description: String, modifier
             }
         }
     }
+}
+
+/** The pictures of a turning diamond: 32 turns of 45 degrees (the gem looks the same every 45), 8 across. */
+internal fun gemSheetOf(gift: LiveGift): Int? = when (gift.id) {
+    "live_diamond_blue" -> R.drawable.gem_blue
+    "live_diamond_red" -> R.drawable.gem_red
+    "live_diamond_green" -> R.drawable.gem_green
+    "live_diamond_purple" -> R.drawable.gem_purple
+    "live_diamond_pink" -> R.drawable.gem_pink
+    "live_diamond_orange" -> R.drawable.gem_orange
+    "live_diamond_yellow" -> R.drawable.gem_yellow
+    "live_diamond_cyan" -> R.drawable.gem_cyan
+    "live_diamond_clear" -> R.drawable.gem_clear
+    else -> null
+}
+
+internal const val GEM_FRAMES = 32
+internal const val GEM_FRAME_SIZE = 160
+
+/** A diamond that turns slowly round its upright axis; two neighbouring pictures blend, so it moves smoothly. */
+@Composable
+private fun GemSpin(sheet: Int, shift: Float) {
+    val image = ImageBitmap.imageResource(id = sheet)
+    val turn = rememberInfiniteTransition(label = "gem")
+    val frame = turn.animateFloat(
+        initialValue = 0f,
+        targetValue = GEM_FRAMES.toFloat(),
+        animationSpec = infiniteRepeatable(tween(2600, easing = LinearEasing)),
+        label = "gem_frame"
+    )
+    Canvas(modifier = Modifier.fillMaxSize()) {
+        val at = (frame.value + shift * GEM_FRAMES) % GEM_FRAMES
+        val first = at.toInt() % GEM_FRAMES
+        val blend = at - at.toInt()
+        val target = IntSize(size.width.roundToInt(), size.height.roundToInt())
+        fun show(index: Int, alpha: Float) = drawImage(
+            image,
+            srcOffset = IntOffset((index % 8) * GEM_FRAME_SIZE, (index / 8) * GEM_FRAME_SIZE),
+            srcSize = IntSize(GEM_FRAME_SIZE, GEM_FRAME_SIZE),
+            dstSize = target,
+            alpha = alpha,
+            filterQuality = FilterQuality.Medium
+        )
+        show(first, 1f)
+        if (blend > 0.02f) show((first + 1) % GEM_FRAMES, blend)
+    }
+}
+
+/** An uploaded GIF keeps moving (Android 9 and newer; older phones show the first picture). */
+@TargetApi(28)
+@Composable
+private fun AnimatedGif(bytes: ByteArray, description: String, modifier: Modifier) {
+    AndroidView(
+        factory = { context ->
+            ImageView(context).apply {
+                scaleType = ImageView.ScaleType.FIT_CENTER
+                contentDescription = description
+            }
+        },
+        update = { view ->
+            if (view.tag !== bytes) {
+                view.tag = bytes
+                val drawable = runCatching {
+                    ImageDecoder.decodeDrawable(ImageDecoder.createSource(ByteBuffer.wrap(bytes)))
+                }.getOrNull()
+                view.setImageDrawable(drawable)
+                (drawable as? AnimatedImageDrawable)?.apply {
+                    repeatCount = AnimatedImageDrawable.REPEAT_INFINITE
+                    start()
+                }
+            }
+        },
+        modifier = modifier
+    )
 }
 
 /** Places of the sparkles, as parts of the picture's width and height. */
@@ -163,7 +253,7 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.sparkle(
     drawPath(star, color)
 }
 
-private fun pictureOf(gift: LiveGift): Int = when (gift.id) {
+internal fun pictureOf(gift: LiveGift): Int = when (gift.id) {
     "live_midnight_rose" -> R.drawable.gift_midnight_rose
     "live_sunrise_tulips" -> R.drawable.gift_sunrise_tulips
     "live_sky_hearts" -> R.drawable.gift_sky_hearts

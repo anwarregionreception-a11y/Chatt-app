@@ -122,6 +122,7 @@ fun OwnerPanelScreen(
                 6 -> item { BackgroundAdmin() }
                 7 -> item { AvatarAdmin() }
                 8 -> item { GiftAdmin() }
+                10 -> item { CannonAdmin() }
                 9 -> item {
                 Card(modifier = Modifier.fillMaxWidth()) {
                     Column(
@@ -255,7 +256,8 @@ private val panelSections = listOf(
     PanelSection("Costumes", "\uD83D\uDC55", "Avatars", Color(0xFFA24BFF)),
     PanelSection("Gifts", "\uD83C\uDF81", "Gift shop", Color(0xFFFF4F9A)),
     PanelSection("My Wallet", "\uD83D\uDC51", "Coins and authority", Color(0xFFFFD76A)),
-    PanelSection("Vaults", "\uD83D\uDDDD\uFE0F", "Chests, keys, chances", Color(0xFF00BCD4))
+    PanelSection("Vaults", "\uD83D\uDDDD\uFE0F", "Chests, keys, chances", Color(0xFF00BCD4)),
+    PanelSection("Cannon", "\uD83D\uDCA3", "Prices and rewards", Color(0xFFB07CFF))
 )
 
 @Composable
