@@ -139,6 +139,9 @@ object StageRoom {
         }
     }
 
+    /** A line in the chat that every member of the Cannon arena derives for themselves. */
+    fun announce(text: String) = addNote(text, System.currentTimeMillis() + clockOffset)
+
     private fun addNote(text: String, time: Long) {
         noteList.value = (noteList.value + Note("note_${++noteNumber}", text, time)).takeLast(MAX_NOTES)
     }

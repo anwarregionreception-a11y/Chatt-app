@@ -192,13 +192,33 @@ private fun placesFor(people: List<StagePerson>, travel: Float): Map<String, Flo
     return places
 }
 
-private const val ARENA_FLAG_LEFT = 0.04f
-private const val ARENA_FLAG_RIGHT = 0.62f
+/** The Cannon arena is three screens wide: barrels, the cannon with its flag, then the crowd. */
+const val ARENA_BOARD = "__board"
+private const val ARENA_SCREENS = 3
+private const val ARENA_ZONE_LEFT = 0.355f
+private const val ARENA_FLAG = 0.655f
+private val ARENA_HEIGHT = 270.dp
 
-/** Cannon arena: a person with a ball stays between the flags, everyone else right of the right flag. */
+/** Holders of a ball stand on the cannon, between the barrels and the flag; the rest right of the flag. */
 private fun arenaSpot(x: Float, hasBall: Boolean): Float =
-    if (hasBall) x.coerceIn(ARENA_FLAG_LEFT + 0.02f, ARENA_FLAG_RIGHT - 0.06f)
-    else x.coerceIn(ARENA_FLAG_RIGHT + 0.06f, 1f)
+    if (hasBall) x.coerceIn(ARENA_ZONE_LEFT, ARENA_FLAG - 0.075f)
+    else x.coerceIn(ARENA_FLAG + 0.03f, 0.96f)
+
+private fun arenaPlaces(people: List<StagePerson>, holders: Set<String>, travel: Float): Map<String, Float> {
+    val places = mutableMapOf<String, Float>()
+    for (holds in listOf(true, false)) {
+        val group = people.filter { (it.uid in holders) == holds }
+        val low = if (holds) ARENA_ZONE_LEFT else ARENA_FLAG + 0.03f
+        val high = if (holds) ARENA_FLAG - 0.075f else 0.96f
+        val arrived = group.filter { it.x < 0f }.sortedByDescending { it.since }
+        arrived.forEachIndexed { index, person ->
+            val share = if (arrived.size > 1) index.toFloat() / (arrived.size - 1) else 0f
+            places[person.uid] = (low + (high - low) * share) * travel
+        }
+        group.filter { it.x >= 0f }.forEach { places[it.uid] = arenaSpot(it.x, holds) * travel }
+    }
+    return places
+}
 
 /**
  * The chat stage of a group: the active background (blank by default), the group's weather and
@@ -222,7 +242,11 @@ fun GroupStage(
     /** A swipe over the stage: -1 to the left, 1 to the right (not while moving). */
     onSwipe: (Int) -> Unit = {},
     /** Cannon arena only: who holds a loaded ball. Null in every other group. */
-    holders: Set<String>? = null
+    holders: Set<String>? = null,
+    /** Cannon arena only: the barrel game shown as the first screen of the arena. */
+    board: (@Composable () -> Unit)? = null,
+    /** Cannon arena only: the person (or [ARENA_BOARD]) the camera looks at. */
+    focus: String? = null
 ) {
     val viewModel = LocalAppViewModel.current
     val context = LocalContext.current
@@ -253,18 +277,22 @@ fun GroupStage(
     BoxWithConstraints(
         modifier = modifier
             .fillMaxWidth()
-            .aspectRatio(STAGE_RATIO)
+            .then(if (holders != null) Modifier.height(ARENA_HEIGHT) else Modifier.aspectRatio(STAGE_RATIO))
             .clip(RoundedCornerShape(16.dp))
             .background(Color(0xFF0B0B12))
             .border(1.dp, StageGold.copy(alpha = 0.5f), RoundedCornerShape(16.dp))
     ) {
-        val travel = (maxWidth - AVATAR_WIDTH).value.coerceAtLeast(1f)
+        val viewW = maxWidth
+        val worldW = if (holders != null) viewW * ARENA_SCREENS else viewW
+        val travel = (worldW - AVATAR_WIDTH).value.coerceAtLeast(1f)
         val travelPx = with(LocalDensity.current) { travel.dp.toPx() }
-        val places = placesFor(people, travel).let { base ->
-            if (holders == null) base else base.mapValues { (uid, left) ->
-                arenaSpot(left / travel, uid in holders) * travel
-            }
-        }
+        val places = if (holders == null) placesFor(people, travel) else arenaPlaces(people, holders, travel)
+        // The camera: it slides to the person the swipe chose
+        val camera = remember { Animatable(0f) }
+        val lookAt = if (focus == null || focus == ARENA_BOARD) 0f
+            else ((places[focus] ?: 0f) + AVATAR_WIDTH.value / 2 - viewW.value / 2)
+                .coerceIn(0f, viewW.value * (ARENA_SCREENS - 1))
+        LaunchedEffect(lookAt) { camera.animateTo(lookAt, tween(450)) }
         val myPlace by rememberUpdatedState((places[myUid] ?: 0f) / travel)
 
         val move by rememberUpdatedState(onDraft)
@@ -278,7 +306,7 @@ fun GroupStage(
                         onDragStart = { at = (chosen ?: myPlace).coerceIn(0f, 1f) }
                     ) { change, amount ->
                         change.consume()
-                        at = (at + amount / travelPx).coerceIn(0f, 1f)
+                        at = (at + amount * (if (holders != null) ARENA_SCREENS.toFloat() else 1f) / travelPx).coerceIn(0f, 1f)
                         move(at)
                     }
                 }
@@ -288,11 +316,21 @@ fun GroupStage(
                 var total = 0f
                 detectHorizontalDragGestures(
                     onDragStart = { total = 0f },
-                    onDragEnd = { if (abs(total) > 60f) swiped(if (total < 0f) -1 else 1) }
+                    onDragEnd = {
+                        if (abs(total) > 60f) {
+                            val dir = if (total < 0f) -1 else 1
+                            swiped(if (holders != null) -dir else dir)
+                        }
+                    }
                 ) { _, amount -> total += amount }
             }
         }
 
+        Box(
+            modifier = if (holders == null) Modifier.fillMaxSize()
+            else Modifier.requiredWidth(worldW).fillMaxHeight()
+                .offset(x = (-camera.value).dp)
+        ) {
         picture?.let {
             Image(
                 bitmap = it,
@@ -303,23 +341,11 @@ fun GroupStage(
         }
         WeatherLayer(group.weather)
         if (holders != null) {
-            // The flags mark the cannon zone; chatting and watching happen right of the right flag
-            val flagLeft = (travel * ARENA_FLAG_LEFT).dp
-            val flagRight = (travel * ARENA_FLAG_RIGHT + AVATAR_WIDTH.value / 2).dp
-            Box(
-                modifier = Modifier.align(Alignment.BottomStart).offset(x = flagLeft)
-                    .width(flagRight - flagLeft).fillMaxHeight()
-                    .background(Color(0x22FFC107))
-            )
-            Text("\uD83D\uDEA9", fontSize = 26.sp, modifier = Modifier.align(Alignment.BottomStart).offset(x = flagLeft - 8.dp))
-            Text("\uD83D\uDEA9", fontSize = 26.sp, modifier = Modifier.align(Alignment.BottomStart).offset(x = flagRight - 8.dp))
-            Text(
-                "CANNON ZONE", color = StageGold, fontSize = 10.sp,
-                modifier = Modifier.align(Alignment.TopStart).offset(x = flagLeft + 6.dp, y = 4.dp)
-            )
+            ArenaBackdrop(viewW, worldW)
+            if (board != null) Box(Modifier.width(viewW).fillMaxHeight()) { board() }
         }
 
-        Box(modifier = Modifier.fillMaxSize().then(swipe)) {
+        Box(modifier = (if (holders == null) Modifier.fillMaxSize() else Modifier.fillMaxSize()).then(swipe)) {
             val ghosts = scene.departures.filter { it.person.uid !in places }
             // The later arrival is drawn on top; my avatar is on top while I move it
             val everyone = (people + ghosts.map { it.person })
@@ -396,6 +422,8 @@ fun GroupStage(
                     StageFigure(person.uid, person.name, badge, worn.data, progress.value, now, tapped)
                 }
             }
+        }
+
         }
 
         val message = when {
@@ -504,5 +532,88 @@ private fun WeatherLayer(weather: String) {
                 )
             }
         }
+    }
+}
+
+
+/**
+ * The night sea behind the arena: the barrels' frame at the left, the big cannon on a ship deck in
+ * the middle, the pirate flag where the cannon zone ends and open deck for the crowd to its right.
+ */
+@Composable
+private fun BoxScope.ArenaBackdrop(viewW: androidx.compose.ui.unit.Dp, worldW: androidx.compose.ui.unit.Dp) {
+    Canvas(modifier = Modifier.requiredWidth(worldW).fillMaxHeight()) {
+        val w = size.width
+        val h = size.height
+        val horizon = h * 0.58f
+        drawRect(
+            androidx.compose.ui.graphics.Brush.verticalGradient(
+                listOf(Color(0xFF070B22), Color(0xFF16284F), Color(0xFF1E4560)), 0f, horizon
+            ),
+            size = Size(w, horizon)
+        )
+        drawRect(
+            androidx.compose.ui.graphics.Brush.verticalGradient(
+                listOf(Color(0xFF0E3B4A), Color(0xFF06222C)), horizon, h
+            ),
+            topLeft = Offset(0f, horizon), size = Size(w, h - horizon)
+        )
+        // stars
+        var seed = 7L
+        repeat(70) {
+            seed = (seed * 1103515245L + 12345L) and 0x7fffffffL
+            val sx = (seed % 1000L) / 1000f * w
+            seed = (seed * 1103515245L + 12345L) and 0x7fffffffL
+            val sy = (seed % 1000L) / 1000f * horizon * 0.8f
+            drawCircle(Color.White.copy(alpha = 0.55f), radius = 1.3f, center = Offset(sx, sy))
+        }
+        // moon and a ship far away
+        val one = w / ARENA_SCREENS
+        drawCircle(Color(0xFFF4F0DC), radius = h * 0.06f, center = Offset(one * 0.88f, h * 0.2f))
+        val mast = Offset(one * 1.12f, horizon)
+        drawRect(Color(0xFF101828), Offset(mast.x - 2f, mast.y - h * 0.3f), Size(4f, h * 0.3f))
+        drawRect(Color(0xFF101828), Offset(mast.x - h * 0.13f, mast.y - h * 0.26f), Size(h * 0.26f, h * 0.12f))
+        drawRect(Color(0xFF101828), Offset(mast.x - h * 0.16f, mast.y - 6f), Size(h * 0.32f, 12f))
+        // the deck
+        val deckTop = h * 0.8f
+        drawRect(Color(0xFF4A2D18), Offset(one * 1f, deckTop), Size(w - one, h - deckTop))
+        for (n in 0..40) {
+            val x = one + n * ((w - one) / 40f)
+            drawLine(Color(0xFF2E1A0C), Offset(x, deckTop), Offset(x, h), strokeWidth = 2f)
+        }
+        // the big cannon, mouth to the left
+        val cx = one * 1.5f
+        val base = deckTop + 6f
+        val bodyH = h * 0.2f
+        val tubeW = one * 0.62f
+        rotateCannon(cx, base - bodyH * 1.45f, tubeW, bodyH)
+        drawRoundRect(
+            Color(0xFF5B3A1E), Offset(cx - one * 0.2f, base - bodyH * 0.8f), Size(one * 0.52f, bodyH * 0.8f),
+            androidx.compose.ui.geometry.CornerRadius(10f)
+        )
+        for (dx in listOf(-0.11f, 0.2f)) {
+            drawCircle(Color(0xFF2B1A0C), radius = bodyH * 0.55f, center = Offset(cx + one * dx, base - bodyH * 0.45f))
+            drawCircle(Color(0xFFB9852F), radius = bodyH * 0.4f, center = Offset(cx + one * dx, base - bodyH * 0.45f), style = Stroke(5f))
+            drawCircle(Color(0xFFB9852F), radius = bodyH * 0.1f, center = Offset(cx + one * dx, base - bodyH * 0.45f))
+        }
+        // the pirate flag where the cannon zone ends
+        val fx = w * ARENA_FLAG
+        drawRect(Color(0xFFD9C79A), Offset(fx, h * 0.34f), Size(5f, h * 0.5f))
+        drawRect(Color(0xFF0C0C10), Offset(fx + 5f, h * 0.34f), Size(one * 0.2f, h * 0.17f))
+        drawCircle(Color.White, radius = h * 0.03f, center = Offset(fx + 5f + one * 0.1f, h * 0.405f))
+    }
+}
+
+private fun androidx.compose.ui.graphics.drawscope.DrawScope.rotateCannon(cx: Float, cy: Float, length: Float, thick: Float) {
+    androidx.compose.ui.graphics.drawscope.rotate(-9f, Offset(cx, cy)) {
+        drawRoundRect(
+            androidx.compose.ui.graphics.Brush.verticalGradient(
+                listOf(Color(0xFFD9A441), Color(0xFF8A5F1E), Color(0xFF3A260D)), cy - thick / 2, cy + thick / 2
+            ),
+            Offset(cx - length * 0.6f, cy - thick / 2), Size(length, thick),
+            androidx.compose.ui.geometry.CornerRadius(thick / 2.2f)
+        )
+        drawCircle(Color(0xFF120A04), radius = thick * 0.36f, center = Offset(cx - length * 0.6f, cy))
+        drawRect(Color(0xFFB9852F), Offset(cx - length * 0.3f, cy - thick / 2), Size(10f, thick))
     }
 }

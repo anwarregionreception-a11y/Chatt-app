@@ -438,6 +438,27 @@ private fun GroupMessages(
             .collectAsStateWithLifecycle(initialValue = emptyList())
         arena.value.filter { it.ball.isNotEmpty() }.map { it.uid }.toSet()
     }
+    if (holders != null) {
+        val arena by viewModel.cannonRoom.observe().catch { emit(emptyList()) }
+            .collectAsStateWithLifecycle(initialValue = emptyList())
+        val seen = remember { mutableMapOf<String, Pair<Long, Long>>() }
+        var primed by remember { mutableStateOf(false) }
+        LaunchedEffect(arena) {
+            arena.forEach { person ->
+                val before = seen[person.uid]
+                seen[person.uid] = person.fire to person.said
+                if (primed && before != null) {
+                    if (person.fire != before.first && person.fire > 0L) {
+                        StageRoom.announce(person.name + " shoots from Cannon")
+                    }
+                    if (person.said != before.second && person.text.contains(" shot with ")) {
+                        StageRoom.announce(person.text)
+                    }
+                }
+            }
+            primed = true
+        }
+    }
     val ban by viewModel.myBan.collectAsStateWithLifecycle()
     val kickedUntil = rememberLive(group.id, myUid) {
         viewModel.groups.observeKick(group.id, myUid.orEmpty())
@@ -647,7 +668,9 @@ private fun GroupMessages(
                 modifier = Modifier.align(Alignment.CenterHorizontally)
             ) { Text("Return to group") }
         }
-        val others = roomView.people.orEmpty().filter { it.uid != me }
+        val others = (
+            if (panel != null) listOf(StagePerson(ARENA_BOARD, group.name, StagePerson.ARRIVED, 0L)) else emptyList()
+        ) + roomView.people.orEmpty().filter { it.uid != me }
             .sortedBy { scene.drawn[it.uid] ?: 0f }
         fun pick(step: Int) {
             if (others.isEmpty()) return
@@ -661,6 +684,11 @@ private fun GroupMessages(
                 autoName = next.name + ", "
                 input = autoName
             }
+        }
+        if (panel != null) {
+            // Swipes on the barrel game come from the page
+            val pickNow by rememberUpdatedState<(Int) -> Unit>({ pick(it) })
+            LaunchedEffect(Unit) { ArenaSwipes.flow.collect { pickNow(it) } }
         }
         if (!typing && memberName != null) {
             val chosen = others.firstOrNull { it.uid == picked }
@@ -685,12 +713,11 @@ private fun GroupMessages(
                 }
             }
         }
-        if (!typing && panel != null) {
-            Box(modifier = Modifier.fillMaxWidth().height(300.dp)) { panel() }
-        }
         if (!typing) {
             GroupStage(
                 holders = holders,
+                board = panel,
+                focus = picked,
                 group = group,
                 myUid = me,
                 myName = memberName,

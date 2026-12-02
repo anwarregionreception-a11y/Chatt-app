@@ -197,6 +197,10 @@ fun CannonPanel(currentUser: UserEntity, onBack: () -> Unit, modifier: Modifier 
                 pageReady = true
                 answer(id, ok)
             }
+            "swipe" -> {
+                ArenaSwipes.flow.tryEmit(data.optInt("dir", 1))
+                answer(id, ok)
+            }
             "place" -> {
                 session?.place(data.optDouble("x", 405.0), data.optDouble("aim", 10.0), data.optString("ball"))
                 answer(id, ok)
@@ -389,4 +393,9 @@ private fun CannonPage(
     }
     DisposableEffect(webView) { onDispose { webView.destroy() } }
     AndroidView(factory = { webView }, modifier = modifier)
+}
+
+/** Swipes made on the barrel game; the arena moves its camera to the next or previous stop. */
+object ArenaSwipes {
+    val flow = kotlinx.coroutines.flow.MutableSharedFlow<Int>(extraBufferCapacity = 4)
 }
