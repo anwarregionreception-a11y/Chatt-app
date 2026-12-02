@@ -182,6 +182,7 @@ fun ProfileDialog(
                                     AuthoritySection(card.authority)
                                     RankCard(uid, card.authority, isSelf)
                                     ProfileDetails(card)
+                                    if (isSelf || amOwner) GameItemsSection(uid)
                                     ProfileGifts(
                                         uid, card.name, myUid.orEmpty(), isFriend, gifts, giftPictures
                                     ) { allGifts = true }

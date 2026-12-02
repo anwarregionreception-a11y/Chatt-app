@@ -1,0 +1,269 @@
+package com.example.data.remote
+
+import com.example.domain.VaultRules
+import com.google.firebase.firestore.Blob
+import com.google.firebase.firestore.DocumentSnapshot
+import com.google.firebase.firestore.FieldValue
+import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.SetOptions
+import com.google.firebase.firestore.Source
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.withTimeout
+
+/** One prize of a vault: [kind] is authority, knife, skeleton, diamond or gift ([itemId] names the gift). */
+data class VaultPrize(val kind: String, val amount: Long, val itemId: String = "")
+
+/** A vault that the Owner set up. [priceCents] is the price in hundredths of a coin. */
+class VaultInfo(
+    val id: String,
+    val name: String,
+    val priceCents: Long,
+    val skeletonChance: Long,
+    val diamondChance: Long,
+    val enabled: Boolean,
+    val prizes: List<VaultPrize>,
+    val image: ByteArray?
+)
+
+data class VaultKeys(val skeleton: Long = 0L, val diamond: Long = 0L)
+
+/** The vault a user opened last. [claimed] is false until the prize has been taken. */
+data class VaultPlay(
+    val vaultId: String,
+    val method: String,
+    val atMillis: Long,
+    val claimed: Boolean,
+    val kind: String,
+    val amount: Long,
+    val itemId: String
+)
+
+/**
+ * Vaults: vaults/{v01..v10} (Owner), gameItems/{uid} (keys), vaultPlays/{uid} (last opening).
+ * Opening pays and records the server time; claiming then takes exactly the prize that this time
+ * gives. firestore.rules checks both steps.
+ */
+class CloudVaultService {
+    private val db = FirebaseFirestore.getInstance()
+
+    private fun play(uid: String) = db.collection("vaultPlays").document(uid)
+    private fun keys(uid: String) = db.collection("gameItems").document(uid)
+
+    fun observeVaults(): Flow<Live<List<VaultInfo>>> =
+        db.collection("vaults").live { snapshot ->
+            snapshot.documents.mapNotNull { it.toVault() }.sortedBy { it.id }
+        }
+
+    fun observeKeys(uid: String): Flow<Live<VaultKeys>> =
+        keys(uid).live { VaultKeys(it.getLong("skeleton") ?: 0L, it.getLong("diamond") ?: 0L) }
+
+    fun observePlay(uid: String): Flow<Live<VaultPlay?>> =
+        play(uid).live { doc -> if (doc.exists()) doc.toPlay() else null }
+
+    // ------------------------------------------------------------ Playing
+
+    /** Opens a vault with [method] (coins, skeleton or diamond). The prize is taken by [claim]. */
+    suspend fun open(uid: String, vault: VaultInfo, method: String): Result<Unit> = cloudCall {
+        withTimeout(CLOUD_TIMEOUT_MS * 3) {
+            if (method != VaultRules.COINS) ensureKeys(uid)
+            val wallet = db.collection("wallets").document(uid)
+            db.runTransaction { transaction ->
+                val last = transaction.get(play(uid))
+                check(!last.exists() || last.getBoolean("claimed") == true) { "Pehle pichle vault ka inaam lein" }
+                when (method) {
+                    VaultRules.COINS -> {
+                        val doc = transaction.get(wallet)
+                        val total = (doc.getLong("coins") ?: 0L) * 100L + (doc.getLong("cents") ?: 0L) - vault.priceCents
+                        check(total >= 0L) { "Itne coins nahi hain" }
+                        transaction.update(wallet, mapOf("coins" to total / 100L, "cents" to total % 100L))
+                    }
+                    VaultRules.SKELETON, VaultRules.DIAMOND -> {
+                        val doc = transaction.get(keys(uid))
+                        val have = doc.getLong(method) ?: 0L
+                        check(have >= 1L) { "Aap ke paas yeh key nahi hai" }
+                        transaction.update(keys(uid), method, have - 1L)
+                    }
+                    else -> error("Ghalat tareeqa")
+                }
+                transaction.set(
+                    play(uid),
+                    mapOf(
+                        "vaultId" to vault.id,
+                        "method" to method,
+                        "at" to FieldValue.serverTimestamp(),
+                        "claimed" to false,
+                        "kind" to "",
+                        "amount" to 0L,
+                        "itemId" to "",
+                        "doc" to ""
+                    )
+                )
+                true
+            }.await()
+            Unit
+        }
+    }
+
+    /** Takes the prize of the last opening, once. Returns what was won. */
+    suspend fun claim(uid: String): Result<VaultPlay> = cloudCall {
+        withTimeout(CLOUD_TIMEOUT_MS * 3) {
+            val last = play(uid).get(Source.SERVER).await()
+            check(last.exists() && last.getBoolean("claimed") == false) { "Koi inaam baqi nahi" }
+            val vaultId = last.getString("vaultId").orEmpty()
+            val vault = db.collection("vaults").document(vaultId).get(Source.SERVER).await().toVault()
+                ?: error("Yeh vault ab nahi hai")
+            val method = last.getString("method").orEmpty()
+            val stamp = last.getTimestamp("at") ?: error("Waqt nahi mila")
+            val atMillis = stamp.seconds * 1000L + stamp.nanoseconds / 1_000_000L
+
+            val won = VaultRules.opened(method, atMillis, vault.skeletonChance, vault.diamondChance) &&
+                vault.prizes.isNotEmpty()
+            val prize = if (won) vault.prizes[VaultRules.prizeIndex(atMillis, vault.prizes.size)] else null
+            val kind = prize?.kind ?: VaultRules.NONE
+            val amount = prize?.amount ?: 0L
+            val itemId = prize?.itemId.orEmpty()
+
+            // The record that the prize is added to must exist before the claim
+            if (kind == VaultRules.SKELETON || kind == VaultRules.DIAMOND) ensureKeys(uid)
+            if (kind == VaultRules.KNIFE) ensureKnife(uid)
+
+            val giftDoc = if (kind == VaultRules.GIFT) db.collection("ownedGifts").document().id else ""
+            db.runTransaction { transaction ->
+                val again = transaction.get(play(uid))
+                check(again.getBoolean("claimed") == false) { "Inaam pehle hi le liya gaya" }
+                // Everything is read before anything is written
+                val wallet = db.collection("wallets").document(uid)
+                val walletDoc = if (kind == VaultRules.AUTHORITY) transaction.get(wallet) else null
+                val knifeDoc = if (kind == VaultRules.KNIFE) transaction.get(db.collection("knife").document(uid)) else null
+                val keyDoc = if (kind == VaultRules.SKELETON || kind == VaultRules.DIAMOND) transaction.get(keys(uid)) else null
+                val giftInfo = if (kind == VaultRules.GIFT) transaction.get(db.collection("gifts").document(itemId)) else null
+
+                transaction.update(
+                    play(uid),
+                    mapOf("claimed" to true, "kind" to kind, "amount" to amount, "itemId" to itemId, "doc" to giftDoc)
+                )
+                when (kind) {
+                    VaultRules.AUTHORITY -> transaction.update(
+                        wallet, "authority", (walletDoc?.getLong("authority") ?: 0L) + amount
+                    )
+                    VaultRules.KNIFE -> transaction.update(
+                        db.collection("knife").document(uid), "tokens", (knifeDoc?.getLong("tokens") ?: 0L) + amount
+                    )
+                    VaultRules.SKELETON, VaultRules.DIAMOND -> transaction.update(
+                        keys(uid), kind, (keyDoc?.getLong(kind) ?: 0L) + amount
+                    )
+                    VaultRules.GIFT -> transaction.set(
+                        db.collection("ownedGifts").document(giftDoc),
+                        mapOf(
+                            "holder" to uid,
+                            "itemId" to itemId,
+                            "name" to (giftInfo?.getString("name") ?: ""),
+                            "price" to (giftInfo?.getLong("price") ?: 0L),
+                            "at" to FieldValue.serverTimestamp()
+                        )
+                    )
+                }
+                true
+            }.await()
+            VaultPlay(vaultId, method, atMillis, true, kind, amount, itemId)
+        }
+    }
+
+    private suspend fun ensureKeys(uid: String) {
+        if (!keys(uid).get(Source.SERVER).await().exists()) {
+            keys(uid).set(mapOf("skeleton" to 0L, "diamond" to 0L)).await()
+        }
+    }
+
+    private suspend fun ensureKnife(uid: String) {
+        val ref = db.collection("knife").document(uid)
+        if (!ref.get(Source.SERVER).await().exists()) {
+            ref.set(
+                mapOf("tokens" to 0L, "level" to 0L, "active" to false, "at" to FieldValue.serverTimestamp())
+            ).await()
+        }
+    }
+
+    // ------------------------------------------------------------ Owner
+
+    suspend fun saveVault(
+        id: String,
+        name: String,
+        priceCents: Long,
+        skeletonChance: Long,
+        diamondChance: Long,
+        enabled: Boolean,
+        prizes: List<VaultPrize>,
+        image: ByteArray?
+    ): Result<Unit> = cloudCall {
+        require(name.isNotBlank()) { "Vault ka naam likhein" }
+        require(priceCents >= 0L) { "Price ghalat hai" }
+        require(skeletonChance in 0L..100L && diamondChance in 0L..100L) { "Chance 0 se 100 ke beech hon" }
+        require(prizes.size <= VaultRules.MAX_PRIZES) { "Zyada se zyada ${VaultRules.MAX_PRIZES} inaam" }
+        require(!enabled || prizes.isNotEmpty()) { "Chalane ke liye kam az kam ek inaam chunein" }
+        withTimeout(CLOUD_TIMEOUT_MS * 3) {
+            val data = mutableMapOf<String, Any>(
+                "name" to name.trim().take(30),
+                "price" to priceCents,
+                "skeletonChance" to skeletonChance,
+                "diamondChance" to diamondChance,
+                "enabled" to enabled,
+                "rewards" to prizes.map { mapOf("kind" to it.kind, "amount" to it.amount, "itemId" to it.itemId) }
+            )
+            if (image != null) data["image"] = Blob.fromBytes(image)
+            db.collection("vaults").document(id).set(data, SetOptions.merge()).await()
+            Unit
+        }
+    }
+
+    suspend fun deleteVault(id: String): Result<Unit> = cloudCall {
+        withTimeout(CLOUD_TIMEOUT_MS) {
+            db.collection("vaults").document(id).delete().await()
+            Unit
+        }
+    }
+
+    /** The Owner gives keys to a user. */
+    suspend fun giveKeys(uid: String, skeleton: Long, diamond: Long): Result<Unit> = cloudCall {
+        require(skeleton >= 0L && diamond >= 0L) { "Ginti ghalat hai" }
+        withTimeout(CLOUD_TIMEOUT_MS) {
+            keys(uid).set(
+                mapOf("skeleton" to FieldValue.increment(skeleton), "diamond" to FieldValue.increment(diamond)),
+                SetOptions.merge()
+            ).await()
+            Unit
+        }
+    }
+
+    // ------------------------------------------------------------ Mapping
+
+    private fun DocumentSnapshot.toVault(): VaultInfo? {
+        val name = getString("name") ?: return null
+        val raw = get("rewards") as? List<*> ?: emptyList<Any>()
+        val prizes = raw.mapNotNull { entry ->
+            val map = entry as? Map<*, *> ?: return@mapNotNull null
+            val kind = map["kind"] as? String ?: return@mapNotNull null
+            VaultPrize(kind, (map["amount"] as? Number)?.toLong() ?: 1L, map["itemId"] as? String ?: "")
+        }
+        return VaultInfo(
+            id = id,
+            name = name,
+            priceCents = getLong("price") ?: 0L,
+            skeletonChance = getLong("skeletonChance") ?: 0L,
+            diamondChance = getLong("diamondChance") ?: 0L,
+            enabled = getBoolean("enabled") ?: false,
+            prizes = prizes,
+            image = getBlob("image")?.toBytes()
+        )
+    }
+
+    private fun DocumentSnapshot.toPlay(): VaultPlay = VaultPlay(
+        vaultId = getString("vaultId").orEmpty(),
+        method = getString("method").orEmpty(),
+        atMillis = timeOf("at"),
+        claimed = getBoolean("claimed") == true,
+        kind = getString("kind").orEmpty(),
+        amount = getLong("amount") ?: 0L,
+        itemId = getString("itemId").orEmpty()
+    )
+}

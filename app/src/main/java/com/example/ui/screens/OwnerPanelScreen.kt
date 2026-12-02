@@ -149,6 +149,7 @@ fun OwnerPanelScreen(
                     }
                 }
                 }
+                10 -> item { VaultAdmin() }
                 else -> {
             item {
                 Card(modifier = Modifier.fillMaxWidth()) {
@@ -253,7 +254,8 @@ private val panelSections = listOf(
     PanelSection("Backgrounds", "\uD83D\uDDBC\uFE0F", "Shop pictures", Color(0xFF4CD964)),
     PanelSection("Costumes", "\uD83D\uDC55", "Avatars", Color(0xFFA24BFF)),
     PanelSection("Gifts", "\uD83C\uDF81", "Gift shop", Color(0xFFFF4F9A)),
-    PanelSection("My Wallet", "\uD83D\uDC51", "Coins and authority", Color(0xFFFFD76A))
+    PanelSection("My Wallet", "\uD83D\uDC51", "Coins and authority", Color(0xFFFFD76A)),
+    PanelSection("Vaults", "\uD83D\uDDDD\uFE0F", "Chests, keys, chances", Color(0xFF00BCD4))
 )
 
 @Composable

@@ -1,0 +1,349 @@
+@file:OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+
+package com.example.ui.screens
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.net.Uri
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import com.example.data.remote.Gift
+import com.example.data.remote.VaultInfo
+import com.example.data.remote.VaultPrize
+import com.example.domain.VaultRules
+import java.io.ByteArrayOutputStream
+import kotlin.math.roundToLong
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/** A vault picture is shrunk to fit 480 x 360 (never stretched) and saved small as WebP. */
+object VaultImageProcessor {
+    private const val MAX_W = 480
+    private const val MAX_H = 360
+    private const val MAX_BYTES = 90_000
+
+    fun process(context: Context, uri: Uri): ByteArray {
+        val resolver = context.contentResolver
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+        require(bounds.outWidth > 0 && bounds.outHeight > 0) { "Picture parh nahi sakay" }
+        var sample = 1
+        while (bounds.outWidth / (sample * 2) >= MAX_W && bounds.outHeight / (sample * 2) >= MAX_H) sample *= 2
+        val options = BitmapFactory.Options().apply { inSampleSize = sample }
+        val source = resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, options) }
+            ?: error("Picture parh nahi sakay")
+        val scale = minOf(MAX_W.toFloat() / source.width, MAX_H.toFloat() / source.height, 1f)
+        val width = (source.width * scale).toInt().coerceAtLeast(1)
+        val height = (source.height * scale).toInt().coerceAtLeast(1)
+        return compress(Bitmap.createScaledBitmap(source, width, height, true))
+    }
+
+    @Suppress("DEPRECATION")
+    private fun compress(bitmap: Bitmap): ByteArray {
+        val format = if (Build.VERSION.SDK_INT >= 30) Bitmap.CompressFormat.WEBP_LOSSY
+        else Bitmap.CompressFormat.WEBP
+        var quality = 90
+        while (true) {
+            val out = ByteArrayOutputStream()
+            bitmap.compress(format, quality, out)
+            if (out.size() <= MAX_BYTES || quality <= 25) return out.toByteArray()
+            quality -= 10
+        }
+    }
+}
+
+private val KindChoices = listOf(
+    VaultRules.GIFT to "Gift",
+    VaultRules.AUTHORITY to "Authority",
+    VaultRules.KNIFE to "Knife token",
+    VaultRules.SKELETON to "Skeleton Key",
+    VaultRules.DIAMOND to "Diamond Key"
+)
+
+/**
+ * Owner panel: the ten vault slots. For each one: name, picture, price, the chance that a
+ * Skeleton or a Diamond key opens it, and up to five prizes (gifts are picked from the gift shop).
+ */
+@Composable
+fun VaultAdmin() {
+    val viewModel = LocalAppViewModel.current
+    val live = rememberLive("admin_vaults") { viewModel.vaults.observeVaults() }
+    val byId = live.data.orEmpty().associateBy { it.id }
+    val gifts = rememberLive("admin_vault_gifts") { viewModel.gifts.observeShop() }.data.orEmpty()
+    var openSlot by remember { mutableStateOf<String?>(null) }
+
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        SectionCard {
+            Text("Vaults", style = MaterialTheme.typography.titleMedium)
+            Text(
+                "10 vault slots hain. Har ek ka naam, picture, price, Skeleton aur Diamond key ka chance aur 5 inaam yahan se lagayen. " +
+                    "Vault coins se hamesha khulta hai; key se sirf chance ke mutabiq.",
+                style = MaterialTheme.typography.bodySmall
+            )
+        }
+        if (live.error != null) Text(live.error, color = MaterialTheme.colorScheme.error)
+        for (number in 1..VaultRules.SLOTS) {
+            val id = VaultRules.slotId(number)
+            VaultSlot(
+                id = id,
+                number = number,
+                vault = byId[id],
+                gifts = gifts,
+                expanded = openSlot == id,
+                onToggle = { openSlot = if (openSlot == id) null else id }
+            )
+        }
+        GiveKeysTool()
+    }
+}
+
+@Composable
+private fun VaultSlot(
+    id: String,
+    number: Int,
+    vault: VaultInfo?,
+    gifts: List<Gift>,
+    expanded: Boolean,
+    onToggle: () -> Unit
+) {
+    val viewModel = LocalAppViewModel.current
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+
+    var name by remember(vault?.name) { mutableStateOf(vault?.name ?: if (number == 1) "Aqua Vault" else "") }
+    var price by remember(vault?.priceCents) { mutableStateOf(vault?.let { priceText(it.priceCents) } ?: "1.00") }
+    var skeleton by remember(vault?.skeletonChance) { mutableStateOf((vault?.skeletonChance ?: 30L).toString()) }
+    var diamond by remember(vault?.diamondChance) { mutableStateOf((vault?.diamondChance ?: 60L).toString()) }
+    var enabled by remember(vault?.enabled) { mutableStateOf(vault?.enabled ?: false) }
+    var prizes by remember(vault?.prizes) { mutableStateOf(vault?.prizes.orEmpty()) }
+    var picked by remember { mutableStateOf<Uri?>(null) }
+    var picking by remember { mutableStateOf<Int?>(null) }
+    var saving by remember { mutableStateOf(false) }
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri -> picked = uri }
+
+    SectionCard {
+        Row(
+            modifier = Modifier.fillMaxWidth().clickable { onToggle() },
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            VaultPicture(vault?.image, Modifier.size(width = 64.dp, height = 48.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text("Vault $number", style = MaterialTheme.typography.titleSmall)
+                Text(
+                    when {
+                        vault == null -> "Abhi tayyar nahi"
+                        vault.enabled -> "${vault.name} • ${priceText(vault.priceCents)} coin • chalu"
+                        else -> "${vault.name} • band"
+                    },
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
+            Text(if (expanded) "\u25B2" else "\u25BC")
+        }
+        if (expanded) {
+            OutlinedButton(onClick = { picker.launch("image/*") }, modifier = Modifier.fillMaxWidth()) {
+                Text(if (picked == null) "Vault ki picture chunein" else "Picture chun li gayi (dobara chunein)")
+            }
+            Text(
+                "Khali chorein to Aqua Vault wali picture lagti hai. Picture khud chhoti ho jati hai.",
+                style = MaterialTheme.typography.bodySmall
+            )
+            OutlinedTextField(
+                value = name, onValueChange = { name = it.take(30) }, label = { Text("Vault ka naam") },
+                singleLine = true, modifier = Modifier.fillMaxWidth()
+            )
+            OutlinedTextField(
+                value = price, onValueChange = { price = it.filter { c -> c.isDigit() || c == '.' }.take(8) },
+                label = { Text("Price (coins, jaise 3.99)") }, singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                modifier = Modifier.fillMaxWidth()
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = skeleton, onValueChange = { skeleton = it.filter(Char::isDigit).take(3) },
+                    label = { Text("Skeleton Key chance %") }, singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    modifier = Modifier.weight(1f)
+                )
+                OutlinedTextField(
+                    value = diamond, onValueChange = { diamond = it.filter(Char::isDigit).take(3) },
+                    label = { Text("Diamond Key chance %") }, singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    modifier = Modifier.weight(1f)
+                )
+            }
+            Text("Inaam (zyada se zyada 5)", style = MaterialTheme.typography.labelLarge)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                for (index in 0 until VaultRules.MAX_PRIZES) {
+                    val prize = prizes.getOrNull(index)
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        if (prize != null) PrizeChip(prize, gifts, 52.dp)
+                        else OutlinedButton(onClick = { picking = index }, modifier = Modifier.size(52.dp), contentPadding = PaddingValues(0.dp)) {
+                            Text("+")
+                        }
+                        if (prize != null) {
+                            Row {
+                                TextButton(onClick = { picking = index }, contentPadding = PaddingValues(4.dp)) { Text("Badlein") }
+                                TextButton(
+                                    onClick = { prizes = prizes.filterIndexed { i, _ -> i != index } },
+                                    contentPadding = PaddingValues(4.dp)
+                                ) { Text("X") }
+                            }
+                        }
+                    }
+                }
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(if (enabled) "Chalu (users ko dikhta hai)" else "Band", modifier = Modifier.weight(1f))
+                Switch(checked = enabled, onCheckedChange = { enabled = it })
+            }
+            Button(
+                onClick = {
+                    val cents = ((price.toDoubleOrNull() ?: 0.0) * 100.0).roundToLong()
+                    val chosen = picked
+                    saving = true
+                    scope.launch {
+                        val image = if (chosen != null) {
+                            runCatching { withContext(Dispatchers.Default) { VaultImageProcessor.process(context, chosen) } }
+                        } else Result.success(null)
+                        if (image.isFailure) {
+                            saving = false
+                            viewModel.showMessage(image.exceptionOrNull()?.message ?: "Picture process nahi hui")
+                        } else {
+                            viewModel.runAction("Vault save ho gaya") {
+                                viewModel.vaults.saveVault(
+                                    id, name, cents,
+                                    skeleton.toLongOrNull() ?: 0L, diamond.toLongOrNull() ?: 0L,
+                                    enabled, prizes, image.getOrNull()
+                                ).onSuccess { picked = null }.also { saving = false }
+                            }
+                        }
+                    }
+                },
+                enabled = !saving && name.isNotBlank(),
+                modifier = Modifier.fillMaxWidth()
+            ) { Text(if (saving) "Save ho raha hai..." else "Save") }
+            if (vault != null) {
+                OutlinedButton(onClick = {
+                    viewModel.runAction("Vault hata diya gaya") { viewModel.vaults.deleteVault(id) }
+                }, modifier = Modifier.fillMaxWidth()) { Text("Yeh vault hata dein") }
+            }
+        }
+    }
+
+    picking?.let { index ->
+        PrizePicker(
+            gifts = gifts,
+            onDismiss = { picking = null },
+            onPick = { prize ->
+                prizes = if (index < prizes.size) prizes.mapIndexed { i, old -> if (i == index) prize else old }
+                else (prizes + prize).take(VaultRules.MAX_PRIZES)
+                picking = null
+            }
+        )
+    }
+}
+
+/** Choose what a vault prize is: a gift from the gift shop, authority, knife tokens or keys. */
+@Composable
+private fun PrizePicker(gifts: List<Gift>, onDismiss: () -> Unit, onPick: (VaultPrize) -> Unit) {
+    var kind by remember { mutableStateOf(VaultRules.GIFT) }
+    var amount by remember { mutableStateOf("1") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Inaam chunein") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    KindChoices.forEach { (key, label) ->
+                        FilterChip(selected = kind == key, onClick = { kind = key }, label = { Text(label) })
+                    }
+                }
+                if (kind == VaultRules.GIFT) {
+                    if (gifts.isEmpty()) Text("Gift shop mein abhi koi gift nahi. Pehle Gifts tab se gift lagayen.")
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        gifts.filter { it.enabled }.forEach { gift ->
+                            Column(
+                                modifier = Modifier.clickable { onPick(VaultPrize(VaultRules.GIFT, 1L, gift.id)) },
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                PrizeChip(VaultPrize(VaultRules.GIFT, 1L, gift.id), gifts, 52.dp)
+                                Text(gift.name, style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                            }
+                        }
+                    }
+                } else {
+                    OutlinedTextField(
+                        value = amount, onValueChange = { amount = it.filter(Char::isDigit).take(4) },
+                        label = { Text("Kitne") }, singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            if (kind != VaultRules.GIFT) {
+                Button(
+                    onClick = { onPick(VaultPrize(kind, (amount.toLongOrNull() ?: 1L).coerceAtLeast(1L), "")) }
+                ) { Text("Theek hai") }
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+    )
+}
+
+/** The Owner gives Skeleton or Diamond keys to a user (by User ID). */
+@Composable
+private fun GiveKeysTool() {
+    val viewModel = LocalAppViewModel.current
+    var userId by remember { mutableStateOf("") }
+    var skeleton by remember { mutableStateOf("0") }
+    var diamond by remember { mutableStateOf("0") }
+    SectionCard {
+        Text("Keys dein", style = MaterialTheme.typography.titleMedium)
+        OutlinedTextField(
+            value = userId, onValueChange = { userId = it.trim().take(20) }, label = { Text("User ID") },
+            singleLine = true, modifier = Modifier.fillMaxWidth()
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(
+                value = skeleton, onValueChange = { skeleton = it.filter(Char::isDigit).take(5) },
+                label = { Text("Skeleton Keys") }, singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.weight(1f)
+            )
+            OutlinedTextField(
+                value = diamond, onValueChange = { diamond = it.filter(Char::isDigit).take(5) },
+                label = { Text("Diamond Keys") }, singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.weight(1f)
+            )
+        }
+        Button(
+            onClick = {
+                val id = userId.lowercase()
+                val s = skeleton.toLongOrNull() ?: 0L
+                val d = diamond.toLongOrNull() ?: 0L
+                viewModel.runAction("Keys de di gayi") { _ ->
+                    val target = viewModel.account.findUserId(id).getOrNull()?.uid
+                    if (target == null) Result.failure<Unit>(IllegalStateException("Yeh User ID nahi mili"))
+                    else viewModel.vaults.giveKeys(target, s, d)
+                }
+            },
+            enabled = userId.isNotBlank() && (skeleton != "0" || diamond != "0"),
+            modifier = Modifier.fillMaxWidth()
+        ) { Text("Keys dein") }
+    }
+}

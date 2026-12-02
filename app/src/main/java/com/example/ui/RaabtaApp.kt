@@ -47,6 +47,8 @@ object Routes {
     const val GAMES = "games"
     const val GAME_KNIFE = "game_knife"
     const val GAME_LOTTERY = "game_lottery"
+    const val VAULTS = "vaults"
+    const val VAULT = "vault/{vaultId}"
     const val SUGGESTIONS = "suggestions"
     const val SUPPORT = "support"
     const val ACCOUNTS = "accounts"
@@ -61,6 +63,7 @@ object Routes {
 
     fun directChat(peerId: String) = "chat/$peerId"
     fun groupChat(groupId: String) = "group/$groupId"
+    fun vault(vaultId: String) = "vault/$vaultId"
     fun groupInfo(groupId: String) = "group_info/$groupId"
     fun shop(groupId: String? = null) = if (groupId == null) "shop" else "shop?groupId=$groupId"
 }
@@ -453,8 +456,24 @@ private fun AuthenticatedNavHost(
                 onBack = { navController.popBackStack() },
                 onOpenSpin = { navController.navigate(Routes.SPIN) },
                 onOpenKnife = { navController.navigate(Routes.GAME_KNIFE) },
-                onOpenLottery = { navController.navigate(Routes.GAME_LOTTERY) }
+                onOpenLottery = { navController.navigate(Routes.GAME_LOTTERY) },
+                onOpenVaults = { navController.navigate(Routes.VAULTS) }
             )
+        }
+
+        composable(Routes.VAULTS) {
+            VaultsScreen(
+                onBack = { navController.popBackStack() },
+                onOpen = { id -> navController.navigate(Routes.vault(id)) }
+            )
+        }
+
+        composable(
+            route = Routes.VAULT,
+            arguments = listOf(navArgument("vaultId") { type = NavType.StringType })
+        ) { entry ->
+            val vaultId = entry.arguments?.getString("vaultId") ?: return@composable
+            VaultScreen(vaultId = vaultId, onBack = { navController.popBackStack() })
         }
 
         composable(Routes.GAME_LOTTERY) {

@@ -20,6 +20,7 @@ import com.example.data.remote.CloudGiftService
 import com.example.data.remote.CloudGroupService
 import com.example.data.remote.CloudStageService
 import com.example.data.remote.CloudStoreService
+import com.example.data.remote.CloudVaultService
 import com.example.room.StageRoom
 import com.example.data.remote.CloudPresenceService
 import com.example.data.remote.CloudUser
@@ -76,6 +77,7 @@ class RaabtaViewModel(application: Application) : AndroidViewModel(application) 
     val store = CloudStoreService()
     val stage = CloudStageService()
     val gifts = CloudGiftService()
+    val vaults = CloudVaultService()
     val moderation = com.example.data.remote.CloudModerationService()
     val powers = com.example.data.remote.CloudPowerService()
     private val accounts = AccountStore(application)

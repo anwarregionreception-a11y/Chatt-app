@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
@@ -10,7 +11,8 @@ fun GamesScreen(
     onBack: () -> Unit,
     onOpenSpin: () -> Unit,
     onOpenKnife: () -> Unit,
-    onOpenLottery: () -> Unit
+    onOpenLottery: () -> Unit,
+    onOpenVaults: () -> Unit
 ) {
     ListPage(title = "Games", onBack = onBack) {
         item {
@@ -27,13 +29,19 @@ fun GamesScreen(
                     ShopBlock(
                         "Lottery", "", null, Color(0xFFFFC94A),
                         note = "Win up to 500", tag = "game_lottery", art = { LotteryIcon() }
+                    ),
+                    ShopBlock(
+                        "Aqua Vault", "", null, Color(0xFF00BCD4),
+                        note = "Open vaults, win gifts", tag = "game_vaults",
+                        art = { VaultPicture(null, androidx.compose.ui.Modifier.fillMaxSize()) }
                     )
                 )
             ) { index ->
                 when (index) {
                     0 -> onOpenSpin()
                     1 -> onOpenKnife()
-                    else -> onOpenLottery()
+                    2 -> onOpenLottery()
+                    else -> onOpenVaults()
                 }
             }
         }

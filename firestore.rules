@@ -167,7 +167,8 @@ service cloud.firestore {
             && request.resource.data.coins is int
             && request.resource.data.authority is int
             && request.resource.data.coins >= 0
-            && (spending() || adReward() || lotteryTicketPaid(userId) || lotteryPrizePaid(userId)
+            && (spending() || adReward() || vaultCoinsPaid(userId) || vaultAuthorityWon(userId)
+                || lotteryTicketPaid(userId) || lotteryPrizePaid(userId)
                 || knifeTokenPaid(userId) || knifeCollected(userId) || spinReward(userId)));
     }
 
@@ -310,7 +311,7 @@ service cloud.firestore {
             && request.resource.data.tokens is int
             && request.resource.data.level is int
             && request.resource.data.active is bool
-            && (knifeStarted() || knifeLevelPassed() || knifeEnded()
+            && (knifeStarted() || knifeLevelPassed() || knifeEnded() || knifeTokenWonInVault(userId)
                 || knifeTokenBought(userId) || knifeTokenSpun(userId)));
     }
 
@@ -1516,6 +1517,196 @@ service cloud.firestore {
            == request.resource.data.price;
     }
 
+    // ---------------------------------------------------------------- Vaults
+
+    // The ten vault slots (v01 ... v10), set up by the Owner: price (in hundredths of a coin), the
+    // chance (0 to 100) that a Skeleton or a Diamond key opens it, and up to five prizes.
+    match /vaults/{vaultId} {
+      allow read: if signedIn();
+      allow write: if isOwner();
+    }
+
+    // Skeleton and Diamond keys of one user. They are given by the Owner or won in a vault, and
+    // a key is used up when a vault is opened with it.
+    match /gameItems/{userId} {
+      allow read: if isSelf(userId) || isOwner();
+      allow create: if isOwner()
+        || (isSelf(userId)
+            && request.resource.data.keys().hasOnly(['skeleton', 'diamond'])
+            && request.resource.data.skeleton == 0
+            && request.resource.data.diamond == 0);
+      allow update: if isOwner()
+        || (isSelf(userId)
+            && request.resource.data.keys().hasOnly(['skeleton', 'diamond'])
+            && request.resource.data.skeleton is int
+            && request.resource.data.diamond is int
+            && request.resource.data.skeleton >= 0
+            && request.resource.data.diamond >= 0
+            && (vaultKeyPaid(userId) || vaultKeyWon(userId)));
+    }
+
+    // The vault a user opened last. Opening pays (coins or a key) in the same write and records
+    // the server time. The prize is then decided by that time, so the phone cannot choose it:
+    // the second write ("claimed") must hold exactly the prize that the time and the vault give.
+    match /vaultPlays/{userId} {
+      allow read: if isSelf(userId) || isOwner();
+      allow create: if isSelf(userId) && vaultOpenShape() && vaultPaymentSeen(userId);
+      allow update: if isSelf(userId)
+        && ((resource.data.claimed == true && vaultOpenShape() && vaultPaymentSeen(userId))
+            || vaultClaimOk());
+    }
+
+    function vaultOpenShape() {
+      return request.resource.data.keys()
+             .hasOnly(['vaultId', 'method', 'at', 'claimed', 'kind', 'amount', 'itemId', 'doc'])
+        && request.resource.data.vaultId is string
+        && request.resource.data.method in ['coins', 'skeleton', 'diamond']
+        && request.resource.data.at == request.time
+        && request.resource.data.claimed == false
+        && request.resource.data.kind == ''
+        && request.resource.data.amount == 0
+        && request.resource.data.itemId == ''
+        && request.resource.data.doc == ''
+        && get(/databases/$(database)/documents/vaults/$(request.resource.data.vaultId)).data.enabled == true
+        && get(/databases/$(database)/documents/vaults/$(request.resource.data.vaultId)).data.rewards.size() >= 1;
+    }
+
+    // The payment that goes with an opening: the price in coins, or one key.
+    function vaultPaymentSeen(userId) {
+      return (request.resource.data.method == 'coins'
+              && walletTotal(getAfter(/databases/$(database)/documents/wallets/$(userId)).data)
+                 == walletTotal(get(/databases/$(database)/documents/wallets/$(userId)).data)
+                    - get(/databases/$(database)/documents/vaults/$(request.resource.data.vaultId)).data.price
+              && getAfter(/databases/$(database)/documents/wallets/$(userId)).data.authority
+                 == get(/databases/$(database)/documents/wallets/$(userId)).data.authority)
+        || (request.resource.data.method == 'skeleton'
+            && getAfter(/databases/$(database)/documents/gameItems/$(userId)).data.skeleton
+               == get(/databases/$(database)/documents/gameItems/$(userId)).data.skeleton - 1)
+        || (request.resource.data.method == 'diamond'
+            && getAfter(/databases/$(database)/documents/gameItems/$(userId)).data.diamond
+               == get(/databases/$(database)/documents/gameItems/$(userId)).data.diamond - 1);
+    }
+
+    // Coins leave the wallet by exactly the vault's price (the vault record checks it too).
+    function vaultCoinsPaid(userId) {
+      return existsAfter(/databases/$(database)/documents/vaultPlays/$(userId))
+        && getAfter(/databases/$(database)/documents/vaultPlays/$(userId)).data.method == 'coins'
+        && getAfter(/databases/$(database)/documents/vaultPlays/$(userId)).data.at == request.time
+        && getAfter(/databases/$(database)/documents/vaultPlays/$(userId)).data.claimed == false
+        && knifeMoney(-get(/databases/$(database)/documents/vaults/$(getAfter(/databases/$(database)/documents/vaultPlays/$(userId)).data.vaultId)).data.price);
+    }
+
+    function vaultKeyPaid(userId) {
+      return existsAfter(/databases/$(database)/documents/vaultPlays/$(userId))
+        && getAfter(/databases/$(database)/documents/vaultPlays/$(userId)).data.at == request.time
+        && getAfter(/databases/$(database)/documents/vaultPlays/$(userId)).data.claimed == false
+        && ((getAfter(/databases/$(database)/documents/vaultPlays/$(userId)).data.method == 'skeleton'
+             && request.resource.data.skeleton == resource.data.skeleton - 1
+             && request.resource.data.diamond == resource.data.diamond)
+            || (getAfter(/databases/$(database)/documents/vaultPlays/$(userId)).data.method == 'diamond'
+                && request.resource.data.diamond == resource.data.diamond - 1
+                && request.resource.data.skeleton == resource.data.skeleton));
+    }
+
+    // The claim: the vault record goes from claimed false to true, with the verified prize.
+    function vaultClaimOk() {
+      return resource.data.claimed == false
+        && request.resource.data.keys()
+           .hasOnly(['vaultId', 'method', 'at', 'claimed', 'kind', 'amount', 'itemId', 'doc'])
+        && request.resource.data.claimed == true
+        && request.resource.data.vaultId == resource.data.vaultId
+        && request.resource.data.method == resource.data.method
+        && request.resource.data.at == resource.data.at
+        && request.resource.data.doc is string
+        && request.resource.data.doc.size() <= 40
+        && (vaultOpened()
+            && get(/databases/$(database)/documents/vaults/$(resource.data.vaultId)).data.rewards.size() >= 1
+            ? (request.resource.data.kind
+               == get(/databases/$(database)/documents/vaults/$(resource.data.vaultId)).data.rewards[
+                    (resource.data.at.toMillis() % 60)
+                    % get(/databases/$(database)/documents/vaults/$(resource.data.vaultId)).data.rewards.size()].kind
+               && request.resource.data.amount
+                  == get(/databases/$(database)/documents/vaults/$(resource.data.vaultId)).data.rewards[
+                       (resource.data.at.toMillis() % 60)
+                       % get(/databases/$(database)/documents/vaults/$(resource.data.vaultId)).data.rewards.size()].amount
+               && request.resource.data.itemId
+                  == get(/databases/$(database)/documents/vaults/$(resource.data.vaultId)).data.rewards[
+                       (resource.data.at.toMillis() % 60)
+                       % get(/databases/$(database)/documents/vaults/$(resource.data.vaultId)).data.rewards.size()].itemId)
+            : (request.resource.data.kind == 'none'
+               && request.resource.data.amount == 0
+               && request.resource.data.itemId == ''));
+    }
+
+    // True when this opening succeeded: coins always do; a key does with the owner's chance.
+    function vaultOpened() {
+      return resource.data.method == 'coins'
+        || (resource.data.method == 'skeleton'
+            && resource.data.at.toMillis() % 100
+               < get(/databases/$(database)/documents/vaults/$(resource.data.vaultId)).data.skeletonChance)
+        || (resource.data.method == 'diamond'
+            && resource.data.at.toMillis() % 100
+               < get(/databases/$(database)/documents/vaults/$(resource.data.vaultId)).data.diamondChance);
+    }
+
+    // Prize "authority": the verified stars, added once.
+    function vaultAuthorityWon(userId) {
+      return exists(/databases/$(database)/documents/vaultPlays/$(userId))
+        && existsAfter(/databases/$(database)/documents/vaultPlays/$(userId))
+        && get(/databases/$(database)/documents/vaultPlays/$(userId)).data.claimed == false
+        && getAfter(/databases/$(database)/documents/vaultPlays/$(userId)).data.claimed == true
+        && getAfter(/databases/$(database)/documents/vaultPlays/$(userId)).data.kind == 'authority'
+        && request.resource.data.authority
+           == resource.data.authority
+              + getAfter(/databases/$(database)/documents/vaultPlays/$(userId)).data.amount
+        && request.resource.data.coins == resource.data.coins
+        && centsUnchanged()
+        && request.resource.data.get('lastAdAt', null) == resource.data.get('lastAdAt', null);
+    }
+
+    // Prize "knife": the verified tokens, added once.
+    function knifeTokenWonInVault(userId) {
+      return exists(/databases/$(database)/documents/vaultPlays/$(userId))
+        && existsAfter(/databases/$(database)/documents/vaultPlays/$(userId))
+        && get(/databases/$(database)/documents/vaultPlays/$(userId)).data.claimed == false
+        && getAfter(/databases/$(database)/documents/vaultPlays/$(userId)).data.claimed == true
+        && getAfter(/databases/$(database)/documents/vaultPlays/$(userId)).data.kind == 'knife'
+        && knifeSameGame()
+        && request.resource.data.tokens
+           == resource.data.tokens
+              + getAfter(/databases/$(database)/documents/vaultPlays/$(userId)).data.amount;
+    }
+
+    // Prize "skeleton" or "diamond": the verified keys, added once.
+    function vaultKeyWon(userId) {
+      return exists(/databases/$(database)/documents/vaultPlays/$(userId))
+        && existsAfter(/databases/$(database)/documents/vaultPlays/$(userId))
+        && get(/databases/$(database)/documents/vaultPlays/$(userId)).data.claimed == false
+        && getAfter(/databases/$(database)/documents/vaultPlays/$(userId)).data.claimed == true
+        && ((getAfter(/databases/$(database)/documents/vaultPlays/$(userId)).data.kind == 'skeleton'
+             && request.resource.data.skeleton
+                == resource.data.skeleton
+                   + getAfter(/databases/$(database)/documents/vaultPlays/$(userId)).data.amount
+             && request.resource.data.diamond == resource.data.diamond)
+            || (getAfter(/databases/$(database)/documents/vaultPlays/$(userId)).data.kind == 'diamond'
+                && request.resource.data.diamond
+                   == resource.data.diamond
+                      + getAfter(/databases/$(database)/documents/vaultPlays/$(userId)).data.amount
+                && request.resource.data.skeleton == resource.data.skeleton));
+    }
+
+    // Prize "gift": the one gift record named in the claim, for the person who opened.
+    function vaultGiftWon(giftId) {
+      return exists(/databases/$(database)/documents/vaultPlays/$(request.auth.uid))
+        && existsAfter(/databases/$(database)/documents/vaultPlays/$(request.auth.uid))
+        && get(/databases/$(database)/documents/vaultPlays/$(request.auth.uid)).data.claimed == false
+        && getAfter(/databases/$(database)/documents/vaultPlays/$(request.auth.uid)).data.claimed == true
+        && getAfter(/databases/$(database)/documents/vaultPlays/$(request.auth.uid)).data.kind == 'gift'
+        && getAfter(/databases/$(database)/documents/vaultPlays/$(request.auth.uid)).data.doc == giftId
+        && getAfter(/databases/$(database)/documents/vaultPlays/$(request.auth.uid)).data.itemId
+           == request.resource.data.itemId;
+    }
+
     // ---------------------------------------------------------------- Gifts
 
     // The gift shop (the small picture is inside the record).
@@ -1532,13 +1723,14 @@ service cloud.firestore {
         && request.resource.data.keys().hasOnly(['holder', 'itemId', 'name', 'price', 'at'])
         && request.resource.data.holder == request.auth.uid
         && request.resource.data.at == request.time
-        && get(/databases/$(database)/documents/gifts/$(request.resource.data.itemId)).data.enabled == true
         && request.resource.data.name
            == get(/databases/$(database)/documents/gifts/$(request.resource.data.itemId)).data.name
         && request.resource.data.price
            == get(/databases/$(database)/documents/gifts/$(request.resource.data.itemId)).data.price
         && request.resource.data.price > 0
-        && paidFor('gift/' + giftId, request.resource.data.price);
+        && ((get(/databases/$(database)/documents/gifts/$(request.resource.data.itemId)).data.enabled == true
+             && paidFor('gift/' + giftId, request.resource.data.price))
+            || vaultGiftWon(giftId));
       allow update: if signedIn()
         && resource.data.holder == request.auth.uid
         && request.resource.data.diff(resource.data).affectedKeys()
