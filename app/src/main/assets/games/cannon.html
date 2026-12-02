@@ -14,7 +14,7 @@ button{font:inherit;color:inherit;cursor:pointer;touch-action:manipulation;-webk
 button:disabled{opacity:.35;cursor:default}
 button:active:not(:disabled){transform:scale(.96)}
 button:focus-visible,input:focus-visible{outline:2px solid var(--gold);outline-offset:1px}
-.app{max-width:760px;margin:auto;height:100vh;height:100dvh;min-height:0;display:flex;flex-direction:column;background:var(--bg);overflow:hidden;position:relative}
+.app{max-width:760px;margin:auto;height:100vh;height:100dvh;min-height:480px;display:flex;flex-direction:column;background:var(--bg);overflow:hidden;position:relative}
 .pad{padding-left:var(--side-l);padding-right:var(--side-r)}
 
 .top{position:relative;display:flex;align-items:center;justify-content:space-between;background:var(--bar);padding-top:7px;padding-bottom:7px}
@@ -142,7 +142,6 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--gold);outline-o
 @media(min-width:600px){.title{font-size:22px}}
 .msg .reveal{display:flex;align-items:center;gap:8px;margin-top:6px;background:#060b1473;border:1px solid var(--gold);border-radius:10px;padding:5px 8px}.reveal>span{width:44px;height:44px;flex:none}.reveal svg{display:block;width:100%;height:100%}.reveal div{min-width:0}.reveal b{display:block;font-size:13px;color:#ffd53f;overflow-wrap:anywhere}.reveal small{font-size:10px;color:var(--muted)}
 @media(prefers-reduced-motion:reduce){.barrel.in svg,.player.recoil .gun{animation:none}}
-@media(max-height:420px){.switch{display:none!important}.stage .back{filter:brightness(.36) saturate(.85)}.stage{background:#0b2a3a!important}#barrelView:before{content:"";position:absolute;left:0;top:0;bottom:0;width:20px;background:linear-gradient(90deg,#2e1c0c,#7a4a22);box-shadow:2px 0 6px #0008;z-index:1}.top,.stats,.feed{display:none!important}}
 </style>
 </head>
 <body>
@@ -856,12 +855,10 @@ $('stage').addEventListener('pointerdown',e=>{swipe=e.target.closest('button')||
 $('stage').addEventListener('pointerup',e=>{
   if(!swipe||e.pointerId!==swipe.id)return;
   const dx=e.clientX-swipe.x,dy=e.clientY-swipe.y;swipe=null;
-  if(Math.abs(dx)>40&&Math.abs(dx)>Math.abs(dy)*1.2){
-    /* in the group the swipe moves the whole arena: to the next person or the cannon */
-    if(adjusting)return;
-    call('swipe',{dir:dx<0?1:-1});
-  }
+  if(Math.abs(dx)>40&&Math.abs(dx)>Math.abs(dy)*1.2){view=1-view;render()}
 });
+$('prevView').onclick=$('nextView').onclick=()=>{view=1-view;render()};
+$('myCannon').onclick=()=>{view=1;render()};
 $('stage').addEventListener('pointercancel',()=>swipe=null);
 $('stage').addEventListener('dragstart',e=>e.preventDefault());
 window.addEventListener('resize',renderStage);
