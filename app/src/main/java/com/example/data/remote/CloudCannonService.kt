@@ -14,7 +14,18 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.withTimeout
 
-/** A user's balls, the barrels on the board and the running shot. */
+/** The barrels everybody shoots at (cannonBoard/main). */
+data class CannonBoard(
+    val alive: List<Long>,
+    val next: Long,
+    val special: Long,
+    val specialHits: Long,
+    val layout: List<Long>,
+    val born: Long,
+    val rev: Long
+)
+
+/** A user's balls and running shot, together with the shared barrels. */
 data class CannonState(
     /** Balls and Green Lights the user has. */
     val stock: Map<String, Long>,
@@ -37,22 +48,34 @@ data class CannonState(
     /** Where the barrels stand, ten places; -1 is the Silver Star, 0 an empty place. */
     val layout: List<Long>,
     val born: Long,
-    /** Grows with every change, so that an older state is never shown after a newer one. */
-    val rev: Long
+    /** The user's own changes and the board's changes; each only grows. */
+    val userRev: Long,
+    val boardRev: Long
 ) {
+    /** Grows with every change, so that an older state is never shown after a newer one. */
+    val rev: Long get() = userRev + boardRev
+
     fun count(ball: String): Long = stock[ball] ?: 0L
 }
 
 /**
  * Cannon game (see firestore.rules):
  *   cannonConfig/main -> ball prices and barrel rewards, written by the Owner
- *   cannon/{uid}      -> the user's balls and board
+ *   cannon/{uid}      -> the user's balls and shots
+ *   cannonBoard/main  -> the barrels, the same for every player
  * Every change is one transaction: a ball is paid for, a shot uses one ball, and each barrel
- * that breaks is replaced and its reward is given in the same write.
+ * that breaks is replaced and its reward is given in the same write. When several players hit
+ * the same barrel only the first transaction wins it; the others are told it is gone.
  */
 class CloudCannonService {
     private val db = FirebaseFirestore.getInstance()
     private val config = db.collection("cannonConfig").document("main")
+
+    private val shared = db.collection("cannonBoard").document("main")
+
+    /** The newest confirmed board seen by [observe]; used by changes that do not touch it. */
+    @Volatile
+    private var mirror: CannonBoard? = null
 
     private fun game(uid: String) = db.collection("cannon").document(uid)
     private fun wallet(uid: String) = db.collection("wallets").document(uid)
@@ -83,9 +106,23 @@ class CloudCannonService {
     private fun DocumentSnapshot.longs(field: String): List<Long> =
         (get(field) as? List<*>).orEmpty().filterIsInstance<Long>()
 
-    private fun DocumentSnapshot.toState(): CannonState? {
+    private fun DocumentSnapshot.toBoard(): CannonBoard? {
+        if (!exists()) return null
         val next = getLong("next") ?: return null
         val born = getTimestamp("born")?.toDate()?.time ?: return null
+        return CannonBoard(
+            alive = longs("alive"),
+            next = next,
+            special = getLong("sp") ?: 0L,
+            specialHits = getLong("spHits") ?: 0L,
+            layout = longs("layout"),
+            born = born,
+            rev = getLong("rev") ?: 0L
+        )
+    }
+
+    private fun DocumentSnapshot.toState(board: CannonBoard): CannonState? {
+        if (!exists()) return null
         return CannonState(
             stock = CannonRules.SHOP.associateWith { getLong(it) ?: 0L },
             buys = getLong("buys") ?: 0L,
@@ -94,14 +131,15 @@ class CloudCannonService {
             ball = getString("ball").orEmpty(),
             left = getLong("left") ?: 0L,
             silverLeft = getLong("silverLeft") ?: 0L,
-            alive = longs("alive"),
-            next = next,
-            special = getLong("sp") ?: 0L,
-            specialHits = getLong("spHits") ?: 0L,
+            alive = board.alive,
+            next = board.next,
+            special = board.special,
+            specialHits = board.specialHits,
             specialShot = getLong("spShot") ?: 0L,
-            layout = longs("layout"),
-            born = born,
-            rev = getLong("rev") ?: 0L
+            layout = board.layout,
+            born = board.born,
+            userRev = getLong("rev") ?: 0L,
+            boardRev = board.rev
         )
     }
 
@@ -111,23 +149,47 @@ class CloudCannonService {
 
     /** The game as saved on the server; the value is null before the first visit. */
     fun observe(uid: String): Flow<Live<Maybe<CannonState>>> = callbackFlow {
-        val registration = game(uid).addSnapshotListener(MetadataChanges.INCLUDE) { doc, error ->
+        var mine: DocumentSnapshot? = null
+        var barrels: DocumentSnapshot? = null
+        fun publish() {
+            val user = mine
+            val board = barrels
+            if (user == null || board == null) return
+            val parsed = board.toBoard()
+            mirror = parsed
+            // What a barrel holds depends on the exact server time, so no local guess is shown
+            trySend(Live(Maybe(if (parsed != null) user.toState(parsed) else null)))
+        }
+
+        fun DocumentSnapshot.confirmed() = !metadata.isFromCache && !metadata.hasPendingWrites()
+        val first = game(uid).addSnapshotListener(MetadataChanges.INCLUDE) { doc, error ->
             if (error != null) {
                 trySend(Live<Maybe<CannonState>>(error = readableCloudError(error)))
-            } else if (doc != null && !doc.metadata.isFromCache && !doc.metadata.hasPendingWrites()) {
-                // What a barrel holds depends on the exact server time, so no local guess is shown
-                trySend(Live(Maybe(doc.toState())))
+            } else if (doc != null && doc.confirmed()) {
+                mine = doc
+                publish()
             }
         }
-        awaitClose { registration.remove() }
+        val second = shared.addSnapshotListener(MetadataChanges.INCLUDE) { doc, error ->
+            if (error != null) {
+                trySend(Live<Maybe<CannonState>>(error = readableCloudError(error)))
+            } else if (doc != null && doc.confirmed()) {
+                barrels = doc
+                publish()
+            }
+        }
+        awaitClose {
+            first.remove()
+            second.remove()
+        }
     }
 
-    /** Creates the user's board on the first visit. */
+    /** Creates the user's record on the first visit, and the shared barrels if nobody has yet. */
     suspend fun ensure(uid: String): Result<Unit> = timed {
         if (!game(uid).get(Source.SERVER).await().exists()) {
             val zero = listOf(
                 CannonRules.GOLD, CannonRules.FIRE, CannonRules.EXPLOSIVE, CannonRules.GREEN, "buys", "shots",
-                "claimed", "qty", "left", "silverLeft", "spHits", "spShot", "taken", "paidCoins", "paidAuth",
+                "claimed", "qty", "left", "silverLeft", "spShot", "taken", "paidCoins", "paidAuth",
                 "paidKnife", "rev"
             ).associateWith { 0L }
             game(uid).set(
@@ -136,25 +198,45 @@ class CloudCannonService {
                     "bought" to "",
                     "gift" to "",
                     "giftItem" to "",
-                    "alive" to CannonRules.START_BARRELS,
-                    "next" to CannonRules.START_BARRELS.size + 1L,
-                    "sp" to CannonRules.START_SPECIAL,
-                    "layout" to CannonRules.START_LAYOUT,
-                    "born" to FieldValue.serverTimestamp(),
                     "at" to FieldValue.serverTimestamp()
                 )
             ).await()
         }
+        db.runTransaction { transaction ->
+            if (!transaction.get(shared).exists()) {
+                transaction.set(
+                    shared,
+                    mapOf(
+                        "alive" to CannonRules.START_BARRELS,
+                        "next" to CannonRules.START_BARRELS.size + 1L,
+                        "sp" to CannonRules.START_SPECIAL,
+                        "spHits" to 0L,
+                        "layout" to CannonRules.START_LAYOUT,
+                        "born" to FieldValue.serverTimestamp(),
+                        "rev" to 0L
+                    )
+                )
+            }
+            true
+        }.await()
+        Unit
     }
 
-    /** One transaction on the user's game; [step] returns an error text or the new state. */
+    /**
+     * One transaction on the user's game; [step] returns an error text or the new state. Only a
+     * change of the barrels ([withBoard]) reads them in the transaction, so that shots and
+     * purchases of different players do not hold each other up.
+     */
     private suspend fun change(
         uid: String,
+        withBoard: Boolean = false,
         step: (Transaction, CannonState) -> Pair<String, CannonState?>
     ): Result<CannonState> = timed {
         var problem = ""
         val state = db.runTransaction { transaction ->
-            val current = transaction.get(game(uid)).toState()
+            val user = transaction.get(game(uid))
+            val board = if (withBoard) transaction.get(shared).toBoard() else mirror
+            val current = if (board != null) user.toState(board) else null
             val (error, after) = if (current == null) "Open the Cannon game again" to null
             else step(transaction, current)
             problem = error
@@ -189,11 +271,11 @@ class CloudCannonService {
                         game(uid),
                         mapOf(
                             ball to count, "bought" to ball, "qty" to quantity,
-                            "buys" to buys, "rev" to state.rev + 1L
+                            "buys" to buys, "rev" to state.userRev + 1L
                         )
                     )
                     "" to state.copy(
-                        stock = state.stock + (ball to count), buys = buys, rev = state.rev + 1L
+                        stock = state.stock + (ball to count), buys = buys, userRev = state.userRev + 1L
                     )
                 }
             }
@@ -221,12 +303,12 @@ class CloudCannonService {
                             "silverLeft" to 1L,
                             "shots" to state.shots + 1L,
                             "at" to FieldValue.serverTimestamp(),
-                            "rev" to state.rev + 1L
+                            "rev" to state.userRev + 1L
                         )
                     )
                     "" to state.copy(
                         stock = stock, ball = ball, left = left, silverLeft = 1L,
-                        shots = state.shots + 1L, rev = state.rev + 1L
+                        shots = state.shots + 1L, userRev = state.userRev + 1L
                     )
                 }
             }
@@ -234,7 +316,7 @@ class CloudCannonService {
 
     /** One more crack in the armored barrel. */
     suspend fun crack(uid: String, serial: Long): Result<CannonState> =
-        change(uid) { transaction, state ->
+        change(uid, withBoard = true) { transaction, state ->
             val kind = CannonRules.specialKind(state.born, serial)
             if (serial != state.special || state.left < 1L || state.specialShot == state.shots ||
                 !CannonRules.cracks(state.ball, kind) || state.specialHits >= CannonRules.CRACKS_TO_BREAK - 1
@@ -244,13 +326,12 @@ class CloudCannonService {
                 val hits = state.specialHits + 1L
                 transaction.update(
                     game(uid),
-                    mapOf(
-                        "spHits" to hits, "spShot" to state.shots,
-                        "left" to state.left - 1L, "rev" to state.rev + 1L
-                    )
+                    mapOf("spShot" to state.shots, "left" to state.left - 1L, "rev" to state.userRev + 1L)
                 )
+                transaction.update(shared, mapOf("spHits" to hits, "rev" to state.boardRev + 1L))
                 "" to state.copy(
-                    specialHits = hits, specialShot = state.shots, left = state.left - 1L, rev = state.rev + 1L
+                    specialHits = hits, specialShot = state.shots, left = state.left - 1L,
+                    userRev = state.userRev + 1L, boardRev = state.boardRev + 1L
                 )
             }
         }
@@ -258,7 +339,7 @@ class CloudCannonService {
     /** The barrel [serial] breaks: its reward is given and a new barrel takes its number. */
     suspend fun claim(uid: String, serial: Long): Result<Pair<CannonState, CannonPrize>> {
         var won: CannonPrize? = null
-        return change(uid) { transaction, state ->
+        return change(uid, withBoard = true) { transaction, state ->
             // All reads come before the first write
             val setup = transaction.get(config)
             val money = transaction.get(wallet(uid))
@@ -272,7 +353,9 @@ class CloudCannonService {
                     (CannonRules.cracks(state.ball, kind) &&
                         state.specialHits == CannonRules.CRACKS_TO_BREAK - 1 && state.specialShot != state.shots)
                 )
-            if (serial !in state.alive || state.left < 1L || armoredShut) {
+            if (serial !in state.alive) {
+                fail("Another player won this barrel first.")
+            } else if (state.left < 1L || armoredShut) {
                 fail("This barrel cannot be won now")
             } else if (prize == null) {
                 fail("The Owner has not set the barrel rewards yet")
@@ -299,16 +382,12 @@ class CloudCannonService {
                     val hits = if (serial == state.special) 0L else state.specialHits
                     val update = mutableMapOf<String, Any>(
                         "taken" to serial,
-                        "alive" to alive,
-                        "next" to state.next + 1L,
                         "left" to state.left - 1L,
                         "claimed" to state.claimed + 1L,
-                        "sp" to special,
-                        "spHits" to hits,
                         "paidCoins" to coins,
                         "paidAuth" to authority,
                         "paidKnife" to knives,
-                        "rev" to state.rev + 1L
+                        "rev" to state.userRev + 1L
                     )
                     CannonRules.SHOP.forEach { update[it] = stock[it] ?: 0L }
                     if (giftName != null) {
@@ -324,13 +403,20 @@ class CloudCannonService {
                         )
                     }
                     transaction.update(game(uid), update)
+                    transaction.update(
+                        shared,
+                        mapOf(
+                            "alive" to alive, "next" to state.next + 1L, "sp" to special,
+                            "spHits" to hits, "rev" to state.boardRev + 1L
+                        )
+                    )
                     if (coins > 0L || authority > 0L) pay(transaction, uid, money, coins, authority)
                     if (knives > 0L) transaction.update(knifeDoc, "tokens", (tokens ?: 0L) + knives)
                     won = prize
                     "" to state.copy(
                         stock = stock, alive = alive, next = state.next + 1L, left = state.left - 1L,
                         claimed = state.claimed + 1L, special = special, specialHits = hits,
-                        rev = state.rev + 1L
+                        userRev = state.userRev + 1L, boardRev = state.boardRev + 1L
                     )
                 }
             }
@@ -351,11 +437,11 @@ class CloudCannonService {
                     mapOf(
                         "taken" to -1L, "silverLeft" to 0L, "claimed" to state.claimed + 1L,
                         "paidCoins" to 0L, "paidAuth" to authority, "paidKnife" to 0L,
-                        "rev" to state.rev + 1L
+                        "rev" to state.userRev + 1L
                     )
                 )
                 pay(transaction, uid, money, 0L, authority)
-                "" to state.copy(silverLeft = 0L, claimed = state.claimed + 1L, rev = state.rev + 1L)
+                "" to state.copy(silverLeft = 0L, claimed = state.claimed + 1L, userRev = state.userRev + 1L)
             }
         }.map { it to prize }
     }
@@ -370,10 +456,10 @@ class CloudCannonService {
         )
     }
 
-    /** Remembers where the barrels stand after a shot. */
-    suspend fun saveLayout(uid: String, layout: List<Long>): Result<Unit> = timed {
+    /** Remembers where the barrels stand after a shot; every player sees the same places. */
+    suspend fun saveLayout(layout: List<Long>): Result<Unit> = timed {
         require(layout.size == CannonRules.START_LAYOUT.size) { "Wrong board" }
-        game(uid).update("layout", layout).await()
+        shared.update("layout", layout).await()
         Unit
     }
 

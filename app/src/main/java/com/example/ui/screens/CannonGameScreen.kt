@@ -218,7 +218,7 @@ fun CannonGameScreen(currentUser: UserEntity, onBack: () -> Unit) {
                 val layout = List(list.length()) { list.optLong(it) }
                 // Kept here too, so that the next state does not move barrels back
                 state = state?.copy(layout = layout)
-                scope.launch { viewModel.cannon.saveLayout(uid, layout) }
+                scope.launch { viewModel.cannon.saveLayout(layout) }
                 answer(id, ok)
             }
             "buy" -> scope.launch {

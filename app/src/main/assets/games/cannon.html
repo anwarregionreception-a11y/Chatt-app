@@ -637,7 +637,11 @@ async function shoot(isGreen){
     if(result==='none'){notes.push(`${KIND_NAME[b.kind]} cannot be cracked by a ${BALLS[type]}.`);continue}
     const silver=b.kind==='silver';
     const answer=await call(result==='crack'?'crack':silver?'silver':'claim',{serial:silver?-1:b.id});
-    if(!answer.ok){problem=answer.error;continue}
+    if(!answer.ok){
+      if(/Another player/.test(answer.error))notes.push(`Another player won barrel #${i+1} first.`);
+      else problem=answer.error;
+      continue;
+    }
     answers.push({i,b,result,silver,answer});
   }
   /* once the ball has hit, everything that was won leaves at the same moment */
@@ -762,7 +766,7 @@ function helpSheet(){
   const box=openSheet('How to play');
   ['1. Buy balls in the Shop. Press ✋ and reload a ball once. It stays loaded until that ball runs out.',
    '2. Move between the flags and set the cannon up or down. Show path marks what you will hit.',
-   '3. The other players stand in the arena with you and their results appear in the chat. Everyone waits 30 seconds (red light) after coming in. Only players with a loaded ball stand between the flags; without a ball you wait outside them. Fire works only on a green light. The light turns red after a shot. Swipe the picture left or right to see your cannon or the barrels.',
+   '3. Every player shoots at the same barrels. When several players aim at one barrel, only the first shot that is saved wins it. The other players stand in the arena with you and their results appear in the chat. Everyone waits 30 seconds (red light) after coming in. Only players with a loaded ball stand between the flags; without a ball you wait outside them. Fire works only on a green light. The light turns red after a shot. Swipe the picture left or right to see your cannon or the barrels.',
    '4. Fire - Green Light uses one Green Light. It can be pressed on red and fires when the light turns green.',
    'A ball comes from the right and hits the first barrel in its way: #3, #7 or #10. While #3 is empty it can reach #6 or #2.',
    'Gold ball: #3 takes 3,2,6,7 · #7 takes 7,6,10 · #10 takes 10,7,6 · #2 takes 2,1,5 · #6 takes 6,5,9,8.',
@@ -798,7 +802,14 @@ window.cannon={
   state(data){
     if(game&&data.rev<game.rev)return;
     game=data;failure='';
-    if(!busy){board=buildBoard(board.some(Boolean)?layoutOf(board):game.layout)}
+    if(!busy){
+      /* the barrels are the same for everybody: when another player wins one, its reward flies away */
+      if(placed&&board.some(Boolean)){
+        const alive=new Set(data.barrels.map(b=>b.s));
+        board.forEach((b,i)=>{if(b&&b.kind!=='silver'&&!alive.has(b.id)&&b.prize)release(i,b.prize,isSpecial(b)||b.prize.t==='star')});
+      }
+      board=buildBoard(data.layout);
+    }
     render();
   },
   problem(text){failure=text;render()},
