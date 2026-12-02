@@ -122,7 +122,7 @@ fun OwnerPanelScreen(
                 6 -> item { BackgroundAdmin() }
                 7 -> item { AvatarAdmin() }
                 8 -> item { GiftAdmin() }
-                10 -> item { CannonAdmin() }
+                11 -> item { CannonAdmin() }
                 9 -> item {
                 Card(modifier = Modifier.fillMaxWidth()) {
                     Column(
