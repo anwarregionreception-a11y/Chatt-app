@@ -80,6 +80,7 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--gold);outline-o
 .player.me .tag{background:#a66b17}
 .flag{position:absolute;bottom:28px;left:0;width:34px;height:132px;transition:transform .3s;z-index:4;pointer-events:none}
 .player .man{position:absolute;left:78px;bottom:4px;height:142px;width:auto;max-width:none;transform:translateX(-50%)}
+.player.out .gun{display:none}
 .player .gun{position:absolute;left:4px;bottom:0;width:112px;height:72px;overflow:visible}
 .player .tube{transform-origin:76px 38px;transition:transform .25s}
 .player.recoil .gun{animation:recoil .4s ease-out}
@@ -372,10 +373,16 @@ const STORE='cannon-place-v1';
 const me={x:405,aim:10,loaded:null};
 try{const saved=JSON.parse(localStorage.getItem(STORE));if(saved){me.x=clamp(+saved.x||405,X_MIN,X_MAX);me.aim=clamp(+saved.aim||0,AIM_MIN,AIM_MAX);if(BALLS[saved.loaded])me.loaded=saved.loaded}}catch(e){}
 function keep(){try{localStorage.setItem(STORE,JSON.stringify(me))}catch(e){}}
-const GREEN_AFTER=2500;
-let busy=false,greenQueued=false,showPath=false,view=0,adjusting=null,bannerTimer=0,sticky='';
+const GREEN_AFTER=2500,WAIT=30000;
+/* everyone who comes in waits 30 seconds (red light) before the first shot */
+let waitUntil=Date.now()+WAIT;
+const lightWait=()=>Date.now()<waitUntil;
+const secondsLeft=()=>Math.ceil((waitUntil-Date.now())/1000);
+let outside_=false,busy=false,greenQueued=false,showPath=false,view=0,adjusting=null,bannerTimer=0,sticky='';
 const els=new Map();
 const stock=k=>game?game.stock[k]||0:0;
+/* only a player with a loaded ball stands between the flags; the others wait outside them */
+const outside=()=>outside_||!me.loaded||(!!game&&stock(me.loaded)<1);
 const ready=()=>!!(config&&config.ready&&game);
 
 const cannonArt=`<ellipse cx="62" cy="48" rx="60" ry="32" fill="url(#cGlow)"/>
@@ -395,8 +402,9 @@ function render(){
   $('authority').textContent=player.authority;$('green').textContent=stock('green');
   $('ammo').textContent=me.loaded?`${SHORT[me.loaded]} ×${stock(me.loaded)}`:'—';
   $('menuHand').classList.toggle('armed',greenQueued);
-  $('lamp').classList.toggle('green',!busy);$('lamp').setAttribute('aria-label',`Light is ${busy?'red':'green'}`);
-  $('turnState').textContent=greenQueued?'⏳ GREEN FIRE WAITING':busy?'🔴 LOADING…':sticky&&!me.loaded?'🟢 LOAD YOUR BALL':'🟢 GREEN LIGHT';
+  const red=busy||lightWait();
+  $('lamp').classList.toggle('green',!red);$('lamp').setAttribute('aria-label',`Light is ${red?'red':'green'}`);
+  $('turnState').textContent=greenQueued?'⏳ GREEN FIRE WAITING':lightWait()&&!busy?`🔴 WAIT ${secondsLeft()}s`:busy?'🔴 LOADING…':outside()?'🟢 LOAD A BALL':sticky&&!me.loaded?'🟢 LOAD YOUR BALL':'🟢 GREEN LIGHT';
   $('angleLabel').textContent=`Aim: ${me.aim}°`+(showPath&&ready()?` · #${targetSpot(board,me.aim,me.x)+1}`:'');
   $('adjust').hidden=!adjusting;
   if(adjusting){const m=adjusting==='move';$('adjA').textContent=m?'◀ Left':'▲ Up';$('adjB').textContent=m?'Right ▶':'▼ Down'}
@@ -423,22 +431,17 @@ function renderBarrels(){
   els.forEach((e,key)=>{if(!seen.has(key)){e.remove();els.delete(key)}});
   if(seen.size)placed=true;
 }
-function camera(focus){
-  const w=$('stage').clientWidth;
-  if(w>=WORLD)return (WORLD-w)/2;
-  return clamp(focus-w/2,0,WORLD-w);
-}
-let frozenCamera=null;
 function renderStage(){
   const onBarrels=view===0;
   $('barrelView').hidden=!onBarrels;$('deckView').hidden=onBarrels;
   $('viewName').textContent=onBarrels?'Barrels':player.name;
   $('viewSub').textContent=onBarrels?'Treasure barrels':'Your cannon';
-  const cam=frozenCamera!==null?frozenCamera:camera(me.x),e=document.querySelector('.player');
-  e.style.transform=`translateX(${me.x-78-cam}px)`;
+  const w=$('stage').clientWidth,out=outside(),e=document.querySelector('.player');
+  e.classList.toggle('out',out);
+  e.style.transform=`translateX(${(out?w-2:76+(me.x-X_MIN)/(X_MAX-X_MIN)*(w-152))-78}px)`;
   /* the cannon points left, so a clockwise turn lifts its mouth */
   e.querySelector('.tube').style.transform=`rotate(${tilt(me.aim)}deg)`;
-  document.querySelectorAll('.flag').forEach((f,i)=>f.style.transform=`translateX(${(i?WORLD-22:-6)-cam}px)`);
+  document.querySelectorAll('.flag').forEach((f,i)=>f.style.transform=`translateX(${i?w-40:6}px)`);
   drawPath();
 }
 /* places on the stage; the barrels' box is placed by the same numbers in the style sheet */
@@ -556,8 +559,12 @@ function report(type,isGreen,won,notes){
 /* ---------- shooting and the light ---------- */
 function reload(type){
   if(stock(type)<1){banner(`You don't have ${BALLS[type]}.`);say(`You don't have ${BALLS[type]}.`)}
-  else{me.loaded=type;sticky='';keep();banner(`${BALLS[type]} loaded.`,1200);say(`${BALLS[type]} loaded.`)}
+  else{me.loaded=type;outside_=false;sticky='';keep();banner(`${BALLS[type]} loaded.`,1200);say(`${BALLS[type]} loaded.`)}
   render();
+}
+function stepOut(){
+  me.loaded=null;outside_=true;sticky='';adjusting=null;keep();
+  banner('You are outside the flags. Load a ball to come back.',2200);say('Ball unloaded. You moved outside the flags.');render();
 }
 function canShoot(){
   if(!ready()){banner('The game is not ready yet.');return false}
@@ -566,7 +573,7 @@ function canShoot(){
 }
 /* Fire: only on a green light. */
 function pressFire(){
-  if(busy||greenQueued){banner('Red light! Wait for green.');return}
+  if(busy||lightWait()||greenQueued){banner('Red light! Wait for green.');return}
   if(canShoot())shoot(false);
 }
 /* Green Light: may be pressed on red, and fires the moment the light is green. */
@@ -574,7 +581,7 @@ function pressGreen(){
   if(stock('green')<1){banner("You don't have a Green Light.");return}
   if(!canShoot())return;
   if(greenQueued){banner('Green Fire is already waiting.');return}
-  if(!busy){shoot(true);return}
+  if(!busy&&!lightWait()){shoot(true);return}
   greenQueued=true;banner('Green Fire ready. It fires on green.');render();
 }
 async function shoot(isGreen){
@@ -591,26 +598,26 @@ async function shoot(isGreen){
   if(!adjusting)view=0;
   render();recoil();flyBall(type,route,hitList);
   /* rewards are saved while the ball flies and are shown once it has hit */
-  const landed=sleep(lands),won=[],notes=[];let problem='',named=false,shown=landed;
+  const won=[],notes=[],answers=[];let problem='',named=false;
   for(const i of hitList){
     const b=board[i],result=damage(type,b);
     if(result==='none'){notes.push(`${KIND_NAME[b.kind]} cannot be cracked by a ${BALLS[type]}.`);continue}
     const silver=b.kind==='silver';
     const answer=await call(result==='crack'?'crack':silver?'silver':'claim',{serial:silver?-1:b.id});
     if(!answer.ok){problem=answer.error;continue}
-    shown=shown.then(()=>{
-      if(result==='crack'){b.hits++;notes.push(`${KIND_NAME[b.kind]} cracked (${b.hits}/${CRACKS_TO_BREAK}).`);overlay('impact',centre(i),'',550)}
-      else{
-        const prize=answer.prize,from=isSpecial(b)?KIND_NAME[b.kind]:'';
-        won.push({prize,from});board[i]=null;
-        if(silver)silverNumber++;
-        if(from||prize.t==='star')named=true;
-        release(i,prize,!!from||prize.t==='star');
-      }
-      render();
-    });
+    answers.push({i,b,result,silver,answer});
   }
-  await shown;
+  /* once the ball has hit, everything that was won leaves at the same moment */
+  await sleep(Math.max(0,lands-(performance.now()-shotAt)));
+  for(const {i,b,result,silver,answer} of answers){
+    if(result==='crack'){b.hits++;notes.push(`${KIND_NAME[b.kind]} cracked (${b.hits}/${CRACKS_TO_BREAK}).`);overlay('impact',centre(i),'',550);continue}
+    const prize=answer.prize,from=isSpecial(b)?KIND_NAME[b.kind]:'';
+    won.push({prize,from});board[i]=null;
+    if(silver)silverNumber++;
+    if(from||prize.t==='star')named=true;
+    release(i,prize,!!from||prize.t==='star');
+  }
+  render();
   report(type,isGreen,won,notes);
   if(problem){banner(problem,4000);say(problem)}
   /* first the rewards fly away, then the barrels move up and new ones roll in from the left */
@@ -626,8 +633,8 @@ function endShot(){
   busy=false;call('busy',{on:false});
   /* the same ball stays loaded until it runs out */
   if(me.loaded&&stock(me.loaded)<1){
-    const empty=me.loaded;me.loaded=null;keep();
-    sticky='Load your ball.';banner(sticky,3000);say(`No ${BALLS[empty]} left. Load your ball.`);
+    const empty=me.loaded;me.loaded=null;outside_=true;adjusting=null;keep();
+    sticky='Load your ball.';banner(sticky,3000);say(`No ${BALLS[empty]} left. You moved outside the flags. Load a ball to come back.`);
   }
   if(greenQueued){
     greenQueued=false;
@@ -648,7 +655,7 @@ function menuItems(box,items){
     b.onclick=()=>{closeSheet();run()};box.appendChild(b);
   });
 }
-function startAdjust(mode){adjusting=mode;view=1;if(mode==='move')banner('Tap or drag between the flags.',1500);render()}
+function startAdjust(mode){if(outside()){banner('Load a ball first to enter the cannon area.',2200);return}adjusting=mode;view=1;if(mode==='move')banner('Tap or drag between the flags.',1500);render()}
 function move(x){me.x=clamp(Math.round(x),X_MIN,X_MAX);keep();render()}
 function turn(step){me.aim=clamp(me.aim+step,AIM_MIN,AIM_MAX);keep();render()}
 function togglePath(){showPath=!showPath;if(showPath){view=0;adjusting=null}say(showPath?'Shot path preview enabled.':'Shot path preview hidden.');render()}
@@ -658,6 +665,7 @@ function cannonMenu(){
     ['fire','✋','Fire!',()=>{adjusting=null;view=0;render();pressFire()}],
     ['green','✋',`Fire - Green Light (${stock('green')})`,()=>{adjusting=null;view=0;render();pressGreen()},!stock('green')],
     ...Object.keys(BALLS).map(k=>[k,'✋',`Reload with ${BALLS[k]} (${stock(k)})`,()=>reload(k),!stock(k)]),
+    ['out','✋','Unload ball and go outside',stepOut,!me.loaded||busy],
     ['up','✋','Set cannon up',()=>{startAdjust('aim');turn(10)}],
     ['down','✋','Set cannon down',()=>{startAdjust('aim');turn(-10)}],
     ['path','✋',showPath?'Hide path':'Show path',togglePath],
@@ -721,7 +729,7 @@ function helpSheet(){
   const box=openSheet('How to play');
   ['1. Buy balls in the Shop. Press ✋ and reload a ball once. It stays loaded until that ball runs out.',
    '2. Move between the flags and set the cannon up or down. Show path marks what you will hit.',
-   '3. Fire works only on a green light. The light turns red after a shot. Swipe the picture left or right to see your cannon or the barrels.',
+   '3. Everyone waits 30 seconds (red light) after coming in. Only players with a loaded ball stand between the flags; without a ball you wait outside them. Fire works only on a green light. The light turns red after a shot. Swipe the picture left or right to see your cannon or the barrels.',
    '4. Fire - Green Light uses one Green Light. It can be pressed on red and fires when the light turns green.',
    'A ball comes from the right and hits the first barrel in its way: #3, #7 or #10. While #3 is empty it can reach #6 or #2.',
    'Gold ball: #3 takes 3,2,6,7 · #7 takes 7,6,10 · #10 takes 10,7,6 · #2 takes 2,1,5 · #6 takes 6,5,9,8.',
@@ -772,14 +780,14 @@ $('shopBtn').onclick=shopSheet;
 $('infoStat').onclick=infoSheet;
 $('shade').onclick=e=>{if(e.target===$('shade'))closeSheet()};
 document.querySelector('.handle').onclick=closeSheet;
-$('adjA').onclick=()=>adjusting==='move'?move(me.x-20):turn(10);
-$('adjB').onclick=()=>adjusting==='move'?move(me.x+20):turn(-10);
+$('adjA').onclick=()=>adjusting==='move'?move(me.x-40):turn(10);
+$('adjB').onclick=()=>adjusting==='move'?move(me.x+40):turn(-10);
 $('adjDone').onclick=()=>{adjusting=null;if(showPath)view=0;render()};
 let dragging=false;
-const toWorld=e=>e.clientX-$('stage').getBoundingClientRect().left+frozenCamera;
-$('deck').addEventListener('pointerdown',e=>{if(adjusting!=='move'||view!==1)return;dragging=true;frozenCamera=camera(me.x);$('deck').setPointerCapture(e.pointerId);move(toWorld(e))});
+const toWorld=e=>{const r=$('stage').getBoundingClientRect();return X_MIN+(e.clientX-r.left-76)/(r.width-152)*(X_MAX-X_MIN)};
+$('deck').addEventListener('pointerdown',e=>{if(adjusting!=='move'||view!==1)return;dragging=true;$('deck').setPointerCapture(e.pointerId);move(toWorld(e))});
 $('deck').addEventListener('pointermove',e=>{if(dragging)move(toWorld(e))});
-['pointerup','pointercancel'].forEach(n=>$('deck').addEventListener(n,()=>{if(!dragging)return;dragging=false;frozenCamera=null;render()}));
+['pointerup','pointercancel'].forEach(n=>$('deck').addEventListener(n,()=>{if(!dragging)return;dragging=false;render()}));
 $('prevView').onclick=$('nextView').onclick=()=>{view=1-view;render()};
 $('myCannon').onclick=()=>{view=1;render()};
 /* a swipe on the picture changes between the barrels and the cannon (not while moving it) */
@@ -793,8 +801,15 @@ $('stage').addEventListener('pointerup',e=>{
 $('stage').addEventListener('pointercancel',()=>swipe=null);
 $('stage').addEventListener('dragstart',e=>e.preventDefault());
 window.addEventListener('resize',renderStage);
+setInterval(()=>{
+  if(lightWait()){render();return}
+  if(!waitUntil)return;
+  waitUntil=0;banner('Green light! You can shoot.',1500);
+  if(greenQueued&&!busy){greenQueued=false;if(canShoot()){shoot(true);return}}
+  render();
+},500);
 render();
-post('bot','Welcome to the Cannon game. Press ✋, reload a ball, aim and fire at the barrels!');
+post('bot','Welcome to the Cannon game. Wait 30 seconds for the green light, then press ✋, reload a ball, aim and fire at the barrels!');
 call('ready');
 </script>
 </body>
