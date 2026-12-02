@@ -39,11 +39,11 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--gold);outline-o
 .msg .bubble{background:var(--card);border-radius:4px 14px 14px 14px;padding:7px 11px 8px;min-width:0;max-width:100%}
 .sys{text-align:center;font-size:12px;color:var(--muted);margin:2px 0 9px}
 
-.stage{position:relative;height:256px;flex:none;overflow:hidden;background:#2c6f8e}
+.stage{touch-action:none;user-select:none;-webkit-user-select:none;position:relative;height:256px;flex:none;overflow:hidden;background:#2c6f8e}
 .stage .back{position:absolute;inset:0;width:100%;height:100%}
 .view{position:absolute;inset:0}
 .barrels{position:absolute;width:240px;height:164px;top:64px;left:max(34px,calc(50% - 140px))}
-.barrel{position:absolute;width:58px;height:58px;transition:left .42s ease-in,top .34s ease-in}
+.barrel{position:absolute;width:58px;height:58px;transition:left .7s ease-out,top .34s ease-in}
 .barrel svg{display:block;width:100%;height:100%;filter:drop-shadow(0 3px 3px #06101c99)}
 .barrel small{position:absolute;left:50%;bottom:2px;transform:translateX(-50%);font-size:9px;font-weight:900;line-height:1;background:#1b1008cc;color:#ffe4aa;border-radius:6px;padding:2px 5px}
 .crate{position:absolute;left:0;top:44px;width:26px;height:196px;z-index:4}
@@ -51,11 +51,20 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--gold);outline-o
 .lamp .glow{fill:#ff3b30;filter:drop-shadow(0 0 7px #ff3b30);transition:fill .2s}
 .lamp.green .glow{fill:#38e667;filter:drop-shadow(0 0 7px #38e667)}
 .barrel.aimed svg{filter:drop-shadow(0 0 7px #fff07a) drop-shadow(0 0 2px #fff07a)}
-.burst{position:absolute;width:58px;height:58px;pointer-events:none;z-index:5}
-.burst:before{content:"";position:absolute;inset:4px;border-radius:50%;border:5px solid #ffd34e;box-shadow:0 0 18px 6px #ff7a2f;animation:boom .55s ease-out forwards}
-.burst svg{position:absolute;inset:8px;width:42px;height:42px;animation:rise .85s ease-out forwards}
-@keyframes boom{from{transform:scale(.2);opacity:1}to{transform:scale(1.45);opacity:0}}
-@keyframes rise{0%{transform:scale(.5)}45%{transform:translateY(-14px) scale(1.15);opacity:1}100%{transform:translateY(-34px) scale(.9);opacity:0}}
+.barrel.in svg{animation:roll .7s ease-out}
+@keyframes roll{from{transform:rotate(-320deg)}}
+.impact{position:absolute;width:0;height:0;pointer-events:none;z-index:7}
+.impact:before{content:"";position:absolute;left:-27px;top:-27px;width:44px;height:44px;border-radius:50%;border:5px solid #ffd34e;box-shadow:0 0 18px 6px #ff7a2f;animation:boom .5s ease-out forwards}
+.impact.wide:before{animation-name:bigboom}
+@keyframes boom{from{transform:scale(.2);opacity:1}to{transform:scale(1.3);opacity:0}}
+@keyframes bigboom{from{transform:scale(.4);opacity:1}to{transform:scale(3.6);opacity:0}}
+.fly{position:absolute;width:0;height:0;pointer-events:none;z-index:9}
+.fly svg{position:absolute;left:-23px;top:-23px;width:46px;height:46px;filter:drop-shadow(0 0 6px #ffd34e);animation:flyup 1.2s ease-out forwards}
+@keyframes flyup{0%{transform:scale(.6)}20%{transform:translateY(-12px) scale(1.2)}70%{transform:translateY(-56px) scale(1.05);opacity:1}100%{transform:translateY(-82px) scale(.8);opacity:0}}
+.fly.named svg{left:-33px;top:-33px;width:66px;height:66px;animation:flynamed 2.1s ease-out forwards}
+@keyframes flynamed{0%{transform:scale(.5)}20%{transform:translateY(-14px) scale(1.25)}75%{transform:translateY(-38px) scale(1.1);opacity:1}100%{transform:translateY(-70px) scale(.9);opacity:0}}
+.fly.named b{position:absolute;left:0;top:14px;width:max-content;max-width:140px;transform:translateX(-50%);text-align:center;font-size:11px;line-height:1.3;background:#060b14e6;border:1px solid var(--gold);border-radius:10px;padding:2px 8px;animation:flyname 2.1s ease-out forwards}
+@keyframes flyname{0%{opacity:0}15%{opacity:1}75%{opacity:1;transform:translate(-50%,-26px)}100%{opacity:0;transform:translate(-50%,-56px)}}
 #pathSvg{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:4}
 #pathline{display:none;fill:none;stroke:#fff4a6;stroke-width:3;stroke-dasharray:7 6;stroke-linecap:round;filter:drop-shadow(0 0 3px #ffb41e)}
 #pathline.visible{display:block}
@@ -130,7 +139,8 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--gold);outline-o
 .items{flex:1 1 auto;min-height:0}
 .stats b{white-space:nowrap}#ammo{font-size:12px;line-height:17px}
 @media(min-width:600px){.title{font-size:22px}}
-@media(prefers-reduced-motion:reduce){.burst,.player.recoil .gun{animation:none}}
+.msg .reveal{display:flex;align-items:center;gap:8px;margin-top:6px;background:#060b1473;border:1px solid var(--gold);border-radius:10px;padding:5px 8px}.reveal>span{width:44px;height:44px;flex:none}.reveal svg{display:block;width:100%;height:100%}.reveal div{min-width:0}.reveal b{display:block;font-size:13px;color:#ffd53f;overflow-wrap:anywhere}.reveal small{font-size:10px;color:var(--muted)}
+@media(prefers-reduced-motion:reduce){.barrel.in svg,.player.recoil .gun{animation:none}}
 </style>
 </head>
 <body>
@@ -260,13 +270,6 @@ const qtyMark=e=>{if(!many(e))return '';const t=e.n>999?'999+':'×'+e.n,w=Math.m
 const icon=e=>`<svg viewBox="0 0 60 60">${art(e)}${qtyMark(e)}</svg>`;
 function baseName(e){return e.t==='gift'?giftOf(e.id).name:e.t==='item'?(ITEMS[e.id]||'Item'):e.t==='star'?(STARS[e.id]||STARS.outline).name:'Coins'}
 const label=e=>!e?'Barrel':e.t==='coin'?`${e.n} Coin${e.n>1?'s':''}`:baseName(e)+(many(e)?` x${e.n}`:'');
-function rewardList(entries){
-  const sum=new Map();let coins=0;
-  entries.forEach(e=>{if(e.t==='coin')coins+=e.n;else sum.set(baseName(e),(sum.get(baseName(e))||0)+(e.t==='item'?e.n:1))});
-  const out=[...sum].map(([n,c])=>c>1?`${n} x${c}`:n);
-  if(coins)out.push(`${coins} Coin${coins>1?'s':''}`);
-  return out.join(', ');
-}
 
 /* ---------- talking to the app ---------- */
 const waiting=new Map();
@@ -285,9 +288,9 @@ function call(action,data={}){
        4 5 6 7
         8 9 10      new barrels roll in from the left, cannon balls come from the right */
 const SPOTS=[[30,0],[90,0],[150,0],[0,52],[60,52],[120,52],[180,52],[30,104],[90,104],[150,104]];
-const GOLD_HITS={0:[0,3],1:[1,0,4],2:[2,1,5,6],5:[5,4,8,7],6:[6,5,9],9:[9,6,5]};
+const GOLD_HITS={1:[1,0,4],2:[2,1,5,6],5:[5,4,8,7],6:[6,5,9],9:[9,6,5]};
 /* the barrels a Fire ball flies through, in order */
-const FIRE_PATH={9:[9,8],6:[6,9,8],2:[2,5,8,7],5:[5,8,7],1:[1,4,7],0:[0,3]};
+const FIRE_PATH={9:[9,8],6:[6,9,8],2:[2,5,8,7],5:[5,8,7],1:[1,4,7]};
 const FALL={2:[6,5],1:[5,4],0:[4,3]}; /* a top barrel drops right first, then left */
 const SILVER_SPOT=7,CRACKS_TO_BREAK=3,STREAM=9;
 let board=Array(10).fill(null),silverNumber=1,placed=false;
@@ -316,14 +319,15 @@ function buildBoard(saved){
   return next;
 }
 const X_MIN=108,X_MAX=696,WORLD=770,AIM_MIN=-30,AIM_MAX=60;
-/* which barrel a shot reaches: higher aim and standing further left send the ball deeper */
+/* Balls come from the right and hit the first barrel in their way: the bottom row (#10), the
+   middle row (#7) or the top row (#3). While #3 is open a ball can pass through that gap to
+   reach #6 or #2. Higher aim and standing further left give a higher shot. */
 function targetSpot(list,aim,x){
   const t=(x-X_MIN)/(X_MAX-X_MIN),reach=Math.round((aim-AIM_MIN)/10+(0.5-t)*2.4);
   if(reach<=1)return 9;
   if(reach<=3)return 6;
-  if(reach<=5)return list[2]?2:5; /* #6 is open only while #3 is empty */
-  if(reach===6)return 1;
-  return 0;
+  if(list[2])return 2;
+  return reach<=5?5:1;
 }
 function hitsFor(type,list,hit){
   const present=list.map((b,i)=>b?i:null).filter(i=>i!==null);
@@ -409,8 +413,8 @@ function renderBarrels(){
     if(!b)return;const key=String(b.id);seen.add(key);
     let e=els.get(key);const [x,y]=SPOTS[i];
     if(!e){
-      e=el('div','barrel');e.style.left=(placed?-80:x)+'px';e.style.top=y+'px';$('barrels').appendChild(e);els.set(key,e);
-      if(placed)void e.offsetWidth;
+      e=el('div',placed?'barrel in':'barrel');e.style.left=(placed?-barrelsLeft()-70:x)+'px';e.style.top=y+'px';$('barrels').appendChild(e);els.set(key,e);
+      if(placed){void e.offsetWidth;const added=e;setTimeout(()=>added.classList.remove('in'),ROLL)}
     }
     const look=JSON.stringify([b.kind,b.hits,b.prize,b.prize&&b.prize.t==='gift'&&!!giftOf(b.prize.id).src]);
     if(e.dataset.look!==look){e.innerHTML=barrelArt(b)+'<small></small>';e.dataset.look=look}
@@ -437,10 +441,22 @@ function renderStage(){
   document.querySelectorAll('.flag').forEach((f,i)=>f.style.transform=`translateX(${(i?WORLD-22:-6)-cam}px)`);
   drawPath();
 }
-const centre=i=>{const box=$('barrels');return [box.offsetLeft+SPOTS[i][0]+29,box.offsetTop+SPOTS[i][1]+29]};
-function curve(i,aim){
-  const x0=$('stage').clientWidth-26,y0=212,[x1,y1]=centre(i);
-  return {x0,y0,x1,y1,cx:(x0+x1)/2,cy:Math.max(-20,Math.min(y0,y1)-30-aim*1.1)};
+/* places on the stage; the barrels' box is placed by the same numbers in the style sheet */
+const BOX_TOP=64,RADIUS=29,TOUCH=34;
+const barrelsLeft=()=>Math.max(34,$('stage').clientWidth/2-140);
+const centre=i=>[barrelsLeft()+SPOTS[i][0]+RADIUS,BOX_TOP+SPOTS[i][1]+RADIUS];
+/* how each shot bends on its way in from the right (inside the barrels' box) */
+const BEND={9:[250,133],6:[250,81],2:[250,29],5:[205,-25],1:[215,0]};
+/* from the middle of the right edge to the place where the ball touches the barrel */
+function trajectory(i){
+  const from=[$('stage').clientWidth-8,BOX_TOP+81],to=centre(i),
+    bend=[barrelsLeft()+BEND[i][0],BOX_TOP+BEND[i][1]],points=[from];
+  for(let n=1;n<=100;n++){
+    const t=n/100,u=1-t,p=[0,1].map(k=>u*u*from[k]+2*u*t*bend[k]+t*t*to[k]);
+    points.push(p);
+    if(Math.hypot(p[0]-to[0],p[1]-to[1])<=TOUCH)break;
+  }
+  return points;
 }
 function drawPath(){
   const line=$('pathline'),on=showPath&&view===0&&!busy&&ready();
@@ -449,33 +465,44 @@ function drawPath(){
   line.classList.toggle('visible',on);
   els.forEach(e=>e.classList.toggle('aimed',route.includes(+e.dataset.i)));
   if(!on)return;
-  const c=curve(hit,me.aim);
-  line.setAttribute('d',`M${c.x0} ${c.y0}Q${c.cx} ${c.cy} ${c.x1} ${c.y1}`+route.slice(1).map(i=>'L'+centre(i).join(' ')).join(''));
+  const way=trajectory(hit).concat(me.loaded==='fire'?route.map(centre):[]);
+  line.setAttribute('d','M'+way.map(p=>p.map(v=>v.toFixed(1)).join(' ')).join('L'));
 }
-const FLIGHT=620,STEP=170;
-/* the ball arcs onto the first barrel, then a Fire ball goes on through the rest of its route */
-function flyBall(type,route,aim,burning){
-  const c=curve(route[0],aim),ball=el('div','ball-fly '+type),start=performance.now(),total=FLIGHT+STEP*(route.length-1);
-  ball.style.transform=`translate(${c.x0}px,${c.y0}px)`;$('barrelView').appendChild(ball);
+const FLIGHT=620,STEP=170,ROLL=750;
+/* the ball follows the shown path; a Fire ball goes on through the rest of its route */
+function flyBall(type,route,burning){
+  const way=trajectory(route[0]),rest=type==='fire'?[way[way.length-1],...route.map(centre)]:[];
+  const extra=type==='fire'?STEP*(route.length-1):0,total=FLIGHT+extra,leg=rest.length>1?extra/(rest.length-1):0;
+  const ball=el('div','ball-fly '+type),start=performance.now();
+  const at=(a,b,f)=>[a[0]+(b[0]-a[0])*f,a[1]+(b[1]-a[1])*f];
+  const place=p=>ball.style.transform=`translate(${p[0]}px,${p[1]}px)`;
+  place(way[0]);$('barrelView').appendChild(ball);
   const step=now=>{
-    const gone=clamp(now-start,0,total);let x,y;
-    if(gone<=FLIGHT){const t=gone/FLIGHT,u=1-t;x=u*u*c.x0+2*u*t*c.cx+t*t*c.x1;y=u*u*c.y0+2*u*t*c.cy+t*t*c.y1}
-    else{const s=(gone-FLIGHT)/STEP,n=Math.min(route.length-2,Math.floor(s)),f=s-n,a=centre(route[n]),b=centre(route[n+1]);x=a[0]+(b[0]-a[0])*f;y=a[1]+(b[1]-a[1])*f}
-    ball.style.transform=`translate(${x}px,${y}px)`;
+    const gone=clamp(now-start,0,total);
+    if(gone<=FLIGHT||!leg){const s=Math.min(gone/FLIGHT,1)*(way.length-1),n=Math.min(way.length-2,Math.floor(s));place(at(way[n],way[n+1],s-n))}
+    else{const s=(gone-FLIGHT)/leg,n=Math.min(rest.length-2,Math.floor(s));place(at(rest[n],rest[n+1],s-n))}
     if(gone<total&&ball.isConnected)requestAnimationFrame(step);
   };
   requestAnimationFrame(step);
-  setTimeout(()=>ball.remove(),total+60);
+  /* the ball is gone as soon as it has hit */
+  setTimeout(()=>{ball.remove();if(type!=='fire')overlay('impact'+(type==='explosive'?' wide':''),way[way.length-1],'',550)},total);
   if(type==='fire')route.forEach((i,n)=>{if(burning.includes(i))setTimeout(()=>flame(i,total+250-(FLIGHT+STEP*n)),FLIGHT+STEP*n)});
 }
-function overlay(cls,i,html,ms){
-  const e=el('div',cls);e.innerHTML=html;
-  e.style.left=$('barrels').offsetLeft+SPOTS[i][0]+'px';e.style.top=$('barrels').offsetTop+SPOTS[i][1]+'px';
-  $('barrelView').appendChild(e);setTimeout(()=>e.remove(),ms);
+function overlay(cls,point,html,ms){
+  const e=el('div',cls);e.innerHTML=html;e.style.left=point[0]+'px';e.style.top=point[1]+'px';
+  $('barrelView').appendChild(e);setTimeout(()=>e.remove(),ms);return e;
 }
 const FLAME='<svg viewBox="0 0 60 60"><path class="f1" d="M30 1c6 11 24 17 24 36a24 21 0 01-48 0c0-9 4-14 9-19 0 6 3 9 6 10-2-12 3-19 9-27z" fill="#ff4a12"/><path class="f2" d="M31 17c4 8 15 12 15 24a15 15 0 01-30 0c0-6 3-9 6-12 0 4 2 6 4 7-1-8 2-13 5-19z" fill="#ffa51f"/><path class="f3" d="M30 33c3 5 8 7 8 14a8 9 0 01-16 0c0-6 5-8 8-14z" fill="#fff08a"/></svg>';
-const flame=(i,ms)=>overlay('flame',i,FLAME,ms);
-const burst=(i,prize)=>overlay('burst',i,icon(prize),900);
+const flame=(i,ms)=>overlay('flame',centre(i),FLAME,ms);
+const RISE=1200,RISE_NAMED=2100;
+/* the barrel breaks and its reward flies up and away; a special one shows its name */
+function release(i,prize,named){
+  overlay('impact',centre(i),'',550);
+  const at=centre(i),w=$('stage').clientWidth;
+  if(named)at[0]=clamp(at[0],76,w-76);
+  const e=overlay(named?'fly named':'fly',at,icon(prize),named?RISE_NAMED:RISE);
+  if(named)e.appendChild(el('b','',label(prize)));
+}
 function recoil(){const e=document.querySelector('.player');e.classList.remove('recoil');void e.offsetWidth;e.classList.add('recoil')}
 
 /* ---------- messages ---------- */
@@ -496,14 +523,34 @@ function clock(){const d=new Date();return String(d.getHours()).padStart(2,'0')+
 function add(e){const f=$('feed');f.appendChild(e);while(f.children.length>60)f.firstChild.remove();f.scrollTop=f.scrollHeight}
 const say=s=>add(el('div','sys',s));
 const BOT_FACE='<svg viewBox="0 0 36 36"><rect width="36" height="36" fill="#7a4a22"/><path d="M9 0v36M18 0v36M27 0v36" stroke="#0003"/><circle cx="17" cy="20" r="10" fill="#171c26"/><circle cx="13" cy="16" r="3" fill="#8e9bb0"/><path d="M23 12q3-7 8-5" fill="none" stroke="#e8d6a0" stroke-width="2"/><circle cx="31" cy="7" r="3" fill="#ffb02e"/></svg>';
-function post(kind,text){
+function post(kind,text,shown=[]){
   const bot=kind==='bot',e=el('div','msg');
   e.innerHTML=`<div class="pic">${bot?BOT_FACE:'<img alt="">'}</div><div class="${bot?'bubble':''}" style="min-width:0"><div class="who"><span></span><small></small></div><div class="${kind==='act'?'act':'text'}"></div></div>`;
   if(!bot){const face=e.querySelector('img');face.className='face';if(head)face.src=head}
   e.querySelector('.who span').textContent=bot?'Cannon':player.name;
   e.querySelector('small').textContent=clock();
   e.querySelector(kind==='act'?'.act':'.text').textContent=text;
+  /* what came out of an armored barrel is shown with its picture and name */
+  shown.forEach(r=>{
+    const row=el('div','reveal'),pic=el('span'),words=el('div');pic.innerHTML=icon(r.prize);
+    words.append(el('b','',label(r.prize)),el('small','',`from ${r.from}`));row.append(pic,words);
+    e.querySelector('.bubble').appendChild(row);
+  });
   add(e);
+}
+
+const BALL_WORD={gold:'Gold',fire:'Fire',explosive:'Explosive'};
+const counted=(n,word)=>`${n} ${word}${n>1?'s':''}`;
+/* "Name shot with Explosive ball and earned 4 Gifts, 1 Silver Authority Star."
+   Ordinary gifts are only counted; stars are named; armored rewards are listed below. */
+function report(type,isGreen,won,notes){
+  const common=won.filter(w=>!w.from&&w.prize.t!=='star').length,stars=new Map();
+  won.filter(w=>!w.from&&w.prize.t==='star').forEach(w=>stars.set(w.prize.id,(stars.get(w.prize.id)||0)+1));
+  const parts=common?[counted(common,'Gift')]:[];
+  stars.forEach((n,id)=>parts.push(counted(n,(STARS[id]||STARS.outline).name)));
+  const special=won.filter(w=>w.from);
+  const result=parts.length?`earned ${parts.join(', ')}`:special.length?`opened the ${special[0].from}`:'won no gift';
+  post('bot',`${player.name} shot with ${isGreen?'Green Light ':''}${BALL_WORD[type]} ball and ${result}.${notes.length?' '+notes.join(' '):''}`,special);
 }
 
 /* ---------- shooting and the light ---------- */
@@ -542,32 +589,37 @@ async function shoot(isGreen){
   const lands=FLIGHT+STEP*(route.length-1)+(type==='fire'?260:30);
   post('act',isGreen?'shoots from Cannon with Green Light':'shoots from Cannon');
   if(!adjusting)view=0;
-  render();recoil();if(view===0)flyBall(type,route,aim,hitList);
-  await sleep(lands);
-  const won=[],notes=[];let problem='';
+  render();recoil();flyBall(type,route,hitList);
+  /* rewards are saved while the ball flies and are shown once it has hit */
+  const landed=sleep(lands),won=[],notes=[];let problem='',named=false,shown=landed;
   for(const i of hitList){
     const b=board[i],result=damage(type,b);
     if(result==='none'){notes.push(`${KIND_NAME[b.kind]} cannot be cracked by a ${BALLS[type]}.`);continue}
     const silver=b.kind==='silver';
     const answer=await call(result==='crack'?'crack':silver?'silver':'claim',{serial:silver?-1:b.id});
     if(!answer.ok){problem=answer.error;continue}
-    if(result==='crack'){b.hits++;notes.push(`${KIND_NAME[b.kind]} cracked (${b.hits}/${CRACKS_TO_BREAK}).`)}
-    else{
-      const prize=answer.prize;won.push(prize);board[i]=null;
-      if(silver)silverNumber++;
-      if(view===0)burst(i,prize);
-      if(prize.t==='star')say(`Authority +${STARS[prize.id].value}`);
-    }
-    render();
+    shown=shown.then(()=>{
+      if(result==='crack'){b.hits++;notes.push(`${KIND_NAME[b.kind]} cracked (${b.hits}/${CRACKS_TO_BREAK}).`);overlay('impact',centre(i),'',550)}
+      else{
+        const prize=answer.prize,from=isSpecial(b)?KIND_NAME[b.kind]:'';
+        won.push({prize,from});board[i]=null;
+        if(silver)silverNumber++;
+        if(from||prize.t==='star')named=true;
+        release(i,prize,!!from||prize.t==='star');
+      }
+      render();
+    });
   }
-  const result=won.length?`earned ${won.length} reward${won.length===1?'':'s'}: ${rewardList(won)}`:'won no reward';
-  post('bot',`${player.name} shot with ${isGreen?'Green Light ':''}${BALLS[type]} and ${result}${notes.length?'. '+notes.join(' '):''}`);
+  await shown;
+  report(type,isGreen,won,notes);
   if(problem){banner(problem,4000);say(problem)}
+  /* first the rewards fly away, then the barrels move up and new ones roll in from the left */
+  await sleep(won.length?(named?RISE_NAMED-300:RISE-150):250);
   dropTop(board);render();
   await sleep(420);
   refill(board,hadHole3);render();
   call('layout',{layout:layoutOf(board)});
-  await sleep(Math.max(0,GREEN_AFTER-(performance.now()-shotAt)));
+  await sleep(Math.max(ROLL,GREEN_AFTER-(performance.now()-shotAt)));
   endShot();
 }
 function endShot(){
@@ -669,10 +721,11 @@ function helpSheet(){
   const box=openSheet('How to play');
   ['1. Buy balls in the Shop. Press ✋ and reload a ball once. It stays loaded until that ball runs out.',
    '2. Move between the flags and set the cannon up or down. Show path marks what you will hit.',
-   '3. Fire works only on a green light. The light turns red after a shot.',
+   '3. Fire works only on a green light. The light turns red after a shot. Swipe the picture left or right to see your cannon or the barrels.',
    '4. Fire - Green Light uses one Green Light. It can be pressed on red and fires when the light turns green.',
-   'Gold ball: #1 takes 1,4 · #2 takes 2,1,5 · #3 takes 3,2,6,7 · #6 (only while #3 is empty) takes 6,5,9,8 · #7 takes 7,6,10 · #10 takes 10,7,6.',
-   'Fire ball burns every barrel it flies through: #1: 1,4 · #2: 2,5,8 · #3: 3,6,9,8 · #6: 6,9,8 · #7: 7,10,9 · #10: 10,9.',
+   'A ball comes from the right and hits the first barrel in its way: #3, #7 or #10. While #3 is empty it can reach #6 or #2.',
+   'Gold ball: #3 takes 3,2,6,7 · #7 takes 7,6,10 · #10 takes 10,7,6 · #2 takes 2,1,5 · #6 takes 6,5,9,8.',
+   'Fire ball burns every barrel it flies through: #3: 3,6,9,8 · #7: 7,10,9 · #10: 10,9 · #2: 2,5,8 · #6: 6,9,8.',
    'Explosive clears every barrel and opens armored barrels at once.',
    'Armored Barrel: 3 Gold hits, or 1 Fire or Explosive. Gold Armored Barrel: 3 Fire hits, or 1 Explosive.',
    'There is one Silver Star (75 authority). A new one enters at #8 after it is won.',
@@ -729,6 +782,16 @@ $('deck').addEventListener('pointermove',e=>{if(dragging)move(toWorld(e))});
 ['pointerup','pointercancel'].forEach(n=>$('deck').addEventListener(n,()=>{if(!dragging)return;dragging=false;frozenCamera=null;render()}));
 $('prevView').onclick=$('nextView').onclick=()=>{view=1-view;render()};
 $('myCannon').onclick=()=>{view=1;render()};
+/* a swipe on the picture changes between the barrels and the cannon (not while moving it) */
+let swipe=null;
+$('stage').addEventListener('pointerdown',e=>{swipe=e.target.closest('button')||(adjusting==='move'&&view===1)?null:{id:e.pointerId,x:e.clientX,y:e.clientY}});
+$('stage').addEventListener('pointerup',e=>{
+  if(!swipe||e.pointerId!==swipe.id)return;
+  const dx=e.clientX-swipe.x,dy=e.clientY-swipe.y;swipe=null;
+  if(Math.abs(dx)>40&&Math.abs(dx)>Math.abs(dy)*1.2){view=1-view;render()}
+});
+$('stage').addEventListener('pointercancel',()=>swipe=null);
+$('stage').addEventListener('dragstart',e=>e.preventDefault());
 window.addEventListener('resize',renderStage);
 render();
 post('bot','Welcome to the Cannon game. Press ✋, reload a ball, aim and fire at the barrels!');
