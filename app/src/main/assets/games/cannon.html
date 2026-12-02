@@ -43,7 +43,7 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--gold);outline-o
 .stage .back{position:absolute;inset:0;width:100%;height:100%}
 .view{position:absolute;inset:0}
 .barrels{position:absolute;width:240px;height:164px;top:64px;left:max(34px,calc(50% - 140px))}
-.barrel{position:absolute;width:58px;height:58px;transition:left 1.2s ease-out,top .5s ease-in}
+.barrel{position:absolute;width:58px;height:58px;transition:left .7s ease-out,top .34s ease-in}
 .barrel svg{display:block;width:100%;height:100%;filter:drop-shadow(0 3px 3px #06101c99)}
 .barrel small{position:absolute;left:50%;bottom:2px;transform:translateX(-50%);font-size:9px;font-weight:900;line-height:1;background:#1b1008cc;color:#ffe4aa;border-radius:6px;padding:2px 5px}
 .crate{position:absolute;left:0;top:44px;width:26px;height:196px;z-index:4}
@@ -51,7 +51,7 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--gold);outline-o
 .lamp .glow{fill:#ff3b30;filter:drop-shadow(0 0 7px #ff3b30);transition:fill .2s}
 .lamp.green .glow{fill:#38e667;filter:drop-shadow(0 0 7px #38e667)}
 .barrel.aimed svg{filter:drop-shadow(0 0 7px #fff07a) drop-shadow(0 0 2px #fff07a)}
-.barrel.in svg{animation:roll 1.2s ease-out}
+.barrel.in svg{animation:roll .7s ease-out}
 @keyframes roll{from{transform:rotate(-320deg)}}
 .impact{position:absolute;width:0;height:0;pointer-events:none;z-index:7}
 .impact:before{content:"";position:absolute;left:-27px;top:-27px;width:44px;height:44px;border-radius:50%;border:5px solid #ffd34e;box-shadow:0 0 18px 6px #ff7a2f;animation:boom .5s ease-out forwards}
@@ -502,7 +502,7 @@ function drawPath(){
   const way=trajectory(hit).concat(me.loaded==='fire'?route.map(centre):[]);
   line.setAttribute('d','M'+way.map(p=>p.map(v=>v.toFixed(1)).join(' ')).join('L'));
 }
-const FLIGHT=1050,STEP=290,ROLL=1300;
+const FLIGHT=620,STEP=170,ROLL=750;
 /* the ball follows the shown path; a Fire ball goes on through the rest of its route */
 function flyBall(type,route,burning){
   const way=trajectory(route[0]),rest=type==='fire'?[way[way.length-1],...route.map(centre)]:[];
