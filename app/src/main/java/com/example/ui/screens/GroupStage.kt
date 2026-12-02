@@ -605,7 +605,7 @@ private fun BoxScope.ArenaBackdrop(viewW: androidx.compose.ui.unit.Dp, worldW: a
 }
 
 private fun androidx.compose.ui.graphics.drawscope.DrawScope.rotateCannon(cx: Float, cy: Float, length: Float, thick: Float) {
-    androidx.compose.ui.graphics.drawscope.rotate(-9f, Offset(cx, cy)) {
+    androidx.compose.ui.graphics.drawscope.withTransform({ rotate(-9f, Offset(cx, cy)) }) {
         drawRoundRect(
             androidx.compose.ui.graphics.Brush.verticalGradient(
                 listOf(Color(0xFFD9A441), Color(0xFF8A5F1E), Color(0xFF3A260D)), cy - thick / 2, cy + thick / 2
