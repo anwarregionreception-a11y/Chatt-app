@@ -372,7 +372,14 @@ function barrelArt(b){
 const STORE='cannon-place-v1';
 const me={x:405,aim:10,loaded:null};
 try{const saved=JSON.parse(localStorage.getItem(STORE));if(saved){me.x=clamp(+saved.x||405,X_MIN,X_MAX);me.aim=clamp(+saved.aim||0,AIM_MIN,AIM_MAX);if(BALLS[saved.loaded])me.loaded=saved.loaded}}catch(e){}
-function keep(){try{localStorage.setItem(STORE,JSON.stringify(me))}catch(e){}}
+function keep(){try{localStorage.setItem(STORE,JSON.stringify(me))}catch(e){}announce()}
+/* the other players see my cannon: tell the app where it stands (a few times a second at most) */
+let announceTimer=0;
+function announce(){
+  clearTimeout(announceTimer);
+  announceTimer=setTimeout(()=>call('place',{x:me.x,aim:me.aim,ball:outside()?'':me.loaded||''}),350);
+}
+setInterval(announce,20000);
 const GREEN_AFTER=2500,WAIT=30000;
 /* everyone who comes in waits 30 seconds (red light) before the first shot */
 let waitUntil=Date.now()+WAIT;
@@ -394,6 +401,19 @@ const tilt=aim=>(aim-AIM_MIN)*0.6-6;
 
 const flagArt=(c,i)=>`<svg class="flag" data-f="${i}" viewBox="0 0 34 132" role="img" aria-label="${i?'Right':'Left'} boundary flag"><path d="M17 6v126" stroke="#e9dcb4" stroke-width="4"/><path d="M${i?'15 10L0 22 15 36':'19 10L34 22 19 36'}z" fill="${c}" stroke="#fff" stroke-width="1.5"/><circle cx="17" cy="6" r="4" fill="#ffd25a"/></svg>`;
 $('deck').innerHTML=`<div class="player shown me"><img class="man" alt=""><svg class="gun" viewBox="0 0 124 80">${cannonArt}</svg><span class="tag"></span></div>`+['#e8334f','#2f7fe0'].map(flagArt).join('');
+
+/* ---------- the other players in the arena ---------- */
+const MAX_SHOWN=10;
+const others=new Map(),looks={};
+function otherCannon(p){
+  const e=el('div','player shown other');
+  e.innerHTML=`<img class="man" alt=""><svg class="gun" viewBox="0 0 124 80">${cannonArt}</svg><span class="tag"></span>`;
+  $('deck').appendChild(e);return e;
+}
+function showFire(e){e.classList.remove('recoil');void e.offsetWidth;e.classList.add('recoil')}
+/* the players that stand between the flags, the newest first */
+const inside=()=>[...others.values()].filter(o=>o.ball).sort((a,b)=>b.since-a.since).slice(0,MAX_SHOWN);
+const arenaPlace=(x,w)=>76+(x-X_MIN)/(X_MAX-X_MIN)*(w-152);
 
 /* ---------- screen ---------- */
 function render(){
@@ -435,13 +455,24 @@ function renderStage(){
   const onBarrels=view===0;
   $('barrelView').hidden=!onBarrels;$('deckView').hidden=onBarrels;
   $('viewName').textContent=onBarrels?'Barrels':player.name;
-  $('viewSub').textContent=onBarrels?'Treasure barrels':'Your cannon';
+  const crowd=inside(),count=crowd.length+(outside()?0:1);
+  $('viewSub').textContent=onBarrels?'Treasure barrels':`Your cannon · ${count} in the arena`;
   const w=$('stage').clientWidth,out=outside(),e=document.querySelector('.player');
   e.classList.toggle('out',out);
   e.style.transform=`translateX(${(out?w-2:76+(me.x-X_MIN)/(X_MAX-X_MIN)*(w-152))-78}px)`;
   /* the cannon points left, so a clockwise turn lifts its mouth */
   e.querySelector('.tube').style.transform=`rotate(${tilt(me.aim)}deg)`;
   document.querySelectorAll('.flag').forEach((f,i)=>f.style.transform=`translateX(${i?w-40:6}px)`);
+  const shown=new Set(crowd);
+  others.forEach(o=>{
+    const on=shown.has(o);o.el.hidden=!on;if(!on)return;
+    const man=o.el.querySelector('.man'),src=looks[o.look]||'';
+    if(src&&man.getAttribute('src')!==src)man.src=src;
+    o.el.querySelector('.tag').textContent=o.name;
+    o.el.querySelector('.tube').style.transform=`rotate(${tilt(o.aim)}deg)`;
+    o.el.style.transform=`translateX(${arenaPlace(o.x,w)-78}px)`;
+    o.el.style.zIndex=2;
+  });
   drawPath();
 }
 /* places on the stage; the barrels' box is placed by the same numbers in the style sheet */
@@ -553,7 +584,8 @@ function report(type,isGreen,won,notes){
   stars.forEach((n,id)=>parts.push(counted(n,(STARS[id]||STARS.outline).name)));
   const special=won.filter(w=>w.from);
   const result=parts.length?`earned ${parts.join(', ')}`:special.length?`opened the ${special[0].from}`:'won no gift';
-  post('bot',`${player.name} shot with ${isGreen?'Green Light ':''}${BALL_WORD[type]} ball and ${result}.${notes.length?' '+notes.join(' '):''}`,special);
+  const text=`${player.name} shot with ${isGreen?'Green Light ':''}${BALL_WORD[type]} ball and ${result}.${notes.length?' '+notes.join(' '):''}`;
+  post('bot',text,special);call('say',{text});
 }
 
 /* ---------- shooting and the light ---------- */
@@ -595,6 +627,7 @@ async function shoot(isGreen){
   const hit=targetSpot(board,aim,x),hitList=hitsFor(type,board,hit),route=type==='fire'?FIRE_PATH[hit]:[hit];
   const lands=FLIGHT+STEP*(route.length-1)+(type==='fire'?260:30);
   post('act',isGreen?'shoots from Cannon with Green Light':'shoots from Cannon');
+  call('fire');
   if(!adjusting)view=0;
   render();recoil();flyBall(type,route,hitList);
   /* rewards are saved while the ball flies and are shown once it has hit */
@@ -729,7 +762,7 @@ function helpSheet(){
   const box=openSheet('How to play');
   ['1. Buy balls in the Shop. Press ✋ and reload a ball once. It stays loaded until that ball runs out.',
    '2. Move between the flags and set the cannon up or down. Show path marks what you will hit.',
-   '3. Everyone waits 30 seconds (red light) after coming in. Only players with a loaded ball stand between the flags; without a ball you wait outside them. Fire works only on a green light. The light turns red after a shot. Swipe the picture left or right to see your cannon or the barrels.',
+   '3. The other players stand in the arena with you and their results appear in the chat. Everyone waits 30 seconds (red light) after coming in. Only players with a loaded ball stand between the flags; without a ball you wait outside them. Fire works only on a green light. The light turns red after a shot. Swipe the picture left or right to see your cannon or the barrels.',
    '4. Fire - Green Light uses one Green Light. It can be pressed on red and fires when the light turns green.',
    'A ball comes from the right and hits the first barrel in its way: #3, #7 or #10. While #3 is empty it can reach #6 or #2.',
    'Gold ball: #3 takes 3,2,6,7 · #7 takes 7,6,10 · #10 takes 10,7,6 · #2 takes 2,1,5 · #6 takes 6,5,9,8.',
@@ -760,7 +793,7 @@ window.cannon={
     const img=document.querySelector('.player .man');
     if(data.avatar&&img.getAttribute('src')!==data.avatar){img.src=data.avatar;cutHead(data.avatar)}
     document.querySelector('.player .tag').textContent=data.name;
-    render();
+    announce();render();
   },
   state(data){
     if(game&&data.rev<game.rev)return;
@@ -769,6 +802,22 @@ window.cannon={
     render();
   },
   problem(text){failure=text;render()},
+  pictures(map){Object.assign(looks,map);render()},
+  /* the other players: where they stand, what they have loaded, and what their shots won */
+  people(list){
+    const ids=new Set(list.map(p=>p.uid));
+    others.forEach((o,uid)=>{if(!ids.has(uid)){o.el.remove();others.delete(uid)}});
+    list.forEach(p=>{
+      let o=others.get(p.uid);
+      if(!o){o={el:otherCannon(p),fire:p.fire,said:p.said};others.set(p.uid,o)}
+      else{
+        if(p.fire>o.fire){o.fire=p.fire;showFire(o.el)}
+        if(p.said>o.said){o.said=p.said;if(p.text)post('bot',p.text)}
+      }
+      Object.assign(o,{name:p.name,look:p.look,x:+p.x||405,aim:+p.aim||0,ball:p.ball||'',since:+p.since||0});
+    });
+    render();
+  },
   reply(id,answer){const done=waiting.get(id);if(done){waiting.delete(id);done(answer)}},
   back(){if($('shade').hidden)return false;closeSheet();return true}
 };

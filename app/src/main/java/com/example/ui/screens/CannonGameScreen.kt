@@ -25,7 +25,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.local.UserEntity
+import com.example.data.remote.CannonPerson
 import com.example.data.remote.CannonState
+import com.example.data.remote.CloudCannonRoomService
 import com.example.data.remote.Gift
 import com.example.domain.AvatarLooks
 import com.example.domain.CannonConfig
@@ -34,6 +36,7 @@ import com.example.domain.CannonRules
 import com.example.domain.LiveGifts
 import java.io.ByteArrayOutputStream
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -69,6 +72,10 @@ fun CannonGameScreen(currentUser: UserEntity, onBack: () -> Unit) {
     var avatarPicture by remember { mutableStateOf("") }
     val giftPictures = remember { mutableMapOf<String, String>() }
     val page = remember { mutableStateOf<WebView?>(null) }
+    var session by remember { mutableStateOf<CloudCannonRoomService.Session?>(null) }
+    val arena = remember { viewModel.cannonRoom.observe().catch { emit(emptyList()) } }
+        .collectAsStateWithLifecycle(initialValue = emptyList())
+    val sentLooks = remember { mutableSetOf<String>() }
 
     fun tell(call: String) {
         page.value?.evaluateJavascript("window.cannon && cannon.$call", null)
@@ -91,6 +98,31 @@ fun CannonGameScreen(currentUser: UserEntity, onBack: () -> Unit) {
     val look = avatar.data?.look(uid, System.currentTimeMillis())
     LaunchedEffect(look) {
         if (look != null) avatarPicture = avatarUrl(context, viewModel.store, look)
+    }
+
+    // My place in the arena: others see my cannon and the results of my shots
+    val myName = currentUser.name
+    DisposableEffect(uid, myName, look) {
+        val joined = if (uid.isNotEmpty() && look != null) {
+            viewModel.cannonRoom.Session(uid, myName, look)
+        } else null
+        session = joined
+        onDispose { joined?.close(); if (session === joined) session = null }
+    }
+
+    // The others in the arena, with their pictures
+    val others = arena.value.filter { it.uid != uid }
+    LaunchedEffect(pageReady, others) {
+        if (!pageReady) return@LaunchedEffect
+        val pictures = JSONObject()
+        others.map { it.look }.filter { it.isNotEmpty() && it !in sentLooks }.distinct().take(12).forEach { picture ->
+            val url = runCatching { avatarUrl(context, viewModel.store, picture, 240) }.getOrDefault("")
+            if (url.isNotEmpty()) { pictures.put(picture, url); sentLooks.add(picture) }
+        }
+        if (pictures.length() > 0) tell("pictures($pictures)")
+        val list = JSONArray()
+        others.forEach { list.put(personJson(it)) }
+        tell("people($list)")
     }
 
     // The barrels, and the gift pictures they need
@@ -165,6 +197,18 @@ fun CannonGameScreen(currentUser: UserEntity, onBack: () -> Unit) {
                 pageReady = true
                 answer(id, ok)
             }
+            "place" -> {
+                session?.place(data.optDouble("x", 405.0), data.optDouble("aim", 10.0), data.optString("ball"))
+                answer(id, ok)
+            }
+            "fire" -> {
+                session?.fire()
+                answer(id, ok)
+            }
+            "say" -> {
+                session?.say(data.optString("text"))
+                answer(id, ok)
+            }
             "busy" -> {
                 busy = data.optBoolean("on")
                 answer(id, ok)
@@ -235,6 +279,11 @@ fun CannonGameScreen(currentUser: UserEntity, onBack: () -> Unit) {
 
 private const val LEAVE_AGAIN_MS = 4_000L
 
+private fun personJson(person: CannonPerson) = JSONObject()
+    .put("uid", person.uid).put("name", person.name).put("look", person.look)
+    .put("x", person.x).put("aim", person.aim).put("ball", person.ball)
+    .put("since", person.since).put("fire", person.fire).put("said", person.said).put("text", person.text)
+
 private fun prizeJson(prize: CannonPrize) =
     JSONObject().put("t", prize.type).put("id", prize.id).put("n", prize.amount)
 
@@ -287,14 +336,15 @@ private fun Bitmap.dataUrl(maxHeight: Int): String {
 private suspend fun avatarUrl(
     context: Context,
     store: com.example.data.remote.CloudStoreService,
-    look: String
+    look: String,
+    height: Int = 360
 ): String {
     val number = AvatarLooks.numberOf(look)
     val picture = if (number == null) PictureCache.avatar(context, store, look)?.asAndroidBitmap() else null
     return withContext(Dispatchers.Default) {
         val bitmap = picture
             ?: BitmapFactory.decodeResource(context.resources, AvatarRes.of(number ?: 1))
-        bitmap?.dataUrl(360).orEmpty()
+        bitmap?.dataUrl(height).orEmpty()
     }
 }
 
