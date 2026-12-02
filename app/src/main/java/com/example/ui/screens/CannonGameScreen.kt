@@ -354,6 +354,7 @@ private suspend fun giftUrl(context: Context, id: String, item: Gift?): String? 
         val own = LiveGifts.of(id)
         val uploaded = item?.image
         when {
+            own?.gem != null -> GemModel.bitmap(own.gem.toInt(), 128).dataUrl(128)
             own != null -> BitmapFactory.decodeResource(context.resources, pictureOf(own))?.dataUrl(128)
             uploaded != null && GiftImageProcessor.isGif(uploaded) ->
                 "data:image/gif;base64," + Base64.encodeToString(uploaded, Base64.NO_WRAP)

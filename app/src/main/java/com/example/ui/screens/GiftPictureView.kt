@@ -79,6 +79,7 @@ fun GiftPicture(itemId: String, bytes: ByteArray?, description: String, modifier
             )
         }
         when {
+            gift?.gem != null -> GemSpin(gift.gem.toInt(), shift)
             gift != null -> {
                 Image(
                     painter = painterResource(pictureOf(gift)),
@@ -143,6 +144,36 @@ fun GiftPicture(itemId: String, bytes: ByteArray?, description: String, modifier
             else -> BoxWithConstraints(contentAlignment = Alignment.Center) {
                 Text("🎁", fontSize = (maxWidth.value * 0.55f).sp)
             }
+        }
+    }
+}
+
+/** A diamond that turns slowly round its upright axis. */
+@Composable
+private fun GemSpin(color: Int, shift: Float) {
+    val turn = rememberInfiniteTransition(label = "gem")
+    val angle = turn.animateFloat(
+        initialValue = 0f,
+        targetValue = 2f * PI.toFloat(),
+        animationSpec = infiniteRepeatable(tween(7000, easing = LinearEasing)),
+        label = "gem_angle"
+    )
+    Canvas(modifier = Modifier.fillMaxSize()) {
+        val start = shift * 2f * PI.toFloat()
+        GemModel.faces(angle.value + start, color).forEach { face ->
+            val path = Path()
+            face.xs.indices.forEach { i ->
+                val x = face.xs[i] * size.width
+                val y = face.ys[i] * size.height
+                if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+            }
+            path.close()
+            drawPath(path, Color(face.color))
+            drawPath(
+                path,
+                Color.White.copy(alpha = 0.66f),
+                style = androidx.compose.ui.graphics.drawscope.Stroke(width = size.minDimension * 0.012f)
+            )
         }
     }
 }

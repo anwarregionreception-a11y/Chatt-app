@@ -7,7 +7,14 @@ enum class GiftMotion { BEAT, FLOAT, SWING, BOUNCE, WIGGLE, FLUTTER, FLY }
  * A gift drawn for this app (tools/gift_art.py). The picture is inside the app, so the shop
  * record needs none. [glow] is the colour of the light behind it, as 0xAARRGGBB.
  */
-data class LiveGift(val id: String, val name: String, val motion: GiftMotion, val glow: Long)
+data class LiveGift(
+    val id: String,
+    val name: String,
+    val motion: GiftMotion,
+    val glow: Long,
+    /** A clear diamond that turns round and round, in this colour (0xAARRGGBB); it has no picture file. */
+    val gem: Long? = null
+)
 
 object LiveGifts {
     val all: List<LiveGift> = listOf(
@@ -34,7 +41,16 @@ object LiveGifts {
         LiveGift("live_dream_rocket", "Dream Rocket", GiftMotion.FLY, 0xFF4FA8FF),
         LiveGift("live_rainbow_smile", "Rainbow Smile", GiftMotion.FLOAT, 0xFF59C8FF),
         LiveGift("live_snow_globe", "Snow Globe", GiftMotion.BEAT, 0xFF8FD8FF),
-        LiveGift("live_surprise_box", "Surprise Box", GiftMotion.BOUNCE, 0xFFA65BFF)
+        LiveGift("live_surprise_box", "Surprise Box", GiftMotion.BOUNCE, 0xFFA65BFF),
+        LiveGift("live_diamond_blue", "Blue Diamond", GiftMotion.FLOAT, 0xFF3A74FF, 0xFF2F6BFF),
+        LiveGift("live_diamond_red", "Red Diamond", GiftMotion.FLOAT, 0xFFFF4560, 0xFFE0243C),
+        LiveGift("live_diamond_green", "Green Diamond", GiftMotion.FLOAT, 0xFF3DDC84, 0xFF1FBF5B),
+        LiveGift("live_diamond_purple", "Purple Diamond", GiftMotion.FLOAT, 0xFFA45CFF, 0xFF9448FF),
+        LiveGift("live_diamond_pink", "Pink Diamond", GiftMotion.FLOAT, 0xFFFF6FB5, 0xFFFF5FA8),
+        LiveGift("live_diamond_orange", "Orange Diamond", GiftMotion.FLOAT, 0xFFFF9A3D, 0xFFFF8A1F),
+        LiveGift("live_diamond_yellow", "Yellow Diamond", GiftMotion.FLOAT, 0xFFFFDB4D, 0xFFFFD21F),
+        LiveGift("live_diamond_cyan", "Cyan Diamond", GiftMotion.FLOAT, 0xFF4DDFF5, 0xFF22D3EE),
+        LiveGift("live_diamond_clear", "Clear Diamond", GiftMotion.FLOAT, 0xFFDDF1FF, 0xFFE8F6FF)
     )
 
     private val byId = all.associateBy { it.id }
