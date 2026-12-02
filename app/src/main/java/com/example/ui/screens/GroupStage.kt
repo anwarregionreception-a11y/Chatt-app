@@ -210,7 +210,9 @@ fun GroupStage(
     draft: Float?,
     onDraft: (Float) -> Unit,
     onAvatarClick: (StagePerson, List<StagePerson>) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    /** A swipe over the stage: -1 to the left, 1 to the right (not while moving). */
+    onSwipe: (Int) -> Unit = {}
 ) {
     val viewModel = LocalAppViewModel.current
     val context = LocalContext.current
@@ -267,7 +269,14 @@ fun GroupStage(
                     }
                 }
         } else {
-            Modifier
+            val swiped by rememberUpdatedState(onSwipe)
+            Modifier.pointerInput(group.id, travelPx) {
+                var total = 0f
+                detectHorizontalDragGestures(
+                    onDragStart = { total = 0f },
+                    onDragEnd = { if (abs(total) > 60f) swiped(if (total < 0f) -1 else 1) }
+                ) { _, amount -> total += amount }
+            }
         }
 
         picture?.let {

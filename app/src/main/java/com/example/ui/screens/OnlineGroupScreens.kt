@@ -13,6 +13,7 @@ import com.example.room.StageRoom
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.AddCircle
 import androidx.compose.material.icons.filled.Delete
@@ -502,6 +503,9 @@ private fun GroupMessages(
         }
     }
     var actionFor by remember { mutableStateOf<Pair<StagePerson, List<StagePerson>>?>(null) }
+    // The person chosen by the arrows or a swipe over the stage; the chat starts with their name
+    var picked by remember(group.id) { mutableStateOf<String?>(null) }
+    var autoName by remember(group.id) { mutableStateOf("") }
     // Move mode: the chosen spot is only mine until Done
     var moving by remember(group.id) { mutableStateOf(false) }
     var draft by remember(group.id) { mutableStateOf<Float?>(null) }
@@ -544,10 +548,15 @@ private fun GroupMessages(
                     }
                     val mine = message.senderId == myUid
                     val forMe = !mine && message.toId.isNotBlank() && message.toId == myUid
-                    Box(
+                    Row(
                         modifier = Modifier.fillMaxWidth(),
-                        contentAlignment = if (mine) Alignment.CenterEnd else Alignment.CenterStart
+                        horizontalArrangement = if (mine) Arrangement.End else Arrangement.Start,
+                        verticalAlignment = Alignment.Top
                     ) {
+                        if (!mine) {
+                            ChatAvatar(message.senderId, message.senderName)
+                            Spacer(Modifier.width(6.dp))
+                        }
                         Surface(
                             shape = RoundedCornerShape(16.dp),
                             color = when {
@@ -557,7 +566,7 @@ private fun GroupMessages(
                             },
                             border = if (forMe) BorderStroke(2.dp, Color(0xFFFFD76A)) else null,
                             tonalElevation = 1.dp,
-                            modifier = Modifier.widthIn(max = 300.dp)
+                            modifier = Modifier.widthIn(max = 260.dp)
                         ) {
                             Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
                                 if (!mine) {
@@ -609,6 +618,10 @@ private fun GroupMessages(
                                 }
                             }
                         }
+                        if (mine) {
+                            Spacer(Modifier.width(6.dp))
+                            ChatAvatar(message.senderId, message.senderName)
+                        }
                     }
                 }
             }
@@ -623,6 +636,44 @@ private fun GroupMessages(
                 modifier = Modifier.align(Alignment.CenterHorizontally)
             ) { Text("Return to group") }
         }
+        val others = roomView.people.orEmpty().filter { it.uid != me }
+            .sortedBy { scene.drawn[it.uid] ?: 0f }
+        fun pick(step: Int) {
+            if (others.isEmpty()) return
+            val at = others.indexOfFirst { it.uid == picked }
+            val next = others[
+                if (at < 0) (if (step > 0) 0 else others.lastIndex) else (at + step + others.size) % others.size
+            ]
+            picked = next.uid
+            // Only a name put there by this choice is replaced; the user's own words stay
+            if (input.isBlank() || input == autoName) {
+                autoName = next.name + ", "
+                input = autoName
+            }
+        }
+        if (!typing && memberName != null) {
+            val chosen = others.firstOrNull { it.uid == picked }
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center
+            ) {
+                IconButton(onClick = { pick(-1) }) {
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Previous person")
+                }
+                Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceVariant) {
+                    Text(
+                        chosen?.name ?: "Swipe the stage to choose a person",
+                        style = MaterialTheme.typography.labelLarge,
+                        maxLines = 1,
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
+                    )
+                }
+                IconButton(onClick = { pick(1) }) {
+                    Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = "Next person")
+                }
+            }
+        }
         if (!typing) {
             GroupStage(
                 group = group,
@@ -635,7 +686,8 @@ private fun GroupMessages(
                 draft = draft,
                 onDraft = { draft = it },
                 onAvatarClick = { person, nearby -> actionFor = person to nearby },
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                onSwipe = { pick(it) }
             )
             if (moving) {
                 Row(
