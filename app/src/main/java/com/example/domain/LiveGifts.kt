@@ -12,7 +12,7 @@ data class LiveGift(
     val name: String,
     val motion: GiftMotion,
     val glow: Long,
-    /** A clear diamond that turns round and round, in this colour (0xAARRGGBB); it has no picture file. */
+    /** A diamond that turns round and round (its pictures are in the app); this is its colour as 0xAARRGGBB. */
     val gem: Long? = null
 )
 
