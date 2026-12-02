@@ -179,7 +179,7 @@ fun VaultScreen(vaultId: String, onBack: () -> Unit) {
     val vault = vaults.data.orEmpty().firstOrNull { it.id == vaultId }
     val gifts = rememberLive("vault_gifts") { viewModel.gifts.observeShop() }.data.orEmpty()
     val keys = rememberLive(me) { viewModel.vaults.observeKeys(me) }.data ?: VaultKeys()
-    val play = rememberLive(me) { viewModel.vaults.observePlay(me) }.data?.value
+    val play = rememberLive(me) { viewModel.vaults.observePlay(me) }.data
     val myCoins = rememberLive(me) { viewModel.account.observeWallet(me) }.data
 
     var opening by remember { mutableStateOf(false) }
