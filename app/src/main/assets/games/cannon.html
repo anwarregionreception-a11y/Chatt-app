@@ -43,7 +43,7 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--gold);outline-o
 .stage .back{position:absolute;inset:0;width:100%;height:100%}
 .view{position:absolute;inset:0}
 .barrels{position:absolute;width:240px;height:164px;top:64px;left:max(34px,calc(50% - 140px))}
-.barrel{position:absolute;width:58px;height:58px;transition:left .7s ease-out,top .34s ease-in}
+.barrel{position:absolute;width:58px;height:58px;transition:left .45s ease-out,top .3s ease-in}
 .barrel svg{display:block;width:100%;height:100%;filter:drop-shadow(0 3px 3px #06101c99)}
 .barrel small{position:absolute;left:50%;bottom:2px;transform:translateX(-50%);font-size:9px;font-weight:900;line-height:1;background:#1b1008cc;color:#ffe4aa;border-radius:6px;padding:2px 5px}
 .crate{position:absolute;left:0;top:44px;width:26px;height:196px;z-index:4}
@@ -51,19 +51,19 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--gold);outline-o
 .lamp .glow{fill:#ff3b30;filter:drop-shadow(0 0 7px #ff3b30);transition:fill .2s}
 .lamp.green .glow{fill:#38e667;filter:drop-shadow(0 0 7px #38e667)}
 .barrel.aimed svg{filter:drop-shadow(0 0 7px #fff07a) drop-shadow(0 0 2px #fff07a)}
-.barrel.in svg{animation:roll .7s ease-out}
+.barrel.in svg{animation:roll .45s ease-out}
 @keyframes roll{from{transform:rotate(-320deg)}}
 .impact{position:absolute;width:0;height:0;pointer-events:none;z-index:7}
-.impact:before{content:"";position:absolute;left:-27px;top:-27px;width:44px;height:44px;border-radius:50%;border:5px solid #ffd34e;box-shadow:0 0 18px 6px #ff7a2f;animation:boom .5s ease-out forwards}
+.impact:before{content:"";position:absolute;left:-27px;top:-27px;width:44px;height:44px;border-radius:50%;border:5px solid #ffd34e;box-shadow:0 0 18px 6px #ff7a2f;animation:boom .3s ease-out forwards}
 .impact.wide:before{animation-name:bigboom}
 @keyframes boom{from{transform:scale(.2);opacity:1}to{transform:scale(1.3);opacity:0}}
 @keyframes bigboom{from{transform:scale(.4);opacity:1}to{transform:scale(3.6);opacity:0}}
 .fly{position:absolute;width:0;height:0;pointer-events:none;z-index:9}
-.fly svg{position:absolute;left:-23px;top:-23px;width:46px;height:46px;filter:drop-shadow(0 0 6px #ffd34e);animation:flyup 1.2s ease-out forwards}
+.fly svg{position:absolute;left:-23px;top:-23px;width:46px;height:46px;filter:drop-shadow(0 0 6px #ffd34e);animation:flyup .65s ease-out forwards}
 @keyframes flyup{0%{transform:scale(.6)}20%{transform:translateY(-12px) scale(1.2)}70%{transform:translateY(-56px) scale(1.05);opacity:1}100%{transform:translateY(-82px) scale(.8);opacity:0}}
-.fly.named svg{left:-33px;top:-33px;width:66px;height:66px;animation:flynamed 2.1s ease-out forwards}
+.fly.named svg{left:-33px;top:-33px;width:66px;height:66px;animation:flynamed 1.3s ease-out forwards}
 @keyframes flynamed{0%{transform:scale(.5)}20%{transform:translateY(-14px) scale(1.25)}75%{transform:translateY(-38px) scale(1.1);opacity:1}100%{transform:translateY(-70px) scale(.9);opacity:0}}
-.fly.named b{position:absolute;left:0;top:14px;width:max-content;max-width:140px;transform:translateX(-50%);text-align:center;font-size:11px;line-height:1.3;background:#060b14e6;border:1px solid var(--gold);border-radius:10px;padding:2px 8px;animation:flyname 2.1s ease-out forwards}
+.fly.named b{position:absolute;left:0;top:14px;width:max-content;max-width:140px;transform:translateX(-50%);text-align:center;font-size:11px;line-height:1.3;background:#060b14e6;border:1px solid var(--gold);border-radius:10px;padding:2px 8px;animation:flyname 1.3s ease-out forwards}
 @keyframes flyname{0%{opacity:0}15%{opacity:1}75%{opacity:1;transform:translate(-50%,-26px)}100%{opacity:0;transform:translate(-50%,-56px)}}
 #pathSvg{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:4}
 #pathline{display:none;fill:none;stroke:#fff4a6;stroke-width:3;stroke-dasharray:7 6;stroke-linecap:round;filter:drop-shadow(0 0 3px #ffb41e)}
@@ -142,6 +142,11 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--gold);outline-o
 @media(min-width:600px){.title{font-size:22px}}
 .msg .reveal{display:flex;align-items:center;gap:8px;margin-top:6px;background:#060b1473;border:1px solid var(--gold);border-radius:10px;padding:5px 8px}.reveal>span{width:44px;height:44px;flex:none}.reveal svg{display:block;width:100%;height:100%}.reveal div{min-width:0}.reveal b{display:block;font-size:13px;color:#ffd53f;overflow-wrap:anywhere}.reveal small{font-size:10px;color:var(--muted)}
 @media(prefers-reduced-motion:reduce){.barrel.in svg,.player.recoil .gun{animation:none}}
+.player.tele .man,.player.tele .tag{animation:telein .9s ease-out}
+.player.tele:after{content:"";position:absolute;left:62px;bottom:4px;width:32px;height:168px;border-radius:16px;background:linear-gradient(#8fe9ff00,#8fe9ffcc,#fff);animation:beam .9s ease-out forwards;pointer-events:none}
+@keyframes telein{0%{opacity:0;filter:brightness(4)}40%{opacity:.4;filter:brightness(3)}100%{opacity:1;filter:none}}
+@keyframes beam{0%{opacity:1;transform:scaleY(1)}100%{opacity:0;transform:scaleY(1.5) scaleX(2)}}
+.player.out .tube,.player.out .gun{display:none}
 </style>
 </head>
 <body>
@@ -344,6 +349,14 @@ function damage(type,b){
 }
 /* step 1: top barrels drop into holes under them */
 function dropTop(list){for(const t of [2,1,0]){if(!list[t])continue;const d=FALL[t].find(i=>!list[i]);if(d!==undefined){list[d]=list[t];list[t]=null}}}
+/* step 1b: in each row the barrels roll right into the holes, keeping their order; new ones come in at the left */
+function rollRows(list,hadHole3){
+  const rows=[(list[2]||hadHole3)?[0,1,2]:[0,1],[3,4,5,6]];
+  rows.forEach(spots=>{
+    const kept=spots.map(i=>list[i]).filter(Boolean);
+    spots.forEach((i,n)=>list[i]=n<spots.length-kept.length?null:kept[n-(spots.length-kept.length)]);
+  });
+}
 /* step 2: the bottom row rolls to the front and new barrels come in; #3 stays empty for one turn */
 function refill(list,hadHole3){
   const left=[7,8,9].map(i=>list[i]).filter(Boolean),holes=3-left.length;
@@ -380,7 +393,7 @@ function announce(){
   announceTimer=setTimeout(()=>call('place',{x:me.x,aim:me.aim,ball:outside()?'':me.loaded||''}),350);
 }
 setInterval(announce,20000);
-const GREEN_AFTER=2500,WAIT=30000;
+const GREEN_AFTER=1200,WAIT=30000;
 /* everyone who comes in waits 30 seconds (red light) before the first shot */
 let waitUntil=Date.now()+WAIT;
 const lightWait=()=>Date.now()<waitUntil;
@@ -413,7 +426,11 @@ function otherCannon(p){
 function showFire(e){e.classList.remove('recoil');void e.offsetWidth;e.classList.add('recoil')}
 /* the players that stand between the flags, the newest first */
 const inside=()=>[...others.values()].filter(o=>o.ball).sort((a,b)=>b.since-a.since).slice(0,MAX_SHOWN);
-const arenaPlace=(x,w)=>76+(x-X_MIN)/(X_MAX-X_MIN)*(w-152);
+const flagRight=w=>Math.round(w*0.6);
+/* the cannon area lies between the flags; everyone else stands right of the right flag */
+const arenaPlace=(x,w)=>58+(x-X_MIN)/(X_MAX-X_MIN)*(flagRight(w)-58-60);
+const freeSpot=(n,count,w)=>{const a=flagRight(w)+50,b=w-40,step=count>1?Math.min(54,(b-a)/(count-1)):0;return a+n*step};
+function beam(el){el.classList.remove('tele');void el.offsetWidth;el.classList.add('tele');setTimeout(()=>el.classList.remove('tele'),1000)}
 
 /* ---------- screen ---------- */
 function render(){
@@ -459,19 +476,24 @@ function renderStage(){
   $('viewSub').textContent=onBarrels?'Treasure barrels':`Your cannon · ${count} in the arena`;
   const w=$('stage').clientWidth,out=outside(),e=document.querySelector('.player');
   e.classList.toggle('out',out);
-  e.style.transform=`translateX(${(out?w-2:76+(me.x-X_MIN)/(X_MAX-X_MIN)*(w-152))-78}px)`;
+  const shownOthers=[...others.values()].filter(o=>!o.ball).sort((a,b)=>b.since-a.since).slice(0,6);
+  e.style.transform=`translateX(${(out?freeSpot(0,shownOthers.length+1,w):arenaPlace(me.x,w))-78}px)`;
+  if(!e.dataset.seen){e.dataset.seen=1;beam(e)}
   /* the cannon points left, so a clockwise turn lifts its mouth */
   e.querySelector('.tube').style.transform=`rotate(${tilt(me.aim)}deg)`;
-  document.querySelectorAll('.flag').forEach((f,i)=>f.style.transform=`translateX(${i?w-40:6}px)`);
-  const shown=new Set(crowd);
+  document.querySelectorAll('.flag').forEach((f,i)=>f.style.transform=`translateX(${i?flagRight(w)-17:6}px)`);
+  const shown=new Set(crowd),free=shownOthers;
   others.forEach(o=>{
-    const on=shown.has(o);o.el.hidden=!on;if(!on)return;
+    const inn=shown.has(o),at=free.indexOf(o),on=inn||at>=0;
+    if(on&&o.el.hidden)beam(o.el);
+    o.el.hidden=!on;if(!on)return;
+    o.el.classList.toggle('out',!inn);
     const man=o.el.querySelector('.man'),src=looks[o.look]||'';
     if(src&&man.getAttribute('src')!==src)man.src=src;
     o.el.querySelector('.tag').textContent=o.name;
     o.el.querySelector('.tube').style.transform=`rotate(${tilt(o.aim)}deg)`;
-    o.el.style.transform=`translateX(${arenaPlace(o.x,w)-78}px)`;
-    o.el.style.zIndex=2;
+    o.el.style.transform=`translateX(${(inn?arenaPlace(o.x,w):freeSpot(at+(out?1:0),free.length+(out?1:0),w))-78}px)`;
+    o.el.style.zIndex=inn?2:1;
   });
   drawPath();
 }
@@ -502,7 +524,7 @@ function drawPath(){
   const way=trajectory(hit).concat(me.loaded==='fire'?route.map(centre):[]);
   line.setAttribute('d','M'+way.map(p=>p.map(v=>v.toFixed(1)).join(' ')).join('L'));
 }
-const FLIGHT=620,STEP=170,ROLL=750;
+const FLIGHT=300,STEP=80,ROLL=450;
 /* the ball follows the shown path; a Fire ball goes on through the rest of its route */
 function flyBall(type,route,burning){
   const way=trajectory(route[0]),rest=type==='fire'?[way[way.length-1],...route.map(centre)]:[];
@@ -528,7 +550,7 @@ function overlay(cls,point,html,ms){
 }
 const FLAME='<svg viewBox="0 0 60 60"><path class="f1" d="M30 1c6 11 24 17 24 36a24 21 0 01-48 0c0-9 4-14 9-19 0 6 3 9 6 10-2-12 3-19 9-27z" fill="#ff4a12"/><path class="f2" d="M31 17c4 8 15 12 15 24a15 15 0 01-30 0c0-6 3-9 6-12 0 4 2 6 4 7-1-8 2-13 5-19z" fill="#ffa51f"/><path class="f3" d="M30 33c3 5 8 7 8 14a8 9 0 01-16 0c0-6 5-8 8-14z" fill="#fff08a"/></svg>';
 const flame=(i,ms)=>overlay('flame',centre(i),FLAME,ms);
-const RISE=1200,RISE_NAMED=2100;
+const RISE=650,RISE_NAMED=1300;
 /* the barrel breaks and its reward flies up and away; a special one shows its name */
 function release(i,prize,named){
   overlay('impact',centre(i),'',550);
@@ -659,8 +681,8 @@ async function shoot(isGreen){
   if(problem){banner(problem,4000);say(problem)}
   /* first the rewards fly away, then the barrels move up and new ones roll in from the left */
   await sleep(won.length?(named?RISE_NAMED-300:RISE-150):250);
-  dropTop(board);render();
-  await sleep(420);
+  dropTop(board);rollRows(board,hadHole3);render();
+  await sleep(160);
   refill(board,hadHole3);render();
   call('layout',{layout:layoutOf(board)});
   await sleep(Math.max(ROLL,GREEN_AFTER-(performance.now()-shotAt)));
@@ -844,7 +866,7 @@ $('adjA').onclick=()=>adjusting==='move'?move(me.x-40):turn(10);
 $('adjB').onclick=()=>adjusting==='move'?move(me.x+40):turn(-10);
 $('adjDone').onclick=()=>{adjusting=null;if(showPath)view=0;render()};
 let dragging=false;
-const toWorld=e=>{const r=$('stage').getBoundingClientRect();return X_MIN+(e.clientX-r.left-76)/(r.width-152)*(X_MAX-X_MIN)};
+const toWorld=e=>{const r=$('stage').getBoundingClientRect();return clamp(X_MIN+(e.clientX-r.left-58)/(flagRight(r.width)-118)*(X_MAX-X_MIN),X_MIN,X_MAX)};
 $('deck').addEventListener('pointerdown',e=>{if(adjusting!=='move'||view!==1)return;dragging=true;$('deck').setPointerCapture(e.pointerId);move(toWorld(e))});
 $('deck').addEventListener('pointermove',e=>{if(dragging)move(toWorld(e))});
 ['pointerup','pointercancel'].forEach(n=>$('deck').addEventListener(n,()=>{if(!dragging)return;dragging=false;render()}));
