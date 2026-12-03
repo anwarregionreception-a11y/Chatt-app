@@ -146,6 +146,11 @@ fun CannonGameScreen(currentUser: UserEntity, onBack: () -> Unit) {
         tell("setup(${JSONObject().put("config", configJson(config)).put("gifts", gifts)})")
     }
 
+    // The light is the same for everybody because it follows the server clock
+    LaunchedEffect(pageReady) {
+        if (pageReady) viewModel.cannonRoom.clockOffsets().collect { tell("clock($it)") }
+    }
+
     val coins = coinText(currentUser.walletCoins)
     LaunchedEffect(pageReady, currentUser.name, coins, currentUser.authorityCoins, knife.data, myGifts, avatarPicture) {
         if (!pageReady) return@LaunchedEffect
@@ -228,8 +233,34 @@ fun CannonGameScreen(currentUser: UserEntity, onBack: () -> Unit) {
             "buy" -> scope.launch {
                 done(id, viewModel.cannon.buy(uid, data.optString("ball"), data.optLong("quantity")))
             }
+            "ticket" -> scope.launch {
+                val sent = viewModel.cannon.enterDraw(
+                    uid, data.optLong("round"), data.optString("ball"), data.optBoolean("green")
+                )
+                answer(
+                    id,
+                    JSONObject().put("ok", sent.isSuccess)
+                        .put("error", sent.exceptionOrNull()?.message ?: "")
+                )
+            }
+            "draw" -> scope.launch {
+                val result = viewModel.cannon.draw(data.optLong("round"))
+                val draw = result.getOrNull()
+                answer(
+                    id,
+                    JSONObject().put("ok", draw != null)
+                        .put("error", result.exceptionOrNull()?.message ?: "")
+                        .put("mine", draw?.winner == uid)
+                        .put("name", arena.value.firstOrNull { it.uid == draw?.winner }?.name.orEmpty())
+                )
+            }
             "shoot" -> scope.launch {
-                done(id, viewModel.cannon.shoot(uid, data.optString("ball"), data.optBoolean("green")))
+                done(
+                    id,
+                    viewModel.cannon.shoot(
+                        uid, data.optString("ball"), data.optBoolean("green"), data.optLong("round")
+                    )
+                )
             }
             "crack" -> scope.launch {
                 done(id, viewModel.cannon.crack(uid, data.optLong("serial")))

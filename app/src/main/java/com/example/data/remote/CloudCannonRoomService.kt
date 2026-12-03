@@ -39,6 +39,19 @@ class CloudCannonRoomService {
 
     private fun room() = database.getReference("cannon")
 
+    /** How far this phone's clock is from the server's, in milliseconds (changes now and then). */
+    fun clockOffsets(): Flow<Long> = callbackFlow {
+        val ref = database.getReference(".info/serverTimeOffset")
+        val listener = object : ValueEventListener {
+            override fun onDataChange(snapshot: DataSnapshot) {
+                trySend(snapshot.getValue(Long::class.java) ?: 0L)
+            }
+            override fun onCancelled(error: DatabaseError) = Unit
+        }
+        ref.addValueEventListener(listener)
+        awaitClose { ref.removeEventListener(listener) }
+    }
+
     fun observe(): Flow<List<CannonPerson>> = callbackFlow {
         val reference = room()
         val listener = object : ValueEventListener {

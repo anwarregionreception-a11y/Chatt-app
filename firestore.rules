@@ -405,6 +405,66 @@ service cloud.firestore {
       allow write: if isOwner();
     }
 
+    // The shared light and the draw. Every 10 seconds the light is green for 2: whoever fires then
+    // gets a ticket (cannonRounds/{n}/tickets/{uid}). When the window has closed one ticket is
+    // drawn (a Green Light one first) and saved as cannonRounds/{n}.winner; only that player's
+    // shot may be written in that round, once. The rules check that the drawn player has a ticket,
+    // not that the choice among the tickets was fair: the phone computes that.
+    match /cannonRounds/{round} {
+      allow read: if signedIn();
+      allow create: if signedIn() && cannonDrawn(round);
+      allow update: if signedIn() && cannonDrawUsed();
+
+      match /tickets/{userId} {
+        allow read: if signedIn();
+        allow create: if isSelf(userId) && cannonTicket(round, userId);
+      }
+    }
+
+    function cannonTicket(round, userId) {
+      let d = request.resource.data;
+      let into = request.time.toMillis() - int(round) * 10000;
+      let mine = get(/databases/$(database)/documents/cannon/$(userId)).data;
+      return d.keys().hasOnly(['ball', 'green', 'at'])
+        && d.ball in ['gold', 'fire', 'explosive']
+        && d.green is bool
+        && d.at == request.time
+        && into >= -300
+        && into <= 2300
+        && mine[d.ball] >= 1
+        && (!d.green || mine.green >= 1);
+    }
+
+    function cannonDrawn(round) {
+      let d = request.resource.data;
+      let into = request.time.toMillis() - int(round) * 10000;
+      let ticket = get(/databases/$(database)/documents/cannonRounds/$(round)/tickets/$(d.winner)).data;
+      return d.keys().hasOnly(['winner', 'ball', 'green', 'used', 'at'])
+        && d.used == false
+        && d.at == request.time
+        && into >= 2300
+        && into < 10000
+        && ticket.ball == d.ball
+        && ticket.green == d.green;
+    }
+
+    function cannonDrawUsed() {
+      return resource.data.winner == request.auth.uid
+        && resource.data.used == false
+        && request.resource.data.used == true
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['used']);
+    }
+
+    // The shot must be the one drawn in this 10-second round, and it uses up the draw.
+    function cannonRoundShot(d) {
+      let path = /databases/$(database)/documents/cannonRounds/$(string(math.floor(request.time.toMillis() / 10000)));
+      return get(path).data.winner == request.auth.uid
+        && get(path).data.used == false
+        && getAfter(path).data.used == true
+        && get(path).data.ball == d.ball
+        && d.green == resource.data.green - (get(path).data.green ? 1 : 0);
+    }
+
     // One user's cannon: balls and the last shot. The nine numbered barrels are the same for
     // every player (cannonBoard/main); what a barrel holds follows from its number (cannonMix),
     // so the phone cannot choose it. The game itself runs on the phone, so the rules cannot see
@@ -528,7 +588,8 @@ service cloud.firestore {
         && d.left == (d.ball == 'explosive' ? 9 : 4)
         && d.silverLeft == 1
         && d.at == request.time
-        && request.time >= resource.data.at + duration.value(2, 's');
+        && request.time >= resource.data.at + duration.value(2, 's')
+        && cannonRoundShot(d);
     }
 
     // The same formula as CannonRules.mix: a number from 0 to 996.

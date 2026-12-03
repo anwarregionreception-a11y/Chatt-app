@@ -282,9 +282,64 @@ class CloudCannonService {
         }
 
     /** Uses one ball (and one Green Light) and opens the shot. */
-    suspend fun shoot(uid: String, ball: String, green: Boolean): Result<CannonState> =
+    private fun roundDoc(round: Long) = db.collection("cannonRounds").document(round.toString())
+
+    /** My shot joins the draw of [round]: only the window while the light is green accepts it. */
+    suspend fun enterDraw(uid: String, round: Long, ball: String, green: Boolean): Result<Unit> = timed {
+        roundDoc(round).collection("tickets").document(uid).set(
+            mapOf("ball" to ball, "green" to green, "at" to FieldValue.serverTimestamp())
+        ).await()
+        Unit
+    }
+
+    /** The result of a draw: who may shoot in that round. */
+    data class Draw(val winner: String, val name: String, val ball: String, val green: Boolean, val used: Boolean)
+
+    /**
+     * Picks the one shot of [round]: tickets that used a Green Light come first; among them the
+     * smallest hash of round and user wins. Everybody who looks computes the same answer; the first
+     * to write it wins and the others read it.
+     */
+    suspend fun draw(round: Long): Result<Draw> = timed {
+        val doc = roundDoc(round)
+        var snapshot = doc.get(Source.SERVER).await()
+        if (!snapshot.exists()) {
+            val tickets = doc.collection("tickets").get(Source.SERVER).await().documents
+            check(tickets.isNotEmpty()) { "Nobody shot in this round" }
+            val pool = tickets.filter { it.getBoolean("green") == true }.ifEmpty { tickets }
+            val pick = pool.minByOrNull { ticketHash(round, it.id) }!!
+            runCatching {
+                doc.set(
+                    mapOf(
+                        "winner" to pick.id, "ball" to (pick.getString("ball") ?: ""),
+                        "green" to (pick.getBoolean("green") == true), "used" to false,
+                        "at" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            }
+            snapshot = doc.get(Source.SERVER).await()
+        }
+        check(snapshot.exists()) { "The draw could not be saved" }
+        val winner = snapshot.getString("winner").orEmpty()
+        Draw(
+            winner, "", snapshot.getString("ball").orEmpty(),
+            snapshot.getBoolean("green") == true, snapshot.getBoolean("used") == true
+        )
+    }
+
+    private fun ticketHash(round: Long, uid: String): String =
+        java.security.MessageDigest.getInstance("SHA-256").digest("$round:$uid".toByteArray())
+            .joinToString("") { "%02x".format(it) }
+
+    suspend fun shoot(uid: String, ball: String, green: Boolean, round: Long): Result<CannonState> =
         change(uid) { transaction, state ->
+            val drawn = transaction.get(roundDoc(round))
             when {
+                !drawn.exists() || drawn.getString("winner") != uid ->
+                    fail("Your shot was not drawn.")
+                drawn.getBoolean("used") == true -> fail("This draw was already used.")
+                drawn.getString("ball") != ball || (drawn.getBoolean("green") == true) != green ->
+                    fail("Your shot does not match the draw.")
                 ball !in CannonRules.BALLS -> fail("Load your ball.")
                 state.count(ball) < 1L -> fail("You don't have ${CannonRules.ballName(ball)}.")
                 green && state.count(CannonRules.GREEN) < 1L -> fail("You don't have a Green Light.")
@@ -293,6 +348,7 @@ class CloudCannonService {
                     stock[ball] = state.count(ball) - 1L
                     if (green) stock[CannonRules.GREEN] = state.count(CannonRules.GREEN) - 1L
                     val left = CannonRules.shotClaims(ball)
+                    transaction.update(roundDoc(round), "used", true)
                     transaction.update(
                         game(uid),
                         mapOf(
