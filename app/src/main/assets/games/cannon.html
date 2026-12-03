@@ -524,7 +524,7 @@ function drawPath(){
   const way=trajectory(hit).concat(me.loaded==='fire'?route.map(centre):[]);
   line.setAttribute('d','M'+way.map(p=>p.map(v=>v.toFixed(1)).join(' ')).join('L'));
 }
-const FLIGHT=300,STEP=80,ROLL=450;
+const FLIGHT=500,STEP=135,ROLL=450;
 /* the ball follows the shown path; a Fire ball goes on through the rest of its route */
 function flyBall(type,route,burning){
   const way=trajectory(route[0]),rest=type==='fire'?[way[way.length-1],...route.map(centre)]:[];
@@ -652,33 +652,44 @@ async function shoot(isGreen){
   call('fire');
   if(!adjusting)view=0;
   render();recoil();flyBall(type,route,hitList);
-  /* rewards are saved while the ball flies and are shown once it has hit */
-  const won=[],notes=[],answers=[];let problem='',named=false;
+  /* what each barrel holds is already known, so the gifts leave the moment the ball touches.
+     The saving runs in the background, one barrel after another, while the ball flies. */
+  const won=[],notes=[],settled=[];let problem='',named=false,chain=Promise.resolve();
+  const jobs=[];
   for(const i of hitList){
     const b=board[i],result=damage(type,b);
     if(result==='none'){notes.push(`${KIND_NAME[b.kind]} cannot be cracked by a ${BALLS[type]}.`);continue}
     const silver=b.kind==='silver';
-    const answer=await call(result==='crack'?'crack':silver?'silver':'claim',{serial:silver?-1:b.id});
-    if(!answer.ok){
-      if(/Another player/.test(answer.error))notes.push(`Another player won barrel #${i+1} first.`);
-      else problem=answer.error;
-      continue;
-    }
-    answers.push({i,b,result,silver,answer});
+    const job={i,b,result,silver};
+    job.done=chain=chain.then(()=>call(result==='crack'?'crack':silver?'silver':'claim',{serial:silver?-1:b.id})).then(a=>(job.answer=a));
+    jobs.push(job);
   }
-  /* once the ball has hit, everything that was won leaves at the same moment */
+  const everything=chain;
   await sleep(Math.max(0,lands-(performance.now()-shotAt)));
-  for(const {i,b,result,silver,answer} of answers){
+  for(const job of jobs){
+    const {i,b,result,silver}=job;
     if(result==='crack'){b.hits++;notes.push(`${KIND_NAME[b.kind]} cracked (${b.hits}/${CRACKS_TO_BREAK}).`);overlay('impact',centre(i),'',550);continue}
-    const prize=answer.prize,from=isSpecial(b)?KIND_NAME[b.kind]:'';
-    won.push({prize,from});board[i]=null;
+    const from=isSpecial(b)?KIND_NAME[b.kind]:'';
+    /* an armored barrel's prize is only known once it is opened */
+    const prize=from||silver?(await job.done,job.answer&&job.answer.ok?job.answer.prize:null):b.prize;
+    if(!prize)continue;
+    won.push({prize,from,job});board[i]=null;
     if(silver)silverNumber++;
     if(from||prize.t==='star')named=true;
     release(i,prize,!!from||prize.t==='star');
   }
   render();
-  report(type,isGreen,won,notes);
-  if(problem){banner(problem,4000);say(problem)}
+  /* the chat line waits for the saving, so that it only names what was really won */
+  everything.then(()=>{
+    const real=won.filter(w=>w.job.answer&&w.job.answer.ok);
+    jobs.forEach(j=>{
+      if(!j.answer||j.answer.ok)return;
+      if(/Another player/.test(j.answer.error))notes.push(`Another player won barrel #${j.i+1} first.`);
+      else problem=j.answer.error;
+    });
+    report(type,isGreen,real,notes);
+    if(problem){banner(problem,4000);say(problem)}
+  });
   /* first the rewards fly away, then the barrels move up and new ones roll in from the left */
   await sleep(won.length?(named?RISE_NAMED-300:RISE-150):250);
   dropTop(board);rollRows(board,hadHole3);render();
@@ -686,6 +697,7 @@ async function shoot(isGreen){
   refill(board,hadHole3);render();
   call('layout',{layout:layoutOf(board)});
   await sleep(Math.max(ROLL,GREEN_AFTER-(performance.now()-shotAt)));
+  await everything;
   endShot();
 }
 function endShot(){
