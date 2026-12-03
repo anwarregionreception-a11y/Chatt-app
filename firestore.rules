@@ -488,13 +488,15 @@ service cloud.firestore {
         && getAfter(cannonMine()).data.spShot == getAfter(cannonMine()).data.shots;
     }
 
-    // 1, 5 or 10 balls (or Green Lights) at the Owner's price, paid in the same write.
+    // Up to 1000 balls (or Green Lights) at the Owner's price, paid in the same write.
     function cannonBought() {
       let changed = request.resource.data.diff(resource.data).affectedKeys();
       return changed.hasAll(['buys'])
         && request.resource.data.bought in ['gold', 'fire', 'explosive', 'green']
         && changed.hasOnly(['bought', 'qty', 'buys', 'rev', request.resource.data.bought])
-        && request.resource.data.qty in [1, 5, 10]
+        && request.resource.data.qty is int
+        && request.resource.data.qty >= 1
+        && request.resource.data.qty <= 1000
         && request.resource.data.buys == resource.data.buys + 1
         && request.resource.data[request.resource.data.bought]
            == resource.data[request.resource.data.bought] + request.resource.data.qty
@@ -1826,7 +1828,33 @@ service cloud.firestore {
             && request.resource.data.diamond is int
             && request.resource.data.skeleton >= 0
             && request.resource.data.diamond >= 0
-            && (vaultKeyPaid(userId) || vaultKeyWon(userId)));
+            && (vaultKeyPaid(userId) || vaultKeyWon(userId) || vaultKeyBought(userId)));
+    }
+
+    // The Owner sets what a Skeleton or Diamond key costs, and the pictures of the Game Shop.
+    match /gameShop/{shopId} {
+      allow read: if signedIn();
+      allow write: if isOwner();
+    }
+    match /gameShopPics/{itemId} {
+      allow read: if signedIn();
+      allow write: if isOwner();
+    }
+
+    // Keys bought in the Game Shop: one kind grows by the quantity and the wallet pays
+    // price x quantity in the same write.
+    function vaultKeyBought(userId) {
+      let before = resource.data;
+      let after = request.resource.data;
+      let key = after.skeleton > before.skeleton ? 'skeleton' : 'diamond';
+      let quantity = after[key] - before[key];
+      let price = get(/databases/$(database)/documents/gameShop/main).data.price[key];
+      return quantity >= 1
+        && quantity <= 1000
+        && after.skeleton - before.skeleton + after.diamond - before.diamond == quantity
+        && price is int
+        && price > 0
+        && paidFor('keys/' + key + '/' + string(after[key]), price * quantity);
     }
 
     // The vault a user opened last. Opening pays (coins or a key) in the same write and records

@@ -257,7 +257,7 @@ class CloudCannonService {
             val cost = price * quantity
             val coins = money.getLong("coins") ?: 0L
             when {
-                ball !in CannonRules.SHOP || quantity !in CannonRules.PACKS -> fail("This cannot be bought")
+                ball !in CannonRules.SHOP || quantity !in 1L..CannonRules.MAX_BUY -> fail("This cannot be bought")
                 price < 1L -> fail("The Owner has not set this price yet")
                 coins < cost -> fail("Not enough coins. You need: $cost")
                 else -> {

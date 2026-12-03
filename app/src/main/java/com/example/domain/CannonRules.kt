@@ -50,6 +50,7 @@ object CannonRules {
     /** Rewards in one list. */
     const val SLOTS = 10
     val PACKS = listOf(1L, 5L, 10L)
+    const val MAX_BUY = 1000L
     const val CRACKS_TO_BREAK = 3L
 
     /** The Silver Star is a barrel of its own; it is not part of the Owner's lists. */

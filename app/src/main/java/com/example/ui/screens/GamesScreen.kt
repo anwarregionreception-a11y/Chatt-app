@@ -13,7 +13,8 @@ fun GamesScreen(
     onOpenKnife: () -> Unit,
     onOpenLottery: () -> Unit,
     onOpenVaults: () -> Unit,
-    onOpenCannon: () -> Unit
+    onOpenCannon: () -> Unit,
+    onOpenGameShop: () -> Unit
 ) {
     ListPage(title = "Games", onBack = onBack) {
         item {
@@ -39,6 +40,10 @@ fun GamesScreen(
                     ShopBlock(
                         "Cannon", "\uD83D\uDCA3", null, Color(0xFFB07CFF),
                         note = "Win gifts", tag = "game_cannon"
+                    ),
+                    ShopBlock(
+                        "Game Shop", "\uD83D\uDED2", null, Color(0xFFFFB300),
+                        note = "Balls, Green Light, keys", tag = "game_shop"
                     )
                 )
             ) { index ->
@@ -47,7 +52,8 @@ fun GamesScreen(
                     1 -> onOpenKnife()
                     2 -> onOpenLottery()
                     3 -> onOpenVaults()
-                    else -> onOpenCannon()
+                    4 -> onOpenCannon()
+                    else -> onOpenGameShop()
                 }
             }
         }
