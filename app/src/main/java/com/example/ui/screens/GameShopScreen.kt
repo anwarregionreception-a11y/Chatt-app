@@ -60,9 +60,9 @@ fun GameShopScreen(currentUser: UserEntity, onBack: () -> Unit) {
                         viewModel.gameShop.buyKey(it, item.id, quantity)
                     }
                 } else {
-                    viewModel.runAction("$quantity ${item.title} bought") {
-                        viewModel.cannon.ensure(it).fold(
-                            onSuccess = { viewModel.cannon.buy(it, item.id, quantity) },
+                    viewModel.runAction("$quantity ${item.title} bought") { uid ->
+                        viewModel.cannon.ensure(uid).fold(
+                            onSuccess = { viewModel.cannon.buy(uid, item.id, quantity) },
                             onFailure = { e -> Result.failure(e) }
                         )
                     }
