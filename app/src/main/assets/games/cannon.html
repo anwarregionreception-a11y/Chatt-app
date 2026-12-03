@@ -257,7 +257,8 @@ const ITEM_ART={
 
 /* ---------- what the app told the page ---------- */
 let config=null;           /* {ready, price:{}, barrel:[], armored:[], goldArmored:[]} */
-let gifts={};              /* shop gift id -> {name, src} */
+let gifts={};
+let itemPics={};           /* the Owner's Game Shop pictures: item id -> data url */              /* shop gift id -> {name, src} */
 let player={name:'You',avatar:'',coins:'0',authority:0,knife:0,gifts:{}};
 let game=null;             /* balls and barrels as saved online */
 let failure='';
@@ -267,7 +268,7 @@ const giftOf=id=>gifts[id]||{name:'Gift',src:''};
 function art(e){
   if(!e)return '';
   if(e.t==='gift'){const g=giftOf(e.id);return g.src?`<image href="${g.src}" x="9" y="9" width="42" height="42" preserveAspectRatio="xMidYMid meet"/>`:'<text x="30" y="40" text-anchor="middle" font-size="28">🎁</text>'}
-  if(e.t==='item')return ITEM_ART[e.id]||'';
+  if(e.t==='item')return itemPics[e.id]?`<image href="${itemPics[e.id]}" x="6" y="6" width="48" height="48" preserveAspectRatio="xMidYMid meet"/>`:(ITEM_ART[e.id]||'');
   if(e.t==='star'){const s=STARS[e.id]||STARS.outline;return starShape(s.fill,s.edge)}
   return '<circle cx="30" cy="30" r="16" fill="#d99a00"/><circle cx="30" cy="30" r="11.5" fill="#ffd23f" stroke="#fff0a8" stroke-width="2"/><text x="30" y="36" text-anchor="middle" font-size="17" font-weight="900" fill="#8a5a00" font-family="system-ui,sans-serif">C</text>';
 }
@@ -538,6 +539,7 @@ function flyBall(type,route,burning){
   const way=trajectory(route[0]),rest=type==='fire'?[way[way.length-1],...route.map(centre)]:[];
   const extra=type==='fire'?STEP*(route.length-1):0,total=FLIGHT+extra,leg=rest.length>1?extra/(rest.length-1):0;
   const ball=el('div','ball-fly '+type),start=performance.now();
+  if(itemPics[type]){ball.style.cssText+=`;background:center/contain no-repeat url(${itemPics[type]});box-shadow:none;width:34px;height:34px;margin:-17px 0 0 -17px`}
   const at=(a,b,f)=>[a[0]+(b[0]-a[0])*f,a[1]+(b[1]-a[1])*f];
   const place=p=>ball.style.transform=`translate(${p[0]}px,${p[1]}px)`;
   place(way[0]);$('barrelView').appendChild(ball);
@@ -558,7 +560,7 @@ function overlay(cls,point,html,ms){
 }
 const FLAME='<svg viewBox="0 0 60 60"><path class="f1" d="M30 1c6 11 24 17 24 36a24 21 0 01-48 0c0-9 4-14 9-19 0 6 3 9 6 10-2-12 3-19 9-27z" fill="#ff4a12"/><path class="f2" d="M31 17c4 8 15 12 15 24a15 15 0 01-30 0c0-6 3-9 6-12 0 4 2 6 4 7-1-8 2-13 5-19z" fill="#ffa51f"/><path class="f3" d="M30 33c3 5 8 7 8 14a8 9 0 01-16 0c0-6 5-8 8-14z" fill="#fff08a"/></svg>';
 const flame=(i,ms)=>overlay('flame',centre(i),FLAME,ms);
-const RISE=650,RISE_NAMED=1300;
+const RISE=650,RISE_NAMED=900;
 /* the barrel breaks and its reward flies up and away; a special one shows its name */
 function release(i,prize,named){
   overlay('impact',centre(i),'',550);
@@ -700,7 +702,7 @@ async function shoot(isGreen,round){
     if(result==='crack'){b.hits++;notes.push(`${KIND_NAME[b.kind]} cracked (${b.hits}/${CRACKS_TO_BREAK}).`);overlay('impact',centre(i),'',550);continue}
     const from=isSpecial(b)?KIND_NAME[b.kind]:'';
     /* an armored barrel's prize is only known once it is opened */
-    const prize=from||silver?(await job.done,job.answer&&job.answer.ok?job.answer.prize:null):b.prize;
+    const prize=from?(await job.done,job.answer&&job.answer.ok?job.answer.prize:null):b.prize;
     if(!prize)continue;
     won.push({prize,from,job});board[i]=null;
     if(silver)silverNumber++;
@@ -847,7 +849,7 @@ function mainMenu(){
 /* ---------- what the app calls ---------- */
 window.cannon={clock(o){clockOffset=+o||0},
   setup(data){
-    config=data.config;Object.assign(gifts,data.gifts||{});
+    config=data.config;Object.assign(gifts,data.gifts||{});Object.assign(itemPics,data.itemPics||{});
     render();
   },
   player(data){

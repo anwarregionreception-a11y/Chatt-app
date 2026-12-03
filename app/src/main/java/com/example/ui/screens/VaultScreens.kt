@@ -16,6 +16,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.scale
@@ -359,27 +360,76 @@ private fun KeyButton(title: String, emoji: String, chance: Long, owned: Long, e
     }
 }
 
-/** "Game items" of a person's Info: the keys and the Crazy Knife tokens. */
+/** "Game items" of a person's Info: tap the title to see every item with its picture and quantity. */
 @Composable
 fun GameItemsSection(uid: String) {
     val viewModel = LocalAppViewModel.current
+    val catalog = rememberLive("infoCatalog") { viewModel.gameShop.observeCatalog() }.data
     val keys = rememberLive(uid) { viewModel.vaults.observeKeys(uid) }.data ?: VaultKeys()
     val knife = rememberLive(uid) { viewModel.knife.observe(uid) }.data ?: KnifeState()
+    val stock = rememberLive(uid) { viewModel.gameShop.observeStock(uid) }.data.orEmpty()
+    val cannon = rememberLive(uid) { viewModel.cannon.observe(uid) }.data?.value
+    var open by remember { mutableStateOf(false) }
+
+    val items = catalog?.items ?: com.example.data.remote.GameShop.ITEMS
+    val rows = items.map { item ->
+        val count = when {
+            item.custom -> stock[item.id] ?: 0L
+            item.id == "skeleton" -> keys.skeleton
+            item.id == "diamond" -> keys.diamond
+            else -> cannon?.count(item.id) ?: 0L
+        }
+        Triple(item, catalog?.entries?.get(item.id)?.image, count)
+    } + Triple(
+        com.example.data.remote.GameShopItem("knife", "Knife token", "", false), null, knife.tokens
+    )
+    val total = rows.sumOf { it.third }
     SectionCard {
-        Text("Game items", style = MaterialTheme.typography.titleSmall)
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-            GameItemCell("\uD83D\uDDDD\uFE0F", "Skeleton Key", keys.skeleton)
-            GameItemCell("\uD83D\uDC8E", "Diamond Key", keys.diamond)
-            GameItemCell("\uD83D\uDD2A", "Knife token", knife.tokens)
+        Row(
+            modifier = Modifier.fillMaxWidth().clickable { open = !open },
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text("Game items", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+            Text("$total", color = VaultGold)
+            Text(if (open) "  \u25B2" else "  \u25BC", style = MaterialTheme.typography.labelSmall)
+        }
+        if (open) {
+            rows.chunked(3).forEach { line ->
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                    line.forEach { (item, image, count) ->
+                        Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                            GameItemCell(item.id, item.title, image, count)
+                        }
+                    }
+                    repeat(3 - line.size) { Spacer(Modifier.weight(1f)) }
+                }
+            }
         }
     }
 }
 
+private fun infoEmoji(id: String) = when (id) {
+    "gold" -> "\uD83D\uDFE1"
+    "fire" -> "\uD83D\uDD25"
+    "explosive" -> "\uD83D\uDCA5"
+    "green" -> "\uD83D\uDEA6"
+    "skeleton" -> "\uD83D\uDDDD\uFE0F"
+    "diamond" -> "\uD83D\uDC8E"
+    "knife" -> "\uD83D\uDD2A"
+    else -> "\uD83C\uDF81"
+}
+
 @Composable
-private fun GameItemCell(emoji: String, label: String, count: Long) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(emoji, fontSize = 28.sp)
+private fun GameItemCell(id: String, label: String, image: ByteArray?, count: Long) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier.padding(vertical = 6.dp).alpha(if (count > 0) 1f else 0.45f)
+    ) {
+        Box(modifier = Modifier.size(44.dp), contentAlignment = Alignment.Center) {
+            if (image != null) GiftPicture("shop_$id", image, label, Modifier.fillMaxSize())
+            else Text(infoEmoji(id), fontSize = 28.sp)
+        }
         Text("$count", style = MaterialTheme.typography.titleMedium, color = VaultGold)
-        Text(label, style = MaterialTheme.typography.labelSmall)
+        Text(label, style = MaterialTheme.typography.labelSmall, maxLines = 2, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
     }
 }

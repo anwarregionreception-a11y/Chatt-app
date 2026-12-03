@@ -25,6 +25,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.local.UserEntity
+import com.example.data.remote.GameShop
 import com.example.data.remote.CannonPerson
 import com.example.data.remote.CannonState
 import com.example.data.remote.CloudCannonRoomService
@@ -127,7 +128,8 @@ fun CannonGameScreen(currentUser: UserEntity, onBack: () -> Unit) {
 
     // The barrels, and the gift pictures they need
     val myGifts = owned.data.orEmpty().groupingBy { it.itemId }.eachCount()
-    LaunchedEffect(pageReady, config, setupLoaded, shop.data, myGifts.keys) {
+    val shopPictures = rememberLive("cannon_shop_pics") { viewModel.gameShop.observe() }.data
+    LaunchedEffect(pageReady, config, setupLoaded, shop.data, myGifts.keys, shopPictures) {
         if (!pageReady || !setupLoaded) return@LaunchedEffect
         val items = shop.data.orEmpty().associateBy { it.id }
         val needed = config?.let { c -> (c.barrel + c.armored + c.goldArmored).filter { it.type == "gift" } }
@@ -143,7 +145,18 @@ fun CannonGameScreen(currentUser: UserEntity, onBack: () -> Unit) {
                     .put("src", picture.orEmpty())
             )
         }
-        tell("setup(${JSONObject().put("config", configJson(config)).put("gifts", gifts)})")
+        // The Owner's Game Shop pictures replace the built-in ball art inside the game
+        val itemPics = JSONObject()
+        shopPictures.orEmpty().forEach { (id, entry) ->
+            val bytes = entry.image ?: return@forEach
+            if (id !in GameShop.CANNON_ITEMS && id != "skeleton" && id != "diamond") return@forEach
+            val url = withContext(Dispatchers.Default) {
+                if (GiftImageProcessor.isGif(bytes)) "data:image/gif;base64," + Base64.encodeToString(bytes, Base64.NO_WRAP)
+                else BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.dataUrl(128)
+            }
+            if (url != null) itemPics.put(id, url)
+        }
+        tell("setup(${JSONObject().put("config", configJson(config)).put("gifts", gifts).put("itemPics", itemPics)})")
     }
 
     // The light is the same for everybody because it follows the server clock

@@ -1902,6 +1902,37 @@ service cloud.firestore {
       allow write: if isOwner();
     }
 
+    // Game Items the Owner adds (name, note, price, picture): everybody can see them.
+    match /gameShopItems/{itemId} {
+      allow read: if signedIn();
+      allow write: if isOwner();
+    }
+
+    // How many of each Owner-added item a person has: one field per item id.
+    match /gameStock/{userId} {
+      allow read: if isSelf(userId) || isOwner();
+      allow create: if isOwner() || (isSelf(userId) && stockBought());
+      allow update: if isOwner()
+        || (isSelf(userId) && stockBought());
+    }
+
+    // One item grows by the quantity and the wallet pays price x quantity in the same write.
+    function stockBought() {
+      let old = resource == null ? {} : resource.data;
+      let changed = request.resource.data.diff(old).affectedKeys();
+      let key = changed.toList()[0];
+      let after = request.resource.data[key];
+      let quantity = after - old.get(key, 0);
+      let price = get(/databases/$(database)/documents/gameShopItems/$(key)).data.price;
+      return changed.size() == 1
+        && after is int
+        && quantity >= 1
+        && quantity <= 1000
+        && price is int
+        && price > 0
+        && paidFor('stock/' + key + '/' + string(after), price * quantity);
+    }
+
     // Keys bought in the Game Shop: one kind grows by the quantity and the wallet pays
     // price x quantity in the same write.
     function vaultKeyBought(userId) {

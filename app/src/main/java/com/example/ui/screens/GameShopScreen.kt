@@ -36,26 +36,31 @@ private fun itemEmoji(id: String) = when (id) {
 fun GameShopScreen(currentUser: UserEntity, onBack: () -> Unit) {
     val viewModel = LocalAppViewModel.current
     val me = viewModel.currentUserId.collectAsStateWithLifecycle().value.orEmpty()
-    val shop = rememberLive("gameShop") { viewModel.gameShop.observe() }
+    val shop = rememberLive("gameShopCatalog") { viewModel.gameShop.observeCatalog() }
+    val stock = rememberLive(me) { viewModel.gameShop.observeStock(me) }.data.orEmpty()
     val keys = rememberLive(me) { viewModel.gameShop.observeKeys(me) }.data ?: VaultKeys()
     val cannon = rememberLive(me) { if (me.isEmpty()) flowOf<com.example.data.remote.Live<com.example.data.remote.Maybe<com.example.data.remote.CannonState>>>() else viewModel.cannon.observe(me) }
         .data?.value
-    val entries = shop.data.orEmpty()
+    val entries = shop.data?.entries.orEmpty()
 
     ListPage(title = "Game Shop", onBack = onBack) {
         item {
             Text("Your coins: ${coinText(currentUser.walletCoins)}", style = MaterialTheme.typography.titleMedium)
         }
         if (shop.error != null) item { Text(shop.error!!, color = MaterialTheme.colorScheme.error) }
-        items(GameShop.ITEMS, key = { it.id }) { item ->
+        items(shop.data?.items ?: GameShop.ITEMS, key = { it.id }) { item ->
             val entry = entries[item.id]
             val owned = when (item.id) {
                 "skeleton" -> keys.skeleton
                 "diamond" -> keys.diamond
-                else -> cannon?.count(item.id) ?: 0L
+                else -> if (item.custom) stock[item.id] ?: 0L else cannon?.count(item.id) ?: 0L
             }
             ItemCard(item, entry, owned, currentUser.walletCoins) { quantity ->
-                if (item.id == "skeleton" || item.id == "diamond") {
+                if (item.custom) {
+                    viewModel.runAction("$quantity ${item.title} bought") {
+                        viewModel.gameShop.buyCustom(it, item.id, quantity)
+                    }
+                } else if (item.id == "skeleton" || item.id == "diamond") {
                     viewModel.runAction("$quantity ${item.title} bought") {
                         viewModel.gameShop.buyKey(it, item.id, quantity)
                     }

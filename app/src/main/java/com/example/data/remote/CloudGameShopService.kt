@@ -10,7 +10,10 @@ import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withTimeout
 
 /** One thing the Game Shop sells. [owned] counts what the user has. */
-data class GameShopItem(val id: String, val title: String, val note: String)
+data class GameShopItem(val id: String, val title: String, val note: String, val custom: Boolean = false)
+
+/** Every item (the built-in ones, then the ones the Owner added) with price and picture. */
+class GameShopCatalog(val items: List<GameShopItem>, val entries: Map<String, GameShopEntry>)
 
 /** The Owner's price and picture of one Game Shop item (price 0 = not for sale yet). */
 class GameShopEntry(val id: String, val price: Long, val image: ByteArray?)
@@ -52,6 +55,82 @@ class CloudGameShopService {
         )
     }
 
+    private fun custom(id: String) = db.collection("gameShopItems").document(id)
+    private fun stock(uid: String) = db.collection("gameStock").document(uid)
+
+    /** The built-in items and the Game Items the Owner added, in the order they were added. */
+    fun observeCatalog(): Flow<Live<GameShopCatalog>> = combine(
+        observe(),
+        db.collection("gameShopItems").live { snapshot ->
+            snapshot.documents.sortedBy { it.getLong("order") ?: 0L }.map { d ->
+                GameShopItem(d.id, d.getString("title").orEmpty(), d.getString("note").orEmpty(), true) to
+                    GameShopEntry(d.id, d.getLong("price") ?: 0L, d.getBlob("image")?.toBytes())
+            }
+        }
+    ) { base, extra ->
+        val added = extra.data.orEmpty()
+        Live(
+            GameShopCatalog(
+                GameShop.ITEMS + added.map { it.first },
+                base.data.orEmpty() + added.associate { it.second.id to it.second }
+            ),
+            base.error ?: extra.error
+        )
+    }
+
+    /** How many of each Owner-added item a user has. */
+    fun observeStock(uid: String): Flow<Live<Map<String, Long>>> = stock(uid).live { doc ->
+        (doc.data ?: emptyMap()).mapNotNull { (k, v) -> (v as? Number)?.toLong()?.let { k to it } }.toMap()
+    }
+
+    /** Buys [quantity] of an Owner-added item at the Owner's price. */
+    suspend fun buyCustom(uid: String, id: String, quantity: Long): Result<Unit> = cloudCall {
+        require(quantity in 1L..GameShop.MAX_QUANTITY) { "Quantity: 1 to ${GameShop.MAX_QUANTITY}" }
+        withTimeout(CLOUD_TIMEOUT_MS) {
+            db.runTransaction { transaction ->
+                val item = transaction.get(custom(id))
+                check(item.exists()) { "This item is no longer sold" }
+                val price = item.getLong("price") ?: 0L
+                check(price >= 1L) { "The Owner has not set this price yet" }
+                val cost = price * quantity
+                val coins = transaction.get(wallet(uid)).getLong("coins") ?: 0L
+                check(coins >= cost) { "Not enough coins. You need: $cost" }
+                val count = (transaction.get(stock(uid)).getLong(id) ?: 0L) + quantity
+                transaction.update(
+                    wallet(uid), mapOf("coins" to coins - cost, "lastPurchase" to "stock/$id/$count")
+                )
+                transaction.set(stock(uid), mapOf(id to count), SetOptions.merge())
+                Unit
+            }.await()
+        }
+    }
+
+    /** Owner: adds a new Game Item; it appears in the shop and in everybody's Info at once. */
+    suspend fun addItem(title: String, note: String, price: Long, image: ByteArray?): Result<Unit> = cloudCall {
+        require(title.trim().length in 1..30) { "Name: 1 to 30 letters" }
+        require(price in 0L..999_999_999L) { "Price ghalat hai" }
+        withTimeout(CLOUD_TIMEOUT_MS) {
+            val now = System.currentTimeMillis()
+            val data = mutableMapOf<String, Any>(
+                "title" to title.trim(), "note" to note.trim().take(80), "price" to price, "order" to now
+            )
+            if (image != null) data["image"] = Blob.fromBytes(image)
+            custom("c$now").set(data).await()
+            Unit
+        }
+    }
+
+    suspend fun editItem(id: String, title: String, note: String): Result<Unit> = cloudCall {
+        require(title.trim().length in 1..30) { "Name: 1 to 30 letters" }
+        withTimeout(CLOUD_TIMEOUT_MS) {
+            custom(id).update(mapOf("title" to title.trim(), "note" to note.trim().take(80))).await(); Unit
+        }
+    }
+
+    suspend fun deleteItem(id: String): Result<Unit> = cloudCall {
+        withTimeout(CLOUD_TIMEOUT_MS) { custom(id).delete().await(); Unit }
+    }
+
     fun observeKeys(uid: String): Flow<Live<VaultKeys>> =
         keys(uid).live { VaultKeys(it.getLong("skeleton") ?: 0L, it.getLong("diamond") ?: 0L) }
 
@@ -84,9 +163,10 @@ class CloudGameShopService {
     /** Sets the price of an item; a ball's price lives in the Cannon setup. */
     suspend fun setPrice(id: String, price: Long): Result<Unit> = cloudCall {
         require(price in 0L..999_999_999L) { "Price ghalat hai" }
-        require(GameShop.ITEMS.any { it.id == id }) { "Item ghalat hai" }
         withTimeout(CLOUD_TIMEOUT_MS) {
-            if (id in GameShop.CANNON_ITEMS) {
+            if (GameShop.ITEMS.none { it.id == id }) {
+                custom(id).update("price", price).await()
+            } else if (id in GameShop.CANNON_ITEMS) {
                 require(cannonConfig.get().await().exists()) {
                     "Pehle Owner panel > Cannon mein Cannon set karein"
                 }
@@ -99,15 +179,22 @@ class CloudGameShopService {
     }
 
     suspend fun setPicture(id: String, image: ByteArray): Result<Unit> = cloudCall {
-        require(GameShop.ITEMS.any { it.id == id }) { "Item ghalat hai" }
         withTimeout(CLOUD_TIMEOUT_MS) {
+            if (GameShop.ITEMS.none { it.id == id }) {
+                custom(id).update("image", Blob.fromBytes(image)).await()
+                return@withTimeout Unit
+            }
             picture(id).set(mapOf("image" to Blob.fromBytes(image), "at" to FieldValue.serverTimestamp())).await()
             Unit
         }
     }
 
     suspend fun removePicture(id: String): Result<Unit> = cloudCall {
-        withTimeout(CLOUD_TIMEOUT_MS) { picture(id).delete().await(); Unit }
+        withTimeout(CLOUD_TIMEOUT_MS) {
+            if (GameShop.ITEMS.none { it.id == id }) custom(id).update("image", FieldValue.delete()).await()
+            else picture(id).delete().await()
+            Unit
+        }
     }
 }
 

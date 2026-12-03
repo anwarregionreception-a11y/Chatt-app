@@ -23,7 +23,7 @@ import kotlinx.coroutines.withContext
 @Composable
 fun GameShopAdmin() {
     val viewModel = LocalAppViewModel.current
-    val shop = rememberLive("gameShopAdmin") { viewModel.gameShop.observe() }
+    val shop = rememberLive("gameShopAdminCatalog") { viewModel.gameShop.observeCatalog() }
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text("Game Shop", style = MaterialTheme.typography.titleLarge)
         Text(
@@ -32,8 +32,9 @@ fun GameShopAdmin() {
             style = MaterialTheme.typography.bodySmall
         )
         shop.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-        GameShop.ITEMS.forEach { item ->
-            AdminItem(item, shop.data?.get(item.id))
+        NewItemCard()
+        (shop.data?.items ?: GameShop.ITEMS).forEach { item ->
+            AdminItem(item, shop.data?.entries?.get(item.id))
         }
     }
 }
@@ -71,6 +72,11 @@ private fun AdminItem(item: GameShopItem, entry: GameShopEntry?) {
                     }
                 ) { Text("Save price") }
             }
+            if (item.custom) {
+                TextButton(onClick = {
+                    viewModel.runAction("${item.title} deleted") { viewModel.gameShop.deleteItem(item.id) }
+                }) { Text("Delete this item") }
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 OutlinedButton(onClick = { picker.launch("image/*") }) {
                     Text(if (picked == null) "Choose picture" else "Picture chosen")
@@ -103,6 +109,54 @@ private fun AdminItem(item: GameShopItem, entry: GameShopEntry?) {
                         viewModel.runAction("Picture removed") { viewModel.gameShop.removePicture(item.id) }
                     }) { Text("Remove") }
                 }
+            }
+        }
+    }
+}
+
+/** Adds a new Game Item: it shows in the Game Shop and in everybody's Info > Game items. */
+@Composable
+private fun NewItemCard() {
+    val viewModel = LocalAppViewModel.current
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var title by remember { mutableStateOf("") }
+    var note by remember { mutableStateOf("") }
+    var price by remember { mutableStateOf("") }
+    var picked by remember { mutableStateOf<Uri?>(null) }
+    var saving by remember { mutableStateOf(false) }
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri -> picked = uri }
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Add a new Game Item", fontWeight = FontWeight.Bold)
+            Text(
+                "It appears at once in the Game Shop and in every person's Info > Game items.",
+                style = MaterialTheme.typography.bodySmall
+            )
+            OutlinedTextField(title, { title = it.take(30) }, label = { Text("Name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(note, { note = it.take(80) }, label = { Text("Short note (optional)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            DigitsField("Price (coins)", price, 9, Modifier.fillMaxWidth()) { price = it }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                OutlinedButton(onClick = { picker.launch("image/*") }) {
+                    Text(if (picked == null) "Choose picture" else "Picture chosen")
+                }
+                Button(
+                    enabled = title.isNotBlank() && !saving,
+                    onClick = {
+                        saving = true
+                        scope.launch {
+                            val image = picked?.let { uri ->
+                                runCatching { withContext(Dispatchers.Default) { GiftImageProcessor.process(context, uri) } }
+                                    .getOrElse { saving = false; viewModel.showMessage(it.message ?: "Could not process the picture"); return@launch }
+                            }
+                            viewModel.runAction("$title added") {
+                                viewModel.gameShop.addItem(title, note, price.toLongOrNull() ?: 0L, image)
+                                    .onSuccess { title = ""; note = ""; price = ""; picked = null }
+                                    .also { saving = false }
+                            }
+                        }
+                    }
+                ) { Text(if (saving) "Saving..." else "Add item") }
             }
         }
     }
