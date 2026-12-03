@@ -7,6 +7,9 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items as gridItems
 import androidx.compose.material.icons.automirrored.filled.ExitToApp
 import com.example.data.remote.StagePerson
 import com.example.room.StageRoom
@@ -16,7 +19,9 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.AddCircle
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.EmojiEmotions
 import androidx.compose.material.icons.filled.Group
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Public
@@ -39,7 +44,11 @@ import com.example.data.local.FriendRelationEntity
 import com.example.data.remote.CloudGroup
 import com.example.data.remote.GroupChatMessage
 import com.example.data.remote.Live
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.withStyle
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.flowOf
 import com.example.data.remote.StaffRole
@@ -213,7 +222,7 @@ fun OnlineGroupScreen(
                         Text(group?.name ?: "Group", style = MaterialTheme.typography.titleMedium, maxLines = 1)
                         if (group != null) {
                             Text(
-                                "${group.memberCount} members" + (roomView.people?.let { " • ${it.size} online" } ?: ""),
+                                roomView.people?.let { "${it.size} online" } ?: "${group.memberCount} members",
                                 style = MaterialTheme.typography.labelSmall
                             )
                         }
@@ -256,6 +265,7 @@ fun OnlineGroupScreen(
                     roomView = roomView,
                     scene = scene,
                     panel = panel,
+                    onShowMembers = { showMembers = true },
                     onOpenProfile = { uid, name ->
                         viewModel.rememberPerson(uid, name)
                         selected = uid to name
@@ -428,6 +438,7 @@ private fun GroupMessages(
     roomView: RoomView,
     scene: StageScene,
     panel: (@Composable () -> Unit)?,
+    onShowMembers: () -> Unit,
     onOpenProfile: (String, String) -> Unit
 ) {
     val viewModel = LocalAppViewModel.current
@@ -523,6 +534,7 @@ private fun GroupMessages(
     }
     val notes = if (memberName != null && amInRoom) roomNotes else emptyList()
     var input by remember { mutableStateOf("") }
+    var showEmoji by remember { mutableStateOf(false) }
     val banned = ban?.let { it.until > now } == true
 
     val context = LocalContext.current
@@ -538,6 +550,17 @@ private fun GroupMessages(
     // The person chosen by the arrows or a swipe over the stage; the chat starts with their name
     var picked by remember(group.id) { mutableStateOf<String?>(null) }
     var autoName by remember(group.id) { mutableStateOf("") }
+    // Tapping a name in the chat puts "Name, " in the message box
+    fun mention(name: String) {
+        val fresh = "$name, "
+        input = if (input.isBlank() || input == autoName) fresh else fresh + input
+        autoName = fresh
+    }
+    val knownNames = remember(roomView.people, messages.data) {
+        roomView.people.orEmpty().map { it.name }.toSet() +
+            messages.data.orEmpty().map { it.senderName }.toSet() +
+            setOfNotNull(memberName)
+    }
     // Move mode: the chosen spot is only mine until Done
     var moving by remember(group.id) { mutableStateOf(false) }
     var draft by remember(group.id) { mutableStateOf<Float?>(null) }
@@ -550,7 +573,7 @@ private fun GroupMessages(
     }
     val newest = timeline.firstOrNull()
     // The keyboard needs the room, so the stage hides while typing
-    val typing = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+    val typing = showEmoji || WindowInsets.ime.getBottom(LocalDensity.current) > 0
 
     Column(modifier = Modifier.fillMaxSize().imePadding()) {
         Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
@@ -601,14 +624,20 @@ private fun GroupMessages(
                             modifier = Modifier.widthIn(max = 260.dp)
                         ) {
                             Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
-                                if (!mine) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    if (!mine) {
+                                        Text(
+                                            message.senderName,
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.clickable { mention(message.senderName) }
+                                        )
+                                        Spacer(Modifier.width(12.dp))
+                                    }
                                     Text(
-                                        message.senderName,
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.clickable {
-                                            onOpenProfile(message.senderId, message.senderName)
-                                        }
+                                        formatTime(message.sentAt),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
                                 if (forMe) {
@@ -623,14 +652,9 @@ private fun GroupMessages(
                                         color = MaterialTheme.colorScheme.onPrimaryContainer
                                     )
                                 } else {
-                                    Text(message.text, color = MaterialTheme.colorScheme.onSurface)
+                                    Text(mentionText(message.text, knownNames), color = MaterialTheme.colorScheme.onSurface)
                                 }
                                 Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text(
-                                        formatTime(message.sentAt),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
                                     if (canDelete && !mine) {
                                         IconButton(
                                             onClick = {
@@ -692,25 +716,33 @@ private fun GroupMessages(
         }
         if (!typing && memberName != null) {
             val chosen = others.firstOrNull { it.uid == picked }
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.Center
-            ) {
-                IconButton(onClick = { pick(-1) }) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Previous person")
+            Box(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
+                Row(
+                    modifier = Modifier.align(Alignment.Center),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    IconButton(onClick = { pick(-1) }) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Previous person")
+                    }
+                    Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceVariant) {
+                        Text(
+                            chosen?.name ?: "Swipe the stage to choose a person",
+                            style = MaterialTheme.typography.labelLarge,
+                            maxLines = 1,
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
+                        )
+                    }
+                    IconButton(onClick = { pick(1) }) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = "Next person")
+                    }
                 }
-                Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceVariant) {
-                    Text(
-                        chosen?.name ?: "Swipe the stage to choose a person",
-                        style = MaterialTheme.typography.labelLarge,
-                        maxLines = 1,
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
-                    )
-                }
-                IconButton(onClick = { pick(1) }) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = "Next person")
-                }
+                FilledIconButton(
+                    onClick = onShowMembers,
+                    colors = IconButtonDefaults.filledIconButtonColors(
+                        containerColor = Color(0xCC000000), contentColor = Color.White
+                    ),
+                    modifier = Modifier.align(Alignment.CenterEnd).size(44.dp)
+                ) { Icon(Icons.Filled.Group, contentDescription = "Members") }
             }
         }
         if (!typing) {
@@ -774,31 +806,57 @@ private fun GroupMessages(
                 modifier = Modifier.padding(16.dp).navigationBarsPadding(),
                 color = MaterialTheme.colorScheme.error
             )
-            else -> Row(
-                modifier = Modifier.fillMaxWidth().navigationBarsPadding().padding(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                OutlinedTextField(
-                    value = input,
-                    onValueChange = { input = it },
-                    placeholder = { Text("Message...") },
-                    singleLine = true,
-                    shape = RoundedCornerShape(24.dp),
-                    modifier = Modifier.weight(1f).testTag("group_msg_input")
-                )
-                FilledIconButton(
-                    onClick = {
-                        if (input.isNotBlank()) {
-                            val text = input
-                            viewModel.runAction { me ->
-                                viewModel.sendGroupMessage(me, memberName, group.id, text)
-                            }
-                            input = ""
+            else -> Column(modifier = Modifier.fillMaxWidth().navigationBarsPadding()) {
+                if (showEmoji) {
+                    LazyVerticalGrid(
+                        columns = GridCells.Adaptive(44.dp),
+                        modifier = Modifier.fillMaxWidth().height(190.dp).padding(horizontal = 8.dp)
+                    ) {
+                        gridItems(EMOJIS) { emoji ->
+                            Text(
+                                emoji,
+                                style = MaterialTheme.typography.headlineSmall,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.clickable { input += emoji }.padding(6.dp)
+                            )
                         }
-                    },
-                    modifier = Modifier.size(48.dp).testTag("group_send_button")
-                ) { Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "Send") }
+                    }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    IconButton(onClick = { showEmoji = !showEmoji }) {
+                        Icon(Icons.Filled.EmojiEmotions, contentDescription = "Emoji")
+                    }
+                    if (input.isNotEmpty()) {
+                        IconButton(onClick = {
+                            input = ""
+                            autoName = ""
+                        }) { Icon(Icons.Filled.Close, contentDescription = "Clear") }
+                    }
+                    OutlinedTextField(
+                        value = input,
+                        onValueChange = { input = it },
+                        placeholder = { Text("Message...") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(24.dp),
+                        modifier = Modifier.weight(1f).testTag("group_msg_input")
+                    )
+                    FilledIconButton(
+                        onClick = {
+                            if (input.isNotBlank()) {
+                                val text = input
+                                viewModel.runAction { me ->
+                                    viewModel.sendGroupMessage(me, memberName, group.id, text)
+                                }
+                                input = ""
+                            }
+                        },
+                        modifier = Modifier.size(48.dp).testTag("group_send_button")
+                    ) { Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "Send") }
+                }
             }
         }
     }
@@ -847,6 +905,24 @@ private data class ChatLine(
     val time: Long,
     val message: GroupChatMessage?,
     val note: String
+)
+
+/** Makes the name at the start of "Name, text" bold, when it is a person in this group. */
+private fun mentionText(text: String, names: Set<String>) = buildAnnotatedString {
+    val comma = text.indexOf(", ")
+    if (comma > 0 && text.substring(0, comma) in names) {
+        withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(text.substring(0, comma)) }
+        append(text.substring(comma))
+    } else {
+        append(text)
+    }
+}
+
+private val EMOJIS = listOf(
+    "😀", "😁", "😂", "🤣", "😊", "😍", "😘", "😎", "🤩", "😉",
+    "😜", "🤗", "🤔", "😴", "😢", "😭", "😡", "😱", "🥳", "😇",
+    "👍", "👎", "👏", "🙌", "🙏", "💪", "👋", "🤝", "✌️", "👌",
+    "❤️", "💔", "🔥", "⭐", "🎉", "🎁", "👑", "💎", "🌹", "🚀"
 )
 
 @Composable
