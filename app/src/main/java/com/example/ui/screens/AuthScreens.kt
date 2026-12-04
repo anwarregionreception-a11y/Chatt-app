@@ -30,6 +30,7 @@ import com.example.data.SavedAccount
 import com.example.ui.AuthUiState
 import kotlinx.coroutines.delay
 import com.example.domain.UserIds
+import com.example.domain.UserNames
 
 @Composable
 fun LoginScreen(
@@ -373,8 +374,12 @@ fun LoginScreen(
                 ) {
                     OutlinedTextField(
                         value = name,
-                        onValueChange = { name = it },
-                        label = { Text("Full Name") },
+                        onValueChange = { text ->
+                            name = text.filter { UserNames.isAllowed(it) }.take(UserNames.MAX_LENGTH)
+                        },
+                        label = { Text("Name") },
+                        isError = name.isNotEmpty() && UserNames.problem(name) != null,
+                        supportingText = { Text(UserNames.HELP) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -433,7 +438,7 @@ fun LoginScreen(
                         onRegister(name, userId, email, regPass, idLogin)
                         showRegisterDialog = false
                     },
-                    enabled = userIdFree && name.isNotBlank() && regPass.isNotEmpty(),
+                    enabled = userIdFree && UserNames.problem(name) == null && regPass.isNotEmpty(),
                     modifier = Modifier.testTag("confirm_register_button")
                 ) {
                     Text("Sign Up")

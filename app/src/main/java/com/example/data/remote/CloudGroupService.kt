@@ -235,6 +235,15 @@ class CloudGroupService {
     }
 
     /** Leaving a group. Kicks are in [CloudModerationService]. */
+    /** After a name change, the member record takes the new name. */
+    suspend fun syncMemberName(groupId: String, uid: String, name: String): Result<Unit> = cloudCall {
+        withTimeout(CLOUD_TIMEOUT_MS) {
+            db.collection("groups").document(groupId).collection("members").document(uid)
+                .update("name", name).await()
+            Unit
+        }
+    }
+
     suspend fun removeMember(groupId: String, uid: String): Result<Unit> = cloudCall {
         withTimeout(CLOUD_TIMEOUT_MS) {
             db.runBatch { batch ->
