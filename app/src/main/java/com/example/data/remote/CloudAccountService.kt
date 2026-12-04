@@ -1,5 +1,6 @@
 package com.example.data.remote
 
+import com.example.domain.UserNames
 import com.google.firebase.firestore.AggregateSource
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
@@ -186,6 +187,43 @@ class CloudAccountService {
         "bio" to bio.take(150),
         "gender" to gender
     )
+
+    /**
+     * Changes the display name. It costs 1 coin. The coin, the name-change record, the private
+     * settings and the public profile move together in one write that firestore.rules checks.
+     */
+    suspend fun changeName(uid: String, newName: String): Result<Unit> = cloudCall {
+        val clean = newName.trim()
+        UserNames.problem(clean)?.let { error(it) }
+        withTimeout(CLOUD_TIMEOUT_MS * 2) {
+            val walletRef = wallet(uid)
+            val userRef = db.collection("users").document(uid)
+            val privateRef = db.collection("private").document(uid)
+            db.runTransaction { transaction ->
+                val walletDoc = transaction.get(walletRef)
+                val userDoc = transaction.get(userRef)
+                val total = (walletDoc.getLong("coins") ?: 0L) * 100L + (walletDoc.getLong("cents") ?: 0L) - 100L
+                check(total >= 0L) { "Naam badalne ke liye 1 coin chahiye" }
+                check(clean != userDoc.getString("name")) { "Yeh aap ka mojooda naam hai" }
+                transaction.update(walletRef, mapOf("coins" to total / 100L, "cents" to total % 100L))
+                transaction.set(
+                    db.collection("nameChanges").document(uid),
+                    mapOf("name" to clean, "at" to FieldValue.serverTimestamp())
+                )
+                transaction.update(privateRef, "name", clean)
+                val profile = mutableMapOf<String, Any>(
+                    "name" to clean,
+                    "nameLower" to clean.lowercase(),
+                    "keywords" to searchKeywords(clean)
+                )
+                // The coins shown to others must match the wallet
+                if (userDoc.contains("coins")) profile["coins"] = total / 100L
+                transaction.update(userRef, profile)
+                true
+            }.await()
+            Unit
+        }
+    }
 
     // --- Wallet ---
 

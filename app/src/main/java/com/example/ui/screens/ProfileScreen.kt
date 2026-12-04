@@ -2,6 +2,7 @@
 
 package com.example.ui.screens
 
+import com.example.domain.UserNames
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -197,16 +198,15 @@ private fun IdLoginNote() {
 private fun SettingsSection(settings: PrivateSettings, onSave: (PrivateSettings) -> Unit) {
     var draft by remember(settings) { mutableStateOf(settings) }
     var pickCountry by remember { mutableStateOf(false) }
+    var renaming by remember { mutableStateOf(false) }
+    val viewModel = LocalAppViewModel.current
 
     SectionCard {
         Text("My information", style = MaterialTheme.typography.titleMedium)
-        OutlinedTextField(
-            value = draft.name,
-            onValueChange = { draft = draft.copy(name = it.take(50)) },
-            label = { Text("Name") },
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth()
-        )
+        Text("Name: ${settings.name}", style = MaterialTheme.typography.titleMedium)
+        OutlinedButton(onClick = { renaming = true }, modifier = Modifier.fillMaxWidth()) {
+            Text("Name badlein (1 coin)")
+        }
         OutlinedTextField(
             value = draft.bio,
             onValueChange = { draft = draft.copy(bio = it.take(150)) },
@@ -262,7 +262,7 @@ private fun SettingsSection(settings: PrivateSettings, onSave: (PrivateSettings)
             draft = draft.copy(allowRequests = it)
         }
         Button(
-            onClick = { onSave(draft) },
+            onClick = { onSave(draft.copy(name = settings.name)) },
             enabled = draft.name.isNotBlank() && draft != settings && !LinkFilter.containsLink(draft.bio),
             modifier = Modifier.fillMaxWidth()
         ) { Text("Save") }
@@ -276,6 +276,42 @@ private fun SettingsSection(settings: PrivateSettings, onSave: (PrivateSettings)
                 pickCountry = false
             },
             onDismiss = { pickCountry = false }
+        )
+    }
+
+    if (renaming) {
+        var newName by remember { mutableStateOf("") }
+        val problem = UserNames.problem(newName)
+        AlertDialog(
+            onDismissRequest = { renaming = false },
+            title = { Text("Naya naam") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = newName,
+                        onValueChange = { text ->
+                            newName = text.filter { UserNames.isAllowed(it) }.take(UserNames.MAX_LENGTH)
+                        },
+                        label = { Text("Naam") },
+                        isError = newName.isNotEmpty() && problem != null,
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Text(UserNames.HELP, style = MaterialTheme.typography.bodySmall)
+                    Text("Naam badalne ki qeemat: 1 coin.", style = MaterialTheme.typography.bodySmall)
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val chosen = newName
+                        renaming = false
+                        viewModel.runAction("Naam badal gaya") { me -> viewModel.account.changeName(me, chosen) }
+                    },
+                    enabled = problem == null && newName != settings.name
+                ) { Text("1 coin se badlein") }
+            },
+            dismissButton = { TextButton(onClick = { renaming = false }) { Text("Cancel") } }
         )
     }
 }

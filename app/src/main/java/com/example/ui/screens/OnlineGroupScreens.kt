@@ -191,6 +191,14 @@ fun OnlineGroupScreen(
     val scene = rememberStageScene(groupId, roomView.people)
     val supervisors = rememberLive(groupId) { viewModel.moderation.observeSupervisors(groupId) }.data.orEmpty()
 
+    // After a name change the member record takes the new name
+    val myName = viewModel.mySettings.collectAsStateWithLifecycle().value?.name
+    LaunchedEffect(member?.name, myName) {
+        if (member != null && !myName.isNullOrBlank() && member.name != myName) {
+            viewModel.groups.syncMemberName(groupId, myUid, myName)
+        }
+    }
+
     // Remember the visit, for the "Last visited" list
     LaunchedEffect(group?.id) {
         if (group != null) viewModel.store.recordVisit(myUid, group.id, group.name)
@@ -560,16 +568,14 @@ private fun GroupMessages(
                             modifier = Modifier.widthIn(max = 300.dp)
                         ) {
                             Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
-                                if (!mine) {
-                                    Text(
-                                        message.senderName,
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.clickable {
-                                            onOpenProfile(message.senderId, message.senderName)
-                                        }
-                                    )
-                                }
+                                Text(
+                                    message.senderName,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = if (mine) Color(0xFFFFD76A) else MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.clickable {
+                                        onOpenProfile(message.senderId, message.senderName)
+                                    }
+                                )
                                 if (forMe) {
                                     Text(
                                         "\u2728 For you",

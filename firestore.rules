@@ -41,6 +41,40 @@ service cloud.firestore {
 
     // ---------------------------------------------------------------- Accounts
 
+    // A display name: 2 to 20 characters, English or Russian letters, digits and ` = - _ { } [ ] ^
+    function validName(name) {
+      return name is string
+        && name.matches('^([A-Za-z0-9А-Яа-яЁё`=_^{}-]|[[]|[]]){2,20}$');
+    }
+
+    // The name stays as it is, or it is a valid new name. A name that changes later needs
+    // the 1 coin name change in the same write.
+    function nameAllowed(userId) {
+      return (resource != null && request.resource.data.name == resource.data.name)
+        || (validName(request.resource.data.name) && (resource == null || nameChangeSeen(userId)));
+    }
+
+    function nameChangeSeen(userId) {
+      return existsAfter(/databases/$(database)/documents/nameChanges/$(userId))
+        && getAfter(/databases/$(database)/documents/nameChanges/$(userId)).data.name
+           == request.resource.data.name
+        && getAfter(/databases/$(database)/documents/nameChanges/$(userId)).data.at == request.time;
+    }
+
+    // One record per name change. It costs exactly 1 coin, taken in the same write.
+    match /nameChanges/{userId} {
+      allow read: if isSelf(userId) || isOwner();
+      allow create, update: if isSelf(userId)
+        && request.resource.data.keys().hasOnly(['name', 'at'])
+        && request.resource.data.at == request.time
+        && validName(request.resource.data.name)
+        && walletTotal(getAfter(/databases/$(database)/documents/wallets/$(userId)).data)
+           == walletTotal(get(/databases/$(database)/documents/wallets/$(userId)).data) - 100
+        && getAfter(/databases/$(database)/documents/wallets/$(userId)).data.authority
+           == get(/databases/$(database)/documents/wallets/$(userId)).data.authority;
+    }
+
+
     // Public profile: signed-in users can find and list each other.
     match /users/{userId} {
       allow read: if signedIn();
@@ -54,6 +88,7 @@ service cloud.firestore {
         && noLinks(request.resource.data.get('bio', ''))
         && request.resource.data.get('gender', '') in ['', 'male', 'female']
         && request.resource.data.name is string
+        && nameAllowed(userId)
         && request.resource.data.name.size() >= 1
         && request.resource.data.name.size() <= 50
         && request.resource.data.nameLower is string
@@ -816,6 +851,12 @@ service cloud.firestore {
           && counterMoves(groupId, memberId, 1)
           && mayAdd(groupId, memberId)
           && mayEnter(groupId, memberId);
+        // After a name change the member record takes the new name.
+        allow update: if isSelf(memberId)
+          && request.resource.data.keys().hasOnly(['name', 'joinedAt'])
+          && request.resource.data.joinedAt == resource.data.joinedAt
+          && request.resource.data.name
+             == get(/databases/$(database)/documents/users/$(memberId)).data.name;
         allow delete: if signedIn()
           && memberId != get(/databases/$(database)/documents/groups/$(groupId)).data.ownerUid
           && (request.auth.uid == memberId || isOwner() || managesGroup(groupId))
