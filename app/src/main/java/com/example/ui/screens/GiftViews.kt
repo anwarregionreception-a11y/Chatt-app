@@ -13,6 +13,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -168,7 +169,7 @@ fun ProfileGifts(
 ) {
     val viewModel = LocalAppViewModel.current
     var choosing by remember { mutableStateOf(false) }
-    val list = theirs.data
+    val list = theirs.data?.filter { !it.hidden || uid == myUid }
     val canOpen = !list.isNullOrEmpty()
 
     Column(
@@ -245,7 +246,9 @@ fun ProfileGifts(
 fun AllGifts(
     gifts: List<OwnedGift>,
     pictures: Map<String, ByteArray?>,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    /** Set only for a Level 16 person looking at their own gifts: hides or shows a gift in Info. */
+    onToggleHidden: ((OwnedGift) -> Unit)? = null
 ) {
     if (gifts.isEmpty()) {
         Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text("No gifts yet.") }
@@ -259,7 +262,14 @@ fun AllGifts(
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         gridItems(gifts, key = { it.id }) { gift ->
-            GiftTile(gift, pictures[gift.itemId], details = true)
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                GiftTile(gift, pictures[gift.itemId], details = true, dim = gift.hidden)
+                if (onToggleHidden != null) {
+                    TextButton(onClick = { onToggleHidden(gift) }) {
+                        Text(if (gift.hidden) "Hidden \u2013 show" else "Hide from Info", style = MaterialTheme.typography.labelSmall)
+                    }
+                }
+            }
         }
     }
 }
@@ -269,10 +279,12 @@ private fun GiftTile(
     gift: OwnedGift,
     picture: ByteArray?,
     modifier: Modifier = Modifier,
-    details: Boolean = false
+    details: Boolean = false,
+    dim: Boolean = false
 ) {
     Column(
         modifier = modifier
+            .alpha(if (dim) 0.4f else 1f)
             .glow(accentFor(gift.itemId), 0.35f)
             .padding(vertical = 10.dp, horizontal = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,

@@ -132,7 +132,16 @@ fun ProfileDialog(
                         )
                     }
                     if (allGifts) {
-                        AllGifts(gifts.data.orEmpty(), giftPictures, Modifier.weight(1f))
+                        AllGifts(
+                            if (isSelf) gifts.data.orEmpty() else gifts.data.orEmpty().filter { !it.hidden },
+                            giftPictures,
+                            Modifier.weight(1f),
+                            onToggleHidden = if (isSelf && (card?.authority ?: 0L) >= AuthorityEngine.minimumFor(16)) {
+                                { gift -> viewModel.runAction(if (gift.hidden) "Gift shown in Info" else "Gift hidden from Info") {
+                                    viewModel.gifts.setHidden(gift.id, !gift.hidden)
+                                } }
+                            } else null
+                        )
                     } else {
                         Column(
                             modifier = Modifier.weight(1f).verticalScroll(scroll).padding(bottom = 24.dp),
@@ -182,7 +191,7 @@ fun ProfileDialog(
                                     AuthoritySection(card.authority)
                                     RankCard(uid, card.authority, isSelf)
                                     ProfileDetails(card)
-                                    if (isSelf || amOwner) GameItemsSection(uid)
+                                    GameItemsSection(uid)
                                     ProfileGifts(
                                         uid, card.name, myUid.orEmpty(), isFriend, gifts, giftPictures
                                     ) { allGifts = true }

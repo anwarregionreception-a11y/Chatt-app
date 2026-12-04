@@ -42,6 +42,9 @@ object AuthorityBenefits {
             benefits += "If blacklisted, pay ${AuthorityEngine.PASS_PRICE} coins to enter that group " +
                 "for 1 hour. Kick and mute do not work for you there."
         }
+        if (level >= AuthorityEngine.PASS_LEVEL) {
+            benefits += "Hide gifts from your Info: open your Gifts, tap See all, then Hide from Info."
+        }
         return benefits
     }
 

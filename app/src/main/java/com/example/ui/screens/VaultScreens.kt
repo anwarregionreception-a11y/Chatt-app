@@ -77,7 +77,7 @@ fun prizeName(prize: VaultPrize, gifts: List<Gift>): String = when (prize.kind) 
     VaultRules.SKELETON -> "${prize.amount} Skeleton Key"
     VaultRules.DIAMOND -> "${prize.amount} Diamond Key"
     VaultRules.GIFT -> gifts.firstOrNull { it.id == prize.itemId }?.name ?: "Gift"
-    else -> "Kuch nahi"
+    else -> "Nothing"
 }
 
 /** One prize as a small picture. Gifts are shrunk to this size automatically. */
@@ -125,10 +125,10 @@ fun VaultsScreen(onBack: () -> Unit, onOpen: (String) -> Unit) {
     ListPage(title = "Vaults", onBack = onBack) {
         item {
             SectionCard {
-                Text("Aap ki keys", style = MaterialTheme.typography.titleSmall)
+                Text("Your keys", style = MaterialTheme.typography.titleSmall)
                 Text("\uD83D\uDDDD\uFE0F Skeleton Keys: ${keys.skeleton}     \uD83D\uDC8E Diamond Keys: ${keys.diamond}")
                 Text(
-                    "Vault coins se, Skeleton Key se ya Diamond Key se khulta hai.",
+                    "A vault opens with coins, a Skeleton Key or a Diamond Key.",
                     style = MaterialTheme.typography.bodySmall
                 )
             }
@@ -137,7 +137,7 @@ fun VaultsScreen(onBack: () -> Unit, onOpen: (String) -> Unit) {
         if (vaults.data == null && vaults.error == null) {
             item { LinearProgressIndicator(modifier = Modifier.fillMaxWidth()) }
         }
-        if (vaults.data != null && shown.isEmpty()) item { Text("Abhi koi vault tayyar nahi. Owner jald lagayega.") }
+        if (vaults.data != null && shown.isEmpty()) item { Text("No vault is ready yet. The Owner will add them soon.") }
         items(shown, key = { it.id }) { vault ->
             Card(
                 modifier = Modifier.fillMaxWidth().clickable { onOpen(vault.id) },
@@ -222,7 +222,7 @@ fun VaultScreen(vaultId: String, onBack: () -> Unit) {
 
     ListPage(title = vault?.name ?: "Vault", onBack = onBack) {
         if (vaults.error != null) item { Text(vaults.error, color = MaterialTheme.colorScheme.error) }
-        if (vaults.data != null && (vault == null || !vault.enabled)) item { Text("Yeh vault abhi band hai.") }
+        if (vaults.data != null && (vault == null || !vault.enabled)) item { Text("This vault is closed for now.") }
         if (vault == null) return@ListPage
 
         item {
@@ -246,23 +246,23 @@ fun VaultScreen(vaultId: String, onBack: () -> Unit) {
         }
         item {
             SectionCard {
-                Text("Is vault mein yeh inaam hain", style = MaterialTheme.typography.titleSmall)
+                Text("Prizes in this vault", style = MaterialTheme.typography.titleSmall)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     vault.prizes.forEach { PrizeChip(it, gifts, 52.dp) }
                 }
-                Text("Ek dafa kholne par inmein se ek inaam milta hai.", style = MaterialTheme.typography.bodySmall)
+                Text("Each time you open it you win one of these prizes.", style = MaterialTheme.typography.bodySmall)
             }
         }
         if (play != null && !play.claimed) {
             item {
                 SectionCard {
-                    Text("Aap ne pichla vault khola tha, inaam abhi baqi hai.")
+                    Text("You opened the last vault, but its prize is still waiting.")
                     Button(onClick = {
                         opening = true
                         viewModel.runAction { uid ->
                             viewModel.vaults.claim(uid).also { opening = false }.onSuccess { result = it }
                         }
-                    }, enabled = !opening, modifier = Modifier.fillMaxWidth()) { Text("Inaam lein") }
+                    }, enabled = !opening, modifier = Modifier.fillMaxWidth()) { Text("Collect prize") }
                 }
             }
         }
@@ -277,14 +277,14 @@ fun VaultScreen(vaultId: String, onBack: () -> Unit) {
         if (myCoins != null) {
             item {
                 Text(
-                    "Aap ke coins: ${myCoins.coins}.${"%02d".format(myCoins.cents)}",
+                    "Your coins: ${myCoins.coins}.${"%02d".format(myCoins.cents)}",
                     style = MaterialTheme.typography.bodySmall
                 )
             }
         }
         item {
             KeyButton(
-                title = "Skeleton Key se kholein",
+                title = "Open with a Skeleton Key",
                 emoji = "\uD83D\uDDDD\uFE0F",
                 chance = vault.skeletonChance,
                 owned = keys.skeleton,
@@ -293,7 +293,7 @@ fun VaultScreen(vaultId: String, onBack: () -> Unit) {
         }
         item {
             KeyButton(
-                title = "Diamond Key se kholein",
+                title = "Open with a Diamond Key",
                 emoji = "\uD83D\uDC8E",
                 chance = vault.diamondChance,
                 owned = keys.diamond,
@@ -308,7 +308,7 @@ fun VaultScreen(vaultId: String, onBack: () -> Unit) {
             onDismissRequest = { result = null },
             title = {
                 Text(
-                    if (won.kind == VaultRules.NONE) "Vault nahi khula" else "Mubarak!",
+                    if (won.kind == VaultRules.NONE) "The vault did not open" else "Congratulations!",
                     color = VaultGold
                 )
             },
@@ -316,8 +316,8 @@ fun VaultScreen(vaultId: String, onBack: () -> Unit) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
                     if (won.kind == VaultRules.NONE) {
                         Text(
-                            if (won.method == VaultRules.COINS) "Is dafa kuch nahi nikla."
-                            else "Key se vault nahi khula (chance kam tha). Key kharch ho gayi. Dobara koshish karein.",
+                            if (won.method == VaultRules.COINS) "Nothing this time."
+                            else "The vault did not open (the chance was low). The key was used up. Try again.",
                             textAlign = TextAlign.Center
                         )
                     } else {
@@ -327,9 +327,9 @@ fun VaultScreen(vaultId: String, onBack: () -> Unit) {
                         Text(prizeName(prize, gifts), style = MaterialTheme.typography.titleMedium)
                         Text(
                             when (won.kind) {
-                                VaultRules.AUTHORITY -> "Aap ki authority barh gayi."
-                                VaultRules.GIFT -> "Gift aap ke Info mein aa gaya."
-                                else -> "Yeh aap ke Info ke Game items mein aa gaya."
+                                VaultRules.AUTHORITY -> "Your authority went up."
+                                VaultRules.GIFT -> "The gift is now in your Info."
+                                else -> "This is now in your Info > Game items."
                             },
                             style = MaterialTheme.typography.bodySmall,
                             textAlign = TextAlign.Center
@@ -354,7 +354,7 @@ private fun KeyButton(title: String, emoji: String, chance: Long, owned: Long, e
         Spacer(Modifier.width(8.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(title)
-            Text("Khulne ka chance: $chance%", style = MaterialTheme.typography.labelSmall)
+            Text("Chance to open: $chance%", style = MaterialTheme.typography.labelSmall)
         }
         Text("x$owned", color = VaultGold)
     }

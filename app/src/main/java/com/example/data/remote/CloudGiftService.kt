@@ -20,7 +20,7 @@ class Gift(
 )
 
 /** One gift that a user holds. The same record follows the gift when it is given away. */
-data class OwnedGift(val id: String, val itemId: String, val name: String, val fromName: String, val at: Long)
+data class OwnedGift(val id: String, val itemId: String, val name: String, val fromName: String, val at: Long, val hidden: Boolean = false)
 
 data class GiftSale(val itemId: String, val price: Long)
 
@@ -59,7 +59,8 @@ class CloudGiftService {
                     itemId = itemId,
                     name = doc.getString("name").orEmpty(),
                     fromName = doc.getString("fromName").orEmpty(),
-                    at = doc.timeOf("at")
+                    at = doc.timeOf("at"),
+                    hidden = doc.getBoolean("hidden") == true
                 )
             }.sortedByDescending { it.at }
         }
@@ -114,6 +115,14 @@ class CloudGiftService {
                     "at" to FieldValue.serverTimestamp()
                 )
             ).await()
+            Unit
+        }
+    }
+
+    /** Level 16 only (the rules check it): hides a gift from the holder's Info, or shows it again. */
+    suspend fun setHidden(giftId: String, hidden: Boolean): Result<Unit> = cloudCall {
+        withTimeout(CLOUD_TIMEOUT_MS) {
+            owned.document(giftId).update("hidden", hidden).await()
             Unit
         }
     }

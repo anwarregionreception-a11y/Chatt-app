@@ -316,7 +316,8 @@ service cloud.firestore {
     // Tokens and the running game of one user. The game itself runs on the phone, so the rules
     // can only limit it: one paid (or spin) token per game, one level at a time, one payout.
     match /knife/{userId} {
-      allow read: if isSelf(userId) || isOwner();
+      // Everybody can see everybody's Game Items in Info.
+      allow read: if signedIn();
       allow create: if isSelf(userId)
         && request.resource.data.keys().hasOnly(['tokens', 'level', 'active', 'at'])
         && request.resource.data.tokens == 0
@@ -472,7 +473,8 @@ service cloud.firestore {
     // only a few barrels, an armored barrel needs its three hits, every reward comes from the
     // Owner's lists, and a barrel can be won only once: the second player to ask is refused.
     match /cannon/{userId} {
-      allow read: if isSelf(userId) || isOwner();
+      // Everybody can see everybody's Game Items in Info.
+      allow read: if signedIn();
       allow create: if isSelf(userId) && cannonNew();
       allow update: if isOwner()
         || (isSelf(userId)
@@ -1876,7 +1878,8 @@ service cloud.firestore {
     // Skeleton and Diamond keys of one user. They are given by the Owner or won in a vault, and
     // a key is used up when a vault is opened with it.
     match /gameItems/{userId} {
-      allow read: if isSelf(userId) || isOwner();
+      // Everybody can see everybody's Game Items in Info.
+      allow read: if signedIn();
       allow create: if isOwner()
         || (isSelf(userId)
             && request.resource.data.keys().hasOnly(['skeleton', 'diamond'])
@@ -1910,7 +1913,8 @@ service cloud.firestore {
 
     // How many of each Owner-added item a person has: one field per item id.
     match /gameStock/{userId} {
-      allow read: if isSelf(userId) || isOwner();
+      // Everybody can see everybody's Game Items in Info.
+      allow read: if signedIn();
       allow create: if isOwner() || (isSelf(userId) && stockBought());
       allow update: if isOwner()
         || (isSelf(userId) && stockBought());
@@ -2162,6 +2166,12 @@ service cloud.firestore {
            == get(/databases/$(database)/documents/users/$(request.auth.uid)).data.name
         && request.resource.data.at == request.time
         && isFriendPair(request.resource.data.pairId, request.auth.uid, request.resource.data.holder);
+      // Level 16: the holder can hide a gift from their Info (or show it again).
+      allow update: if signedIn()
+        && resource.data.holder == request.auth.uid
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['hidden'])
+        && request.resource.data.hidden is bool
+        && hasAuthority(request.auth.uid, 389357350);
       allow delete: if signedIn() && (resource.data.holder == request.auth.uid || isOwner());
     }
 

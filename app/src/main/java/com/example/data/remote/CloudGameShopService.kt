@@ -108,7 +108,7 @@ class CloudGameShopService {
     /** Owner: adds a new Game Item; it appears in the shop and in everybody's Info at once. */
     suspend fun addItem(title: String, note: String, price: Long, image: ByteArray?): Result<Unit> = cloudCall {
         require(title.trim().length in 1..30) { "Name: 1 to 30 letters" }
-        require(price in 0L..999_999_999L) { "Price ghalat hai" }
+        require(price in 0L..999_999_999L) { "Invalid price" }
         withTimeout(CLOUD_TIMEOUT_MS) {
             val now = System.currentTimeMillis()
             val data = mutableMapOf<String, Any>(
@@ -162,13 +162,13 @@ class CloudGameShopService {
 
     /** Sets the price of an item; a ball's price lives in the Cannon setup. */
     suspend fun setPrice(id: String, price: Long): Result<Unit> = cloudCall {
-        require(price in 0L..999_999_999L) { "Price ghalat hai" }
+        require(price in 0L..999_999_999L) { "Invalid price" }
         withTimeout(CLOUD_TIMEOUT_MS) {
             if (GameShop.ITEMS.none { it.id == id }) {
                 custom(id).update("price", price).await()
             } else if (id in GameShop.CANNON_ITEMS) {
                 require(cannonConfig.get().await().exists()) {
-                    "Pehle Owner panel > Cannon mein Cannon set karein"
+                    "First set up Cannon in Owner panel > Cannon"
                 }
                 cannonConfig.update("price.$id", price).await()
             } else {

@@ -39,12 +39,12 @@ object VaultImageProcessor {
         val resolver = context.contentResolver
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
-        require(bounds.outWidth > 0 && bounds.outHeight > 0) { "Picture parh nahi sakay" }
+        require(bounds.outWidth > 0 && bounds.outHeight > 0) { "The picture could not be read" }
         var sample = 1
         while (bounds.outWidth / (sample * 2) >= MAX_W && bounds.outHeight / (sample * 2) >= MAX_H) sample *= 2
         val options = BitmapFactory.Options().apply { inSampleSize = sample }
         val source = resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, options) }
-            ?: error("Picture parh nahi sakay")
+            ?: error("The picture could not be read")
         val scale = minOf(MAX_W.toFloat() / source.width, MAX_H.toFloat() / source.height, 1f)
         val width = (source.width * scale).toInt().coerceAtLeast(1)
         val height = (source.height * scale).toInt().coerceAtLeast(1)
@@ -89,8 +89,8 @@ fun VaultAdmin() {
         SectionCard {
             Text("Vaults", style = MaterialTheme.typography.titleMedium)
             Text(
-                "10 vault slots hain. Har ek ka naam, picture, price, Skeleton aur Diamond key ka chance aur 5 inaam yahan se lagayen. " +
-                    "Vault coins se hamesha khulta hai; key se sirf chance ke mutabiq.",
+                "There are 10 vault slots. Set each one's name, picture, price, Skeleton and Diamond key chance and 5 prizes here. " +
+                    "A vault always opens with coins; with a key it opens only by chance.",
                 style = MaterialTheme.typography.bodySmall
             )
         }
@@ -145,9 +145,9 @@ private fun VaultSlot(
                 Text("Vault $number", style = MaterialTheme.typography.titleSmall)
                 Text(
                     when {
-                        vault == null -> "Abhi tayyar nahi"
-                        vault.enabled -> "${vault.name} • ${priceText(vault.priceCents)} coin • chalu"
-                        else -> "${vault.name} • band"
+                        vault == null -> "Not ready yet"
+                        vault.enabled -> "${vault.name} • ${priceText(vault.priceCents)} coin • on"
+                        else -> "${vault.name} • off"
                     },
                     style = MaterialTheme.typography.bodySmall
                 )
@@ -156,19 +156,19 @@ private fun VaultSlot(
         }
         if (expanded) {
             OutlinedButton(onClick = { picker.launch("image/*") }, modifier = Modifier.fillMaxWidth()) {
-                Text(if (picked == null) "Vault ki picture chunein" else "Picture chun li gayi (dobara chunein)")
+                Text(if (picked == null) "Choose the vault picture" else "Picture chosen (tap to choose again)")
             }
             Text(
-                "Khali chorein to Aqua Vault wali picture lagti hai. Picture khud chhoti ho jati hai.",
+                "Leave empty to use the Aqua Vault picture. The picture is shrunk automatically.",
                 style = MaterialTheme.typography.bodySmall
             )
             OutlinedTextField(
-                value = name, onValueChange = { name = it.take(30) }, label = { Text("Vault ka naam") },
+                value = name, onValueChange = { name = it.take(30) }, label = { Text("Vault name") },
                 singleLine = true, modifier = Modifier.fillMaxWidth()
             )
             OutlinedTextField(
                 value = price, onValueChange = { price = it.filter { c -> c.isDigit() || c == '.' }.take(8) },
-                label = { Text("Price (coins, jaise 3.99)") }, singleLine = true,
+                label = { Text("Price (coins, e.g. 3.99)") }, singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                 modifier = Modifier.fillMaxWidth()
             )
@@ -186,7 +186,7 @@ private fun VaultSlot(
                     modifier = Modifier.weight(1f)
                 )
             }
-            Text("Inaam (zyada se zyada 5)", style = MaterialTheme.typography.labelLarge)
+            Text("Prizes (at most 5)", style = MaterialTheme.typography.labelLarge)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 for (index in 0 until VaultRules.MAX_PRIZES) {
                     val prize = prizes.getOrNull(index)
@@ -208,7 +208,7 @@ private fun VaultSlot(
                 }
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(if (enabled) "Chalu (users ko dikhta hai)" else "Band", modifier = Modifier.weight(1f))
+                Text(if (enabled) "On (users can see it)" else "Off", modifier = Modifier.weight(1f))
                 Switch(checked = enabled, onCheckedChange = { enabled = it })
             }
             Button(
@@ -222,9 +222,9 @@ private fun VaultSlot(
                         } else Result.success(null)
                         if (image.isFailure) {
                             saving = false
-                            viewModel.showMessage(image.exceptionOrNull()?.message ?: "Picture process nahi hui")
+                            viewModel.showMessage(image.exceptionOrNull()?.message ?: "The picture could not be processed")
                         } else {
-                            viewModel.runAction("Vault save ho gaya") {
+                            viewModel.runAction("Vault saved") {
                                 viewModel.vaults.saveVault(
                                     id, name, cents,
                                     skeleton.toLongOrNull() ?: 0L, diamond.toLongOrNull() ?: 0L,
@@ -236,11 +236,11 @@ private fun VaultSlot(
                 },
                 enabled = !saving && name.isNotBlank(),
                 modifier = Modifier.fillMaxWidth()
-            ) { Text(if (saving) "Save ho raha hai..." else "Save") }
+            ) { Text(if (saving) "Saving..." else "Save") }
             if (vault != null) {
                 OutlinedButton(onClick = {
-                    viewModel.runAction("Vault hata diya gaya") { viewModel.vaults.deleteVault(id) }
-                }, modifier = Modifier.fillMaxWidth()) { Text("Yeh vault hata dein") }
+                    viewModel.runAction("Vault removed") { viewModel.vaults.deleteVault(id) }
+                }, modifier = Modifier.fillMaxWidth()) { Text("Remove this vault") }
             }
         }
     }
@@ -265,7 +265,7 @@ private fun PrizePicker(gifts: List<Gift>, onDismiss: () -> Unit, onPick: (Vault
     var amount by remember { mutableStateOf("1") }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Inaam chunein") },
+        title = { Text("Choose a prize") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -274,7 +274,7 @@ private fun PrizePicker(gifts: List<Gift>, onDismiss: () -> Unit, onPick: (Vault
                     }
                 }
                 if (kind == VaultRules.GIFT) {
-                    if (gifts.isEmpty()) Text("Gift shop mein abhi koi gift nahi. Pehle Gifts tab se gift lagayen.")
+                    if (gifts.isEmpty()) Text("There is no gift in the gift shop yet. Add a gift from the Gifts tab first.")
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         gifts.filter { it.enabled }.forEach { gift ->
                             Column(
@@ -299,7 +299,7 @@ private fun PrizePicker(gifts: List<Gift>, onDismiss: () -> Unit, onPick: (Vault
             if (kind != VaultRules.GIFT) {
                 Button(
                     onClick = { onPick(VaultPrize(kind, (amount.toLongOrNull() ?: 1L).coerceAtLeast(1L), "")) }
-                ) { Text("Theek hai") }
+                ) { Text("OK") }
             }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
@@ -314,7 +314,7 @@ private fun GiveKeysTool() {
     var skeleton by remember { mutableStateOf("0") }
     var diamond by remember { mutableStateOf("0") }
     SectionCard {
-        Text("Keys dein", style = MaterialTheme.typography.titleMedium)
+        Text("Give keys", style = MaterialTheme.typography.titleMedium)
         OutlinedTextField(
             value = userId, onValueChange = { userId = it.trim().take(20) }, label = { Text("User ID") },
             singleLine = true, modifier = Modifier.fillMaxWidth()
@@ -336,14 +336,14 @@ private fun GiveKeysTool() {
                 val id = userId.lowercase()
                 val s = skeleton.toLongOrNull() ?: 0L
                 val d = diamond.toLongOrNull() ?: 0L
-                viewModel.runAction("Keys de di gayi") { _ ->
+                viewModel.runAction("Keys given") { _ ->
                     val target = viewModel.account.findUserId(id).getOrNull()?.uid
-                    if (target == null) Result.failure<Unit>(IllegalStateException("Yeh User ID nahi mili"))
+                    if (target == null) Result.failure<Unit>(IllegalStateException("This User ID was not found"))
                     else viewModel.vaults.giveKeys(target, s, d)
                 }
             },
             enabled = userId.isNotBlank() && (skeleton != "0" || diamond != "0"),
             modifier = Modifier.fillMaxWidth()
-        ) { Text("Keys dein") }
+        ) { Text("Give keys") }
     }
 }

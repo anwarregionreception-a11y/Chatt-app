@@ -69,21 +69,21 @@ class CloudVaultService {
             val wallet = db.collection("wallets").document(uid)
             db.runTransaction { transaction ->
                 val last = transaction.get(play(uid))
-                check(!last.exists() || last.getBoolean("claimed") == true) { "Pehle pichle vault ka inaam lein" }
+                check(!last.exists() || last.getBoolean("claimed") == true) { "Collect the prize of the last vault first" }
                 when (method) {
                     VaultRules.COINS -> {
                         val doc = transaction.get(wallet)
                         val total = (doc.getLong("coins") ?: 0L) * 100L + (doc.getLong("cents") ?: 0L) - vault.priceCents
-                        check(total >= 0L) { "Itne coins nahi hain" }
+                        check(total >= 0L) { "You do not have enough coins" }
                         transaction.update(wallet, mapOf("coins" to total / 100L, "cents" to total % 100L))
                     }
                     VaultRules.SKELETON, VaultRules.DIAMOND -> {
                         val doc = transaction.get(keys(uid))
                         val have = doc.getLong(method) ?: 0L
-                        check(have >= 1L) { "Aap ke paas yeh key nahi hai" }
+                        check(have >= 1L) { "You do not have this key" }
                         transaction.update(keys(uid), method, have - 1L)
                     }
-                    else -> error("Ghalat tareeqa")
+                    else -> error("Invalid method")
                 }
                 transaction.set(
                     play(uid),
@@ -108,12 +108,12 @@ class CloudVaultService {
     suspend fun claim(uid: String): Result<VaultPlay> = cloudCall {
         withTimeout(CLOUD_TIMEOUT_MS * 3) {
             val last = play(uid).get(Source.SERVER).await()
-            check(last.exists() && last.getBoolean("claimed") == false) { "Koi inaam baqi nahi" }
+            check(last.exists() && last.getBoolean("claimed") == false) { "No prize is waiting" }
             val vaultId = last.getString("vaultId").orEmpty()
             val vault = db.collection("vaults").document(vaultId).get(Source.SERVER).await().toVault()
-                ?: error("Yeh vault ab nahi hai")
+                ?: error("This vault no longer exists")
             val method = last.getString("method").orEmpty()
-            val stamp = last.getTimestamp("at") ?: error("Waqt nahi mila")
+            val stamp = last.getTimestamp("at") ?: error("The time was not found")
             val atMillis = stamp.seconds * 1000L + stamp.nanoseconds / 1_000_000L
 
             val won = VaultRules.opened(method, atMillis, vault.skeletonChance, vault.diamondChance) &&
@@ -130,7 +130,7 @@ class CloudVaultService {
             val giftDoc = if (kind == VaultRules.GIFT) db.collection("ownedGifts").document().id else ""
             db.runTransaction { transaction ->
                 val again = transaction.get(play(uid))
-                check(again.getBoolean("claimed") == false) { "Inaam pehle hi le liya gaya" }
+                check(again.getBoolean("claimed") == false) { "The prize was already collected" }
                 // Everything is read before anything is written
                 val wallet = db.collection("wallets").document(uid)
                 val walletDoc = if (kind == VaultRules.AUTHORITY) transaction.get(wallet) else null
@@ -196,11 +196,11 @@ class CloudVaultService {
         prizes: List<VaultPrize>,
         image: ByteArray?
     ): Result<Unit> = cloudCall {
-        require(name.isNotBlank()) { "Vault ka naam likhein" }
-        require(priceCents >= 0L) { "Price ghalat hai" }
-        require(skeletonChance in 0L..100L && diamondChance in 0L..100L) { "Chance 0 se 100 ke beech hon" }
-        require(prizes.size <= VaultRules.MAX_PRIZES) { "Zyada se zyada ${VaultRules.MAX_PRIZES} inaam" }
-        require(!enabled || prizes.isNotEmpty()) { "Chalane ke liye kam az kam ek inaam chunein" }
+        require(name.isNotBlank()) { "Enter the vault name" }
+        require(priceCents >= 0L) { "Invalid price" }
+        require(skeletonChance in 0L..100L && diamondChance in 0L..100L) { "Chance must be between 0 and 100" }
+        require(prizes.size <= VaultRules.MAX_PRIZES) { "At most ${VaultRules.MAX_PRIZES} prizes" }
+        require(!enabled || prizes.isNotEmpty()) { "Choose at least one prize to turn it on" }
         withTimeout(CLOUD_TIMEOUT_MS * 3) {
             val data = mutableMapOf<String, Any>(
                 "name" to name.trim().take(30),
@@ -225,7 +225,7 @@ class CloudVaultService {
 
     /** The Owner gives keys to a user. */
     suspend fun giveKeys(uid: String, skeleton: Long, diamond: Long): Result<Unit> = cloudCall {
-        require(skeleton >= 0L && diamond >= 0L) { "Ginti ghalat hai" }
+        require(skeleton >= 0L && diamond >= 0L) { "Invalid count" }
         withTimeout(CLOUD_TIMEOUT_MS) {
             keys(uid).set(
                 mapOf("skeleton" to FieldValue.increment(skeleton), "diamond" to FieldValue.increment(diamond)),
