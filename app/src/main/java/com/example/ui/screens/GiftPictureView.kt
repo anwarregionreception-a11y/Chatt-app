@@ -54,7 +54,14 @@ private val GiftLight = Color(0xFFFFE3A3)
  * The app's own gifts also move and sparkle; uploaded ones show their picture [bytes].
  */
 @Composable
-fun GiftPicture(itemId: String, bytes: ByteArray?, description: String, modifier: Modifier = Modifier) {
+fun GiftPicture(
+    itemId: String,
+    bytes: ByteArray?,
+    description: String,
+    modifier: Modifier = Modifier,
+    /** Only the shops show an uploaded GIF moving; everywhere else it is its first picture. */
+    animated: Boolean = false
+) {
     val gift = LiveGifts.of(itemId)
     val glow = gift?.let { Color(it.glow) } ?: GiftLight
     val move = rememberInfiniteTransition(label = "gift")
@@ -143,7 +150,7 @@ fun GiftPicture(itemId: String, bytes: ByteArray?, description: String, modifier
                     }
                 }
             }
-            bytes != null && GiftImageProcessor.isGif(bytes) && Build.VERSION.SDK_INT >= 28 ->
+            bytes != null && animated && GiftImageProcessor.isGif(bytes) && Build.VERSION.SDK_INT >= 28 ->
                 AnimatedGif(bytes, description, Modifier.fillMaxSize())
             bytes != null -> AvatarThumb(bytes, description, Modifier.fillMaxSize())
             // A gift that left the shop has no picture any more

@@ -406,11 +406,13 @@ service cloud.firestore {
       allow write: if isOwner();
     }
 
-    // The shared light and the draw. Every 10 seconds the light is green for 2: whoever fires then
-    // gets a ticket (cannonRounds/{n}/tickets/{uid}). When the window has closed one ticket is
-    // drawn (a Green Light one first) and saved as cannonRounds/{n}.winner; only that player's
-    // shot may be written in that round, once. The rules check that the drawn player has a ticket,
-    // not that the choice among the tickets was fair: the phone computes that.
+    // The draw. A shot is a ticket (cannonRounds/{n}/tickets/{uid}); n is a 1.2-second slot of the
+    // server clock. A ticket is accepted until 0.7 s after its slot has ended. Then one ticket is
+    // drawn (a Green Light ticket first, the earliest press; otherwise a random one) and saved as
+    // cannonRounds/{n}.winner; only that player's shot may be written, once. A Green Light is used
+    // up in the same write as its ticket. The rules check that the drawn player has a ticket, not
+    // that the choice among the tickets was fair or that the press time is true: the phone
+    // computes that.
     match /cannonRounds/{round} {
       allow read: if signedIn();
       allow create: if signedIn() && cannonDrawn(round);
@@ -424,27 +426,31 @@ service cloud.firestore {
 
     function cannonTicket(round, userId) {
       let d = request.resource.data;
-      let into = request.time.toMillis() - int(round) * 10000;
+      let into = request.time.toMillis() - int(round) * 1200;
       let mine = get(/databases/$(database)/documents/cannon/$(userId)).data;
-      return d.keys().hasOnly(['ball', 'green', 'at'])
+      let minePath = /databases/$(database)/documents/cannon/$(userId);
+      return d.keys().hasOnly(['ball', 'green', 'pressAt', 'at'])
         && d.ball in ['gold', 'fire', 'explosive']
         && d.green is bool
+        && d.pressAt is int
+        && d.pressAt <= request.time.toMillis()
+        && d.pressAt >= request.time.toMillis() - 60000
         && d.at == request.time
-        && into >= -300
-        && into <= 2300
+        && into >= -600
+        && into <= 1900
         && mine[d.ball] >= 1
-        && (!d.green || mine.green >= 1);
+        && (!d.green || (mine.green >= 1 && getAfter(minePath).data.green == mine.green - 1));
     }
 
     function cannonDrawn(round) {
       let d = request.resource.data;
-      let into = request.time.toMillis() - int(round) * 10000;
+      let into = request.time.toMillis() - int(round) * 1200;
       let ticket = get(/databases/$(database)/documents/cannonRounds/$(round)/tickets/$(d.winner)).data;
       return d.keys().hasOnly(['winner', 'ball', 'green', 'used', 'at'])
         && d.used == false
         && d.at == request.time
-        && into >= 2300
-        && into < 10000
+        && into >= 1900
+        && into < 60000
         && ticket.ball == d.ball
         && ticket.green == d.green;
     }
@@ -456,14 +462,31 @@ service cloud.firestore {
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['used']);
     }
 
-    // The shot must be the one drawn in this 10-second round, and it uses up the draw.
+    // The shot must be the one drawn in round d.rRound, and it uses up the draw.
     function cannonRoundShot(d) {
-      let path = /databases/$(database)/documents/cannonRounds/$(string(math.floor(request.time.toMillis() / 10000)));
-      return get(path).data.winner == request.auth.uid
+      let path = /databases/$(database)/documents/cannonRounds/$(string(d.rRound));
+      return d.rRound is int
+        && d.rRound > resource.data.get('rRound', 0)
+        && request.time.toMillis() < d.rRound * 1200 + 60000
+        && get(path).data.winner == request.auth.uid
         && get(path).data.used == false
         && getAfter(path).data.used == true
-        && get(path).data.ball == d.ball
-        && d.green == resource.data.green - (get(path).data.green ? 1 : 0);
+        && get(path).data.ball == d.ball;
+    }
+
+    // A Green Light is used up together with its ticket (the ticket is created in the same write).
+    function cannonGreenSpent(userId) {
+      let d = request.resource.data;
+      let changed = d.diff(resource.data).affectedKeys();
+      let t = /databases/$(database)/documents/cannonRounds/$(string(d.gRound))/tickets/$(userId);
+      return changed.hasAll(['green', 'gRound'])
+        && changed.hasOnly(['green', 'gRound', 'rev'])
+        && d.gRound is int
+        && resource.data.green >= 1
+        && d.green == resource.data.green - 1
+        && !exists(t)
+        && getAfter(t).data.green == true
+        && getAfter(t).data.at == request.time;
     }
 
     // One user's cannon: balls and the last shot. The nine numbered barrels are the same for
@@ -478,7 +501,7 @@ service cloud.firestore {
       allow create: if isSelf(userId) && cannonNew();
       allow update: if isOwner()
         || (isSelf(userId)
-            && (cannonBought() || cannonShot() || cannonCracked() || cannonBroken() || cannonSilverBroken()));
+            && (cannonBought() || cannonShot() || cannonGreenSpent(userId) || cannonCracked() || cannonBroken() || cannonSilverBroken()));
     }
 
     function cannonNew() {
@@ -572,25 +595,24 @@ service cloud.firestore {
         && paidFor('cannon/' + string(request.resource.data.buys), price * request.resource.data.qty);
     }
 
-    // One ball leaves the stock (with Green Light also one of those) and the shot opens.
+    // One ball leaves the stock and the shot opens (the drawn shot of its round).
     function cannonShot() {
       let d = request.resource.data;
       let changed = d.diff(resource.data).affectedKeys();
       return changed.hasAll(['shots'])
-        && changed.hasOnly(['gold', 'fire', 'explosive', 'green', 'ball', 'left', 'silverLeft',
-             'shots', 'at', 'rev'])
+        && changed.hasOnly(['gold', 'fire', 'explosive', 'ball', 'left', 'silverLeft',
+             'shots', 'at', 'rev', 'rRound'])
         && d.ball in ['gold', 'fire', 'explosive']
         && d.gold == resource.data.gold - (d.ball == 'gold' ? 1 : 0)
         && d.fire == resource.data.fire - (d.ball == 'fire' ? 1 : 0)
         && d.explosive == resource.data.explosive - (d.ball == 'explosive' ? 1 : 0)
         && d[d.ball] >= 0
-        && d.green in [resource.data.green, resource.data.green - 1]
-        && d.green >= 0
         && d.shots == resource.data.shots + 1
         && d.left == (d.ball == 'explosive' ? 9 : 4)
         && d.silverLeft == 1
         && d.at == request.time
-        && request.time >= resource.data.at + duration.value(2, 's');
+        && request.time >= resource.data.at + duration.value(500, 'ms')
+        && cannonRoundShot(d);
     }
 
     // The same formula as CannonRules.mix: a number from 0 to 996.

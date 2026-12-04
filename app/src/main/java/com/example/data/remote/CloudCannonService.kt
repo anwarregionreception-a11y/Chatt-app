@@ -9,6 +9,10 @@ import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.MetadataChanges
 import com.google.firebase.firestore.Source
 import com.google.firebase.firestore.Transaction
+import com.google.firebase.firestore.WriteBatch
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
@@ -284,12 +288,34 @@ class CloudCannonService {
     /** Uses one ball (and one Green Light) and opens the shot. */
     private fun roundDoc(round: Long) = db.collection("cannonRounds").document(round.toString())
 
-    /** My shot joins the draw of [round]: only the window while the light is green accepts it. */
-    suspend fun enterDraw(uid: String, round: Long, ball: String, green: Boolean): Result<Unit> = timed {
-        roundDoc(round).collection("tickets").document(uid).set(
-            mapOf("ball" to ball, "green" to green, "at" to FieldValue.serverTimestamp())
-        ).await()
-        Unit
+    /**
+     * My shot joins the draw of [round] as a ticket. With a Green Light the Green Light is used up
+     * in the same write (it is gone even if another ticket is drawn). [pressAt] is when it was
+     * pressed: among Green Light tickets the earliest wins.
+     */
+    suspend fun enterDraw(
+        uid: String, round: Long, ball: String, green: Boolean, pressAt: Long
+    ): Result<CannonState?> {
+        val ticket = roundDoc(round).collection("tickets").document(uid)
+        val data = mapOf(
+            "ball" to ball, "green" to green, "pressAt" to pressAt, "at" to FieldValue.serverTimestamp()
+        )
+        if (!green) return timed { ticket.set(data).await(); null }
+        return change(uid) { transaction, state ->
+            if (state.count(CannonRules.GREEN) < 1L) {
+                fail("You don't have a Green Light.")
+            } else {
+                transaction.set(ticket, data)
+                val left = state.count(CannonRules.GREEN) - 1L
+                transaction.update(
+                    game(uid),
+                    mapOf(CannonRules.GREEN to left, "gRound" to round, "rev" to state.userRev + 1L)
+                )
+                "" to state.copy(
+                    stock = state.stock + (CannonRules.GREEN to left), userRev = state.userRev + 1L
+                )
+            }
+        }.map { it }
     }
 
     /** The result of a draw: who may shoot in that round. */
@@ -306,23 +332,25 @@ class CloudCannonService {
         if (!snapshot.exists()) {
             val tickets = doc.collection("tickets").get(Source.SERVER).await().documents
             check(tickets.isNotEmpty()) { "Nobody shot in this round" }
-            val pool = tickets.filter { it.getBoolean("green") == true }.ifEmpty { tickets }
-            val pick = pool.minByOrNull { ticketHash(round, it.id) }!!
-            runCatching {
-                doc.set(
-                    mapOf(
-                        "winner" to pick.id, "ball" to (pick.getString("ball") ?: ""),
-                        "green" to (pick.getBoolean("green") == true), "used" to false,
-                        "at" to FieldValue.serverTimestamp()
-                    )
-                ).await()
+            val green = tickets.filter { it.getBoolean("green") == true }
+            // Green Light tickets come first, the earliest press wins; otherwise a random one
+            val pick = if (green.isNotEmpty()) {
+                green.minWith(compareBy({ it.getLong("pressAt") ?: Long.MAX_VALUE }, { ticketHash(round, it.id) }))
+            } else tickets.minByOrNull { ticketHash(round, it.id) }!!
+            val won = mapOf(
+                "winner" to pick.id, "ball" to (pick.getString("ball") ?: ""),
+                "green" to (pick.getBoolean("green") == true), "used" to false,
+                "at" to FieldValue.serverTimestamp()
+            )
+            val saved = runCatching { doc.set(won).await() }.isSuccess
+            if (saved) {
+                return@timed Draw(pick.id, "", won["ball"] as String, won["green"] as Boolean, false)
             }
             snapshot = doc.get(Source.SERVER).await()
         }
         check(snapshot.exists()) { "The draw could not be saved" }
-        val winner = snapshot.getString("winner").orEmpty()
         Draw(
-            winner, "", snapshot.getString("ball").orEmpty(),
+            snapshot.getString("winner").orEmpty(), "", snapshot.getString("ball").orEmpty(),
             snapshot.getBoolean("green") == true, snapshot.getBoolean("used") == true
         )
     }
@@ -331,27 +359,32 @@ class CloudCannonService {
         java.security.MessageDigest.getInstance("SHA-256").digest("$round:$uid".toByteArray())
             .joinToString("") { "%02x".format(it) }
 
-    suspend fun shoot(uid: String, ball: String, green: Boolean): Result<CannonState> =
+    /** The drawn shot is fired. The Green Light was already used up when the ticket was sent. */
+    suspend fun shoot(uid: String, ball: String, green: Boolean, round: Long): Result<CannonState> =
         change(uid) { transaction, state ->
+            val drawn = transaction.get(roundDoc(round))
             when {
+                !drawn.exists() || drawn.getString("winner") != uid -> fail("Your shot was not drawn.")
+                drawn.getBoolean("used") == true -> fail("This draw was already used.")
+                drawn.getString("ball") != ball || (drawn.getBoolean("green") == true) != green ->
+                    fail("Your shot does not match the draw.")
                 ball !in CannonRules.BALLS -> fail("Load your ball.")
                 state.count(ball) < 1L -> fail("You don't have ${CannonRules.ballName(ball)}.")
-                green && state.count(CannonRules.GREEN) < 1L -> fail("You don't have a Green Light.")
                 else -> {
                     val stock = state.stock.toMutableMap()
                     stock[ball] = state.count(ball) - 1L
-                    if (green) stock[CannonRules.GREEN] = state.count(CannonRules.GREEN) - 1L
                     val left = CannonRules.shotClaims(ball)
+                    transaction.update(roundDoc(round), "used", true)
                     transaction.update(
                         game(uid),
                         mapOf(
                             ball to stock.getValue(ball),
-                            CannonRules.GREEN to (stock[CannonRules.GREEN] ?: 0L),
                             "ball" to ball,
                             "left" to left,
                             "silverLeft" to 1L,
                             "shots" to state.shots + 1L,
                             "at" to FieldValue.serverTimestamp(),
+                            "rRound" to round,
                             "rev" to state.userRev + 1L
                         )
                     )
@@ -494,6 +527,221 @@ class CloudCannonService {
             }
         }.map { it to prize }
     }
+
+
+    // ------------------------------------------------------------ fast saving of one shot
+
+    /** One thing a shot won: kind is "claim" (a barrel breaks), "crack" or "silver". */
+    class ClaimItem(val kind: String, val serial: Long)
+
+    class ClaimResult(val ok: Boolean, val prize: CannonPrize? = null, val error: String = "")
+
+    /** One planned change: what it does on the phone and how to write it. */
+    private class Step(
+        val error: String = "",
+        val prize: CannonPrize? = null,
+        val after: CannonState? = null,
+        val write: ((WriteBatch) -> Unit)? = null
+    ) {
+        val ok: Boolean get() = error.isEmpty() && write != null
+    }
+
+    private fun knifeDoc(uid: String) = db.collection("knife").document(uid)
+
+    private fun planCrack(uid: String, state: CannonState, serial: Long): Step {
+        val kind = CannonRules.specialKind(state.born, serial)
+        if (serial != state.special || state.left < 1L || state.specialShot == state.shots ||
+            !CannonRules.cracks(state.ball, kind) || state.specialHits >= CannonRules.CRACKS_TO_BREAK - 1
+        ) return Step(error = "This barrel cannot be cracked now")
+        val hits = state.specialHits + 1L
+        return Step(
+            after = state.copy(
+                specialHits = hits, specialShot = state.shots, left = state.left - 1L,
+                userRev = state.userRev + 1L, boardRev = state.boardRev + 1L
+            ),
+            write = { batch ->
+                batch.update(
+                    game(uid),
+                    mapOf("spShot" to state.shots, "left" to state.left - 1L, "rev" to state.userRev + 1L)
+                )
+                batch.update(shared, mapOf("spHits" to hits, "rev" to state.boardRev + 1L))
+            }
+        )
+    }
+
+    private fun planSilver(uid: String, state: CannonState): Step {
+        if (state.silverLeft < 1L) return Step(error = "The Silver Star cannot be won now")
+        val authority = CannonRules.STARS.getValue(CannonRules.SILVER)
+        return Step(
+            prize = CannonPrize("star", CannonRules.SILVER, 1L),
+            after = state.copy(silverLeft = 0L, claimed = state.claimed + 1L, userRev = state.userRev + 1L),
+            write = { batch ->
+                batch.update(
+                    game(uid),
+                    mapOf(
+                        "taken" to -1L, "silverLeft" to 0L, "claimed" to state.claimed + 1L,
+                        "paidCoins" to 0L, "paidAuth" to authority, "paidKnife" to 0L,
+                        "rev" to state.userRev + 1L
+                    )
+                )
+                batch.update(wallet(uid), mapOf("authority" to FieldValue.increment(authority)))
+            }
+        )
+    }
+
+    private fun planClaim(
+        uid: String, state: CannonState, serial: Long, setup: CannonConfig?, knifeKnown: Boolean,
+        giftName: (String) -> String?
+    ): Step {
+        val prize = if (setup != null) CannonRules.prize(setup, state.born, state.special, serial) else null
+        val kind = CannonRules.specialKind(state.born, serial)
+        val armoredShut = serial == state.special && !(
+            CannonRules.breaksAtOnce(state.ball, kind) ||
+                (CannonRules.cracks(state.ball, kind) &&
+                    state.specialHits == CannonRules.CRACKS_TO_BREAK - 1 && state.specialShot != state.shots)
+            )
+        if (serial !in state.alive) return Step(error = "Another player won this barrel first.")
+        if (state.left < 1L || armoredShut) return Step(error = "This barrel cannot be won now")
+        if (prize == null) return Step(error = "The Owner has not set the barrel rewards yet")
+        val coins = if (prize.type == "coin") prize.amount else 0L
+        val authority = if (prize.type == "star") CannonRules.STARS[prize.id] ?: 0L else 0L
+        val knives = if (prize.type == "item" && prize.id == CannonRules.KNIFE) prize.amount else 0L
+        val name = if (prize.type == "gift") giftName(prize.id) else null
+        if (knives > 0L && !knifeKnown) return Step(error = "Open Crazy Knife once, then shoot again")
+        if (prize.type == "gift" && name == null) {
+            return Step(error = "This gift is no longer in the shop. Please tell the Owner.")
+        }
+        val stock = state.stock.toMutableMap()
+        if (prize.type == "item" && prize.id in CannonRules.SHOP) stock[prize.id] = state.count(prize.id) + prize.amount
+        val alive = state.alive - serial + state.next
+        val special = CannonRules.specialAfter(state.born, state.special, serial, state.next)
+        val hits = if (serial == state.special) 0L else state.specialHits
+        val giftRef = if (name != null) db.collection("ownedGifts").document() else null
+        val update = mutableMapOf<String, Any>(
+            "taken" to serial, "left" to state.left - 1L, "claimed" to state.claimed + 1L,
+            "paidCoins" to coins, "paidAuth" to authority, "paidKnife" to knives,
+            "rev" to state.userRev + 1L
+        )
+        CannonRules.SHOP.forEach { update[it] = stock[it] ?: 0L }
+        if (giftRef != null) {
+            update["gift"] = giftRef.id
+            update["giftItem"] = prize.id
+        }
+        return Step(
+            prize = prize,
+            after = state.copy(
+                stock = stock, alive = alive, next = state.next + 1L, left = state.left - 1L,
+                claimed = state.claimed + 1L, special = special, specialHits = hits,
+                userRev = state.userRev + 1L, boardRev = state.boardRev + 1L
+            ),
+            write = { batch ->
+                batch.update(game(uid), update)
+                batch.update(
+                    shared,
+                    mapOf(
+                        "alive" to alive, "next" to state.next + 1L, "sp" to special,
+                        "spHits" to hits, "rev" to state.boardRev + 1L
+                    )
+                )
+                if (giftRef != null) {
+                    batch.set(
+                        giftRef,
+                        mapOf(
+                            "holder" to uid, "itemId" to prize.id, "name" to name, "price" to 0L,
+                            "at" to FieldValue.serverTimestamp()
+                        )
+                    )
+                }
+                if (coins > 0L || authority > 0L) {
+                    batch.update(
+                        wallet(uid),
+                        mapOf("coins" to FieldValue.increment(coins), "authority" to FieldValue.increment(authority))
+                    )
+                }
+                if (knives > 0L) batch.update(knifeDoc(uid), "tokens", FieldValue.increment(knives))
+            }
+        )
+    }
+
+    /**
+     * Saves everything one shot won in one go. Everything the steps need is read at once, each step
+     * is worked out on the phone, and all the writes are sent together, in order, without waiting
+     * for each other. The rules check every write exactly as before. A write that is refused (the
+     * board moved on, say) is done again the slow way, so the answer is always the server's.
+     */
+    suspend fun claimMany(uid: String, items: List<ClaimItem>): Result<Pair<CannonState, List<ClaimResult>>> =
+        timed {
+            val reads = coroutineScope {
+                listOf(
+                    async { game(uid).get(Source.SERVER).await() },
+                    async { shared.get(Source.SERVER).await() },
+                    async { config.get().await() },
+                    async { knifeDoc(uid).get().await() }
+                ).awaitAll()
+            }
+            val board = reads[1].toBoard() ?: error("Open the Cannon game again")
+            val start = reads[0].toState(board) ?: error("Open the Cannon game again")
+            val setup = if (reads[2].exists()) reads[2].toConfig() else null
+            val knifeKnown = reads[3].getLong("tokens") != null
+
+            fun plan(giftName: (String) -> String?): List<Step> {
+                var state = start
+                return items.map { item ->
+                    val step = when (item.kind) {
+                        "crack" -> planCrack(uid, state, item.serial)
+                        "silver" -> planSilver(uid, state)
+                        else -> planClaim(uid, state, item.serial, setup, knifeKnown, giftName)
+                    }
+                    if (step.ok) state = step.after ?: state
+                    step
+                }
+            }
+            val wanted = linkedSetOf<String>()
+            plan { id -> wanted += id; "?" }
+            val names = coroutineScope {
+                wanted.map { id ->
+                    async { id to runCatching { db.collection("gifts").document(id).get().await().getString("name") }.getOrNull() }
+                }.awaitAll().toMap()
+            }
+            val steps = plan { names[it] }
+
+            // All writes leave together; the server takes them one after another
+            val sent = steps.map { step ->
+                if (step.ok) db.batch().also { step.write!!(it) }.commit() else null
+            }
+            val results = arrayOfNulls<ClaimResult>(items.size)
+            var latest = start
+            steps.forEachIndexed { i, step ->
+                if (!step.ok) {
+                    results[i] = ClaimResult(false, error = step.error)
+                } else {
+                    val saved = runCatching { sent[i]!!.await() }.isSuccess
+                    if (saved) {
+                        results[i] = ClaimResult(true, step.prize)
+                        latest = step.after ?: latest
+                    }
+                }
+            }
+            // A refused write is done again with the server's own numbers
+            items.forEachIndexed { i, item ->
+                if (results[i] != null) return@forEachIndexed
+                when (item.kind) {
+                    "crack" -> crack(uid, item.serial).fold(
+                        onSuccess = { latest = it; results[i] = ClaimResult(true) },
+                        onFailure = { results[i] = ClaimResult(false, error = it.message ?: "Could not save") }
+                    )
+                    "silver" -> claimSilver(uid).fold(
+                        onSuccess = { latest = it.first; results[i] = ClaimResult(true, it.second) },
+                        onFailure = { results[i] = ClaimResult(false, error = it.message ?: "Could not save") }
+                    )
+                    else -> claim(uid, item.serial).fold(
+                        onSuccess = { latest = it.first; results[i] = ClaimResult(true, it.second) },
+                        onFailure = { results[i] = ClaimResult(false, error = it.message ?: "Could not save") }
+                    )
+                }
+            }
+            latest to results.map { it ?: ClaimResult(false, error = "Could not save") }
+        }
 
     private fun pay(transaction: Transaction, uid: String, money: DocumentSnapshot, coins: Long, authority: Long) {
         transaction.update(

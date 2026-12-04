@@ -28,6 +28,7 @@ import com.example.data.local.UserEntity
 import com.example.data.remote.GameShop
 import com.example.data.remote.CannonPerson
 import com.example.data.remote.CannonState
+import com.example.data.remote.CloudCannonService
 import com.example.data.remote.CloudCannonRoomService
 import com.example.data.remote.Gift
 import com.example.domain.AvatarLooks
@@ -151,8 +152,7 @@ fun CannonGameScreen(currentUser: UserEntity, onBack: () -> Unit) {
             val bytes = entry.image ?: return@forEach
             if (id !in GameShop.CANNON_ITEMS && id != "skeleton" && id != "diamond") return@forEach
             val url = withContext(Dispatchers.Default) {
-                if (GiftImageProcessor.isGif(bytes)) "data:image/gif;base64," + Base64.encodeToString(bytes, Base64.NO_WRAP)
-                else BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.dataUrl(128)
+                BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.dataUrl(128)
             }
             if (url != null) itemPics.put(id, url)
         }
@@ -248,8 +248,13 @@ fun CannonGameScreen(currentUser: UserEntity, onBack: () -> Unit) {
             }
             "ticket" -> scope.launch {
                 val sent = viewModel.cannon.enterDraw(
-                    uid, data.optLong("round"), data.optString("ball"), data.optBoolean("green")
+                    uid, data.optLong("round"), data.optString("ball"), data.optBoolean("green"),
+                    data.optLong("pressAt")
                 )
+                sent.getOrNull()?.let { used ->
+                    show(used)
+                    state?.let { newest -> tell("state(${stateJson(newest, latestConfig)})") }
+                }
                 answer(
                     id,
                     JSONObject().put("ok", sent.isSuccess)
@@ -270,8 +275,29 @@ fun CannonGameScreen(currentUser: UserEntity, onBack: () -> Unit) {
             "shoot" -> scope.launch {
                 done(
                     id,
-                    viewModel.cannon.shoot(uid, data.optString("ball"), data.optBoolean("green"))
+                    viewModel.cannon.shoot(uid, data.optString("ball"), data.optBoolean("green"), data.optLong("round"))
                 )
+            }
+            "claims" -> scope.launch {
+                val list = data.optJSONArray("items") ?: JSONArray()
+                val items = List(list.length()) {
+                    val one = list.optJSONObject(it) ?: JSONObject()
+                    CloudCannonService.ClaimItem(one.optString("k"), one.optLong("serial"))
+                }
+                val result = viewModel.cannon.claimMany(uid, items)
+                result.onSuccess { (next, parts) ->
+                    show(next)
+                    state?.let { newest -> tell("state(${stateJson(newest, latestConfig)})") }
+                    val array = JSONArray()
+                    parts.forEach { part ->
+                        val one = JSONObject().put("ok", part.ok).put("error", part.error)
+                        part.prize?.let { one.put("prize", prizeJson(it)) }
+                        array.put(one)
+                    }
+                    answer(id, JSONObject().put("ok", true).put("results", array))
+                }.onFailure {
+                    answer(id, JSONObject().put("ok", false).put("error", it.message ?: "Something went wrong"))
+                }
             }
             "crack" -> scope.launch {
                 done(id, viewModel.cannon.crack(uid, data.optLong("serial")))
@@ -405,8 +431,7 @@ private suspend fun giftUrl(context: Context, id: String, item: Gift?): String? 
                 Bitmap.createBitmap(it, 5 * GEM_FRAME_SIZE, 0, GEM_FRAME_SIZE, GEM_FRAME_SIZE).dataUrl(128)
             }
             own != null -> BitmapFactory.decodeResource(context.resources, pictureOf(own))?.dataUrl(128)
-            uploaded != null && GiftImageProcessor.isGif(uploaded) ->
-                "data:image/gif;base64," + Base64.encodeToString(uploaded, Base64.NO_WRAP)
+            // Animated gifts stay still inside Cannon: only the first picture, small
             uploaded != null -> BitmapFactory.decodeByteArray(uploaded, 0, uploaded.size)?.dataUrl(128)
             else -> null
         }

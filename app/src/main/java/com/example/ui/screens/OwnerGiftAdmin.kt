@@ -131,7 +131,7 @@ fun GiftAdmin() {
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    GiftPicture(item.id, item.image, item.name, Modifier.size(60.dp))
+                    GiftPicture(item.id, item.image, item.name, Modifier.size(60.dp), animated = true)
                     Column(modifier = Modifier.weight(1f)) {
                         Text(item.name, style = MaterialTheme.typography.titleSmall)
                         Text(

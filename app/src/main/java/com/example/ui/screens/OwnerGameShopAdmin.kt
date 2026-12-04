@@ -54,7 +54,7 @@ private fun AdminItem(item: GameShopItem, entry: GameShopEntry?) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Box(modifier = Modifier.size(56.dp), contentAlignment = Alignment.Center) {
                     val bytes = entry?.image
-                    if (bytes != null) GiftPicture("shop_${item.id}", bytes, item.title, Modifier.fillMaxSize())
+                    if (bytes != null) GiftPicture("shop_${item.id}", bytes, item.title, Modifier.fillMaxSize(), animated = true)
                     else Text("No picture", fontSize = 11.sp)
                 }
                 Column(modifier = Modifier.weight(1f)) {

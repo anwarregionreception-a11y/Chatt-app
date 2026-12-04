@@ -400,6 +400,11 @@ const GREEN_AFTER=1200;
    sees red for the first 30 seconds. */
 const JOIN_RED=window.CANNON_JOIN||30000,SOLO=!!window.CANNON_SOLO;
 let clockOffset=0;
+/* a shot is a ticket in a short slot of the server clock; the slot's tickets are drawn together */
+const SLOT=window.CANNON_SLOT||1200,LATE=700;
+const serverNow=()=>Date.now()+clockOffset;
+const roundNo=()=>Math.floor(serverNow()/SLOT);
+const intoRound=()=>serverNow()-roundNo()*SLOT;
 const joinedAt=Date.now();
 let mineUntil=0,othersUntil=0;
 const newcomer=()=>!SOLO&&Date.now()-joinedAt<JOIN_RED;
@@ -407,7 +412,8 @@ const shotOn=()=>Date.now()<Math.max(mineUntil,othersUntil);
 const greenOpen=()=>!(newcomer()||shotOn());
 const lightWait=()=>!greenOpen();
 const secondsLeft=()=>Math.max(1,Math.ceil((JOIN_RED-(Date.now()-joinedAt))/1000));
-let ticket=null;/* no longer used: shots are not drawn any more */
+let ticket=null;/* my shot while it waits for the draw */
+let saving=null;/* the saving of the last shot, while it still runs */
 let outside_=false,busy=false,greenQueued=false,showPath=false,view=0,adjusting=null,bannerTimer=0,sticky='';
 const els=new Map();
 const stock=k=>game?game.stock[k]||0:0;
@@ -451,7 +457,7 @@ function render(){
   $('menuHand').classList.toggle('armed',greenQueued);
   const red=lightWait();
   $('lamp').classList.toggle('green',!red);$('lamp').setAttribute('aria-label',`Light is ${red?'red':'green'}`);
-  $('turnState').textContent=busy?'🔴 SHOOTING…':greenQueued?'⏳ GREEN FIRE WAITING':newcomer()?`🔴 WAIT ${secondsLeft()}s`:shotOn()?'🔴 SHOT IN PROGRESS':outside()?'🟢 LOAD A BALL':sticky&&!me.loaded?'🟢 LOAD YOUR BALL':'🟢 GREEN · FIRE!';
+  $('turnState').textContent=busy?'🔴 SHOOTING…':ticket?'🎟️ SHOT SENT · DRAW…':saving?'💾 SAVING GIFTS…':greenQueued?'⏳ GREEN FIRE WAITING':newcomer()?`🔴 WAIT ${secondsLeft()}s`:shotOn()?'🔴 SHOT IN PROGRESS':outside()?'🟢 LOAD A BALL':sticky&&!me.loaded?'🟢 LOAD YOUR BALL':'🟢 GREEN · FIRE!';
   $('angleLabel').textContent=`Aim: ${me.aim}°`+(showPath&&ready()?` · #${targetSpot(board,me.aim,me.x)+1}`:'');
   $('adjust').hidden=!adjusting;
   if(adjusting){const m=adjusting==='move';$('adjA').textContent=m?'◀ Left':'▲ Up';$('adjB').textContent=m?'Right ▶':'▼ Down'}
@@ -636,20 +642,43 @@ function canShoot(){
   if(!me.loaded||stock(me.loaded)<1){banner('Load your ball.');return false}
   return true;
 }
-/* Fire: only on a green light. */
+/* Fire: only on a green light. The shot is a ticket until the draw has picked it. */
 function pressFire(){
   if(busy||greenQueued){banner('Please wait.');return}
+  if(ticket){banner('Your shot is waiting for the draw.');return}
+  if(saving){banner('Saving your gifts. One moment...');return}
   if(lightWait()){banner(newcomer()?`Red light. You can fire in ${secondsLeft()} seconds.`:'Red light! Another shot is on its way.');return}
-  if(canShoot())shoot(false);
+  if(canShoot())register(false,serverNow());
 }
-/* Green Light: may be pressed on red, and fires the moment the light is green. */
+/* Green Light: may be pressed on red; it waits for green and its draw comes first. The Green Light is used up when pressed. */
 function pressGreen(){
   if(stock('green')<1){banner("You don't have a Green Light.");return}
   if(!canShoot())return;
   if(greenQueued){banner('Green Fire is already waiting.');return}
   if(busy){banner('Please wait.');return}
-  if(!lightWait()){shoot(true);return}
-  greenQueued=true;banner('Green Fire ready. It goes in when the light turns green.');render();
+  if(ticket){banner('Your shot is waiting for the draw.');return}
+  if(saving){banner('Saving your gifts. One moment...');return}
+  if(!lightWait()){register(true,serverNow());return}
+  greenQueued={at:serverNow()};banner('Green Fire ready. It goes in when the light turns green.');render();
+}
+async function register(isGreen,pressAt){
+  const ball=me.loaded;
+  /* late in a slot the ticket goes into the next one */
+  const round=SOLO?0:(intoRound()<900?roundNo():roundNo()+1);
+  const t=ticket={round,green:isGreen,ball,pressAt,settling:false};
+  banner(isGreen?'Green Light shot sent. Waiting for the draw...':'Shot sent. Waiting for the draw...',3000);
+  render();
+  const sent=SOLO?{ok:true}:await call('ticket',{round,ball,green:isGreen,pressAt});
+  if(!sent.ok&&ticket===t){ticket=null;banner(sent.error||'Could not send the shot',3500);say(sent.error||'Could not send the shot');render()}
+}
+async function settle(t){
+  const d=SOLO?{ok:true,mine:true}:await call('draw',{round:t.round});
+  if(ticket!==t)return;
+  if(!d.ok){ticket=null;banner(d.error||'The draw failed',4000);say(d.error||'The draw failed');render();return}
+  if(!d.mine){ticket=null;banner(`${d.name||'Another player'} was drawn.${t.green?' Your Green Light was used.':' Your ball stays loaded.'}`,3500);render();return}
+  ticket=null;
+  if(!canShoot()){render();return}
+  shoot(t.green,t.round);
 }
 async function shoot(isGreen,round){
   const type=me.loaded,aim=me.aim,x=me.x;
@@ -667,17 +696,20 @@ async function shoot(isGreen,round){
   render();recoil();flyBall(type,route,hitList);
   /* what each barrel holds is already known, so the gifts leave the moment the ball touches.
      The saving runs in the background, one barrel after another, while the ball flies. */
-  const won=[],notes=[],settled=[];let problem='',named=false,chain=Promise.resolve();
-  const jobs=[];
+  const won=[],notes=[],settled=[];let problem='',named=false;
+  const jobs=[],items=[];
   for(const i of hitList){
     const b=board[i],result=damage(type,b);
     if(result==='none'){notes.push(`${KIND_NAME[b.kind]} cannot be cracked by a ${BALLS[type]}.`);continue}
     const silver=b.kind==='silver';
-    const job={i,b,result,silver};
-    job.done=chain=chain.then(()=>call(result==='crack'?'crack':silver?'silver':'claim',{serial:silver?-1:b.id})).then(a=>(job.answer=a));
-    jobs.push(job);
+    jobs.push({i,b,result,silver,idx:items.length});
+    items.push({k:result==='crack'?'crack':silver?'silver':'claim',serial:silver?-1:b.id});
   }
-  const everything=chain;
+  /* everything this shot won is saved in one go, while the ball flies */
+  const everything=(items.length?call('claims',{items}):Promise.resolve({ok:true,results:[]})).then(r=>{
+    jobs.forEach(j=>{j.answer=(r.results&&r.results[j.idx])||{ok:false,error:r.error||'Could not save'}});
+  });
+  jobs.forEach(j=>{j.done=everything});
   await sleep(Math.max(0,lands-(performance.now()-shotAt)));
   for(const job of jobs){
     const {i,b,result,silver}=job;
@@ -710,17 +742,18 @@ async function shoot(isGreen,round){
   refill(board,hadHole3);render();
   call('layout',{layout:layoutOf(board)});
   await sleep(Math.max(ROLL,GREEN_AFTER-(performance.now()-shotAt)));
-  await everything;
-  endShot();
+  /* the light and the new barrels do not wait for the saving; the next shot does */
+  saving=everything.then(()=>{saving=null;if(!busy){board=buildBoard(layoutOf(board))}render()});
+  endShot(true);
 }
-function endShot(){
+function endShot(keepBoard){
   busy=false;mineUntil=0;call('busy',{on:false});
   /* the same ball stays loaded until it runs out */
   if(me.loaded&&stock(me.loaded)<1){
     const empty=me.loaded;me.loaded=null;outside_=true;adjusting=null;keep();
     sticky='Load your ball.';banner(sticky,3000);say(`No ${BALLS[empty]} left. You moved outside the flags. Load a ball to come back.`);
   }
-  if(game)board=buildBoard(layoutOf(board));
+  if(game&&!keepBoard)board=buildBoard(layoutOf(board));
   render();
 }
 
@@ -808,7 +841,7 @@ function helpSheet(){
   const box=openSheet('How to play');
   ['1. Buy balls in the Shop. Press ✋ and reload a ball once. It stays loaded until that ball runs out.',
    '2. Move between the flags and set the cannon up or down. Show path marks what you will hit.',
-   '3. Every player shoots at the same barrels. When several players aim at one barrel, only the first shot that is saved wins it. The other players stand in the arena with you and their results appear in the chat. One light is shared by all players. It stays green until a player shoots; it is red while that shot is on its way and turns green again as soon as the gift has left. A new player sees red for the first 30 seconds. A Green Light waits for green and fires first. Only players with a loaded ball stand between the flags; without a ball you wait outside them. Swipe the picture left or right to see your cannon or the barrels.',
+   '3. Every player shoots at the same barrels. When several players aim at one barrel, only the first shot that is saved wins it. The other players stand in the arena with you and their results appear in the chat. One light is shared by all players. It stays green until a player shoots; it is red while that shot is on its way and turns green again as soon as the gift has left. A new player sees red for the first 30 seconds. If several players fire together, the system draws one shot. Fire - Green Light is drawn first (the earliest press wins, and it needs a Green Light item, which is used up when you press it); it also waits for green. Only players with a loaded ball stand between the flags; without a ball you wait outside them. Swipe the picture left or right to see your cannon or the barrels.',
    '4. Fire - Green Light uses one Green Light, only if your shot is the one drawn. It can be pressed on red and joins the draw the moment the light turns green. Its shot is drawn before the others.',
    'A ball comes from the right and hits the first barrel in its way: #3, #7 or #10. While #3 is empty it can reach #6 or #2.',
    'Gold ball: #3 takes 3,2,6,7 · #7 takes 7,6,10 · #10 takes 10,7,6 · #2 takes 2,1,5 · #6 takes 6,5,9,8.',
@@ -905,14 +938,15 @@ $('stage').addEventListener('pointercancel',()=>swipe=null);
 $('stage').addEventListener('dragstart',e=>e.preventDefault());
 window.addEventListener('resize',renderStage);
 setInterval(()=>{
-  if(greenQueued&&!busy&&greenOpen()){
-    greenQueued=false;
-    if(canShoot()&&stock('green')>0)shoot(true);else banner('Green Fire stopped. Load your ball.');
+  if(ticket&&!ticket.settling&&(SOLO||serverNow()>=(ticket.round+1)*SLOT+LATE+80)){ticket.settling=true;settle(ticket)}
+  if(greenQueued&&!busy&&!saving&&!ticket&&greenOpen()){
+    const q=greenQueued;greenQueued=null;
+    if(canShoot()&&stock('green')>0)register(true,q.at);else banner('Green Fire stopped. Load your ball.');
   }
   render();
 },300);
 render();
-post('bot','Welcome to the Cannon game. One light for all players. It is green until somebody shoots, red while a shot is on its way, then green again. When it is green, press ✋, load a ball, aim and fire.');
+post('bot','Welcome to the Cannon game. One light for all players. It is green until a shot is on its way, then red, then green again. When it is green, press ✋, load a ball, aim and fire. If several players fire together, the system draws one of them. A Green Light shot is drawn first.');
 call('ready');
 </script>
 </body>

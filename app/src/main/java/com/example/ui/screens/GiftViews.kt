@@ -96,7 +96,7 @@ private fun ShopGift(gift: Gift, busy: Boolean, modifier: Modifier, onBuy: () ->
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        GiftPicture(gift.id, gift.image, gift.name, Modifier.size(124.dp))
+        GiftPicture(gift.id, gift.image, gift.name, Modifier.size(124.dp), animated = true)
         Text(
             gift.name,
             color = Color.White,

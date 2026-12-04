@@ -104,7 +104,7 @@ private fun ItemCard(
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Box(modifier = Modifier.size(64.dp), contentAlignment = Alignment.Center) {
                     val bytes = entry?.image
-                    if (bytes != null) GiftPicture("shop_${item.id}", bytes, item.title, Modifier.fillMaxSize())
+                    if (bytes != null) GiftPicture("shop_${item.id}", bytes, item.title, Modifier.fillMaxSize(), animated = true)
                     else Text(itemEmoji(item.id), fontSize = 38.sp)
                 }
                 Column(modifier = Modifier.weight(1f)) {

@@ -302,7 +302,7 @@ fun AvatarScreen(currentUser: UserEntity, friends: List<UserEntity>, onBack: () 
             title = { Text("Buy gift?") },
             text = {
                 Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
-                    GiftPicture(gift.id, gift.image, gift.name, Modifier.size(150.dp))
+                    GiftPicture(gift.id, gift.image, gift.name, Modifier.size(150.dp), animated = true)
                     Text("${gift.name}\n${gift.price} Coin", textAlign = TextAlign.Center)
                 }
             },
