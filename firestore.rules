@@ -590,8 +590,7 @@ service cloud.firestore {
         && d.left == (d.ball == 'explosive' ? 9 : 4)
         && d.silverLeft == 1
         && d.at == request.time
-        && request.time >= resource.data.at + duration.value(2, 's')
-        && cannonRoundShot(d);
+        && request.time >= resource.data.at + duration.value(2, 's');
     }
 
     // The same formula as CannonRules.mix: a number from 0 to 996.

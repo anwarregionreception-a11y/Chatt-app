@@ -270,9 +270,7 @@ fun CannonGameScreen(currentUser: UserEntity, onBack: () -> Unit) {
             "shoot" -> scope.launch {
                 done(
                     id,
-                    viewModel.cannon.shoot(
-                        uid, data.optString("ball"), data.optBoolean("green"), data.optLong("round")
-                    )
+                    viewModel.cannon.shoot(uid, data.optString("ball"), data.optBoolean("green"))
                 )
             }
             "crack" -> scope.launch {

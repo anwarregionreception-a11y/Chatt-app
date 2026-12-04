@@ -331,15 +331,9 @@ class CloudCannonService {
         java.security.MessageDigest.getInstance("SHA-256").digest("$round:$uid".toByteArray())
             .joinToString("") { "%02x".format(it) }
 
-    suspend fun shoot(uid: String, ball: String, green: Boolean, round: Long): Result<CannonState> =
+    suspend fun shoot(uid: String, ball: String, green: Boolean): Result<CannonState> =
         change(uid) { transaction, state ->
-            val drawn = transaction.get(roundDoc(round))
             when {
-                !drawn.exists() || drawn.getString("winner") != uid ->
-                    fail("Your shot was not drawn.")
-                drawn.getBoolean("used") == true -> fail("This draw was already used.")
-                drawn.getString("ball") != ball || (drawn.getBoolean("green") == true) != green ->
-                    fail("Your shot does not match the draw.")
                 ball !in CannonRules.BALLS -> fail("Load your ball.")
                 state.count(ball) < 1L -> fail("You don't have ${CannonRules.ballName(ball)}.")
                 green && state.count(CannonRules.GREEN) < 1L -> fail("You don't have a Green Light.")
@@ -348,7 +342,6 @@ class CloudCannonService {
                     stock[ball] = state.count(ball) - 1L
                     if (green) stock[CannonRules.GREEN] = state.count(CannonRules.GREEN) - 1L
                     val left = CannonRules.shotClaims(ball)
-                    transaction.update(roundDoc(round), "used", true)
                     transaction.update(
                         game(uid),
                         mapOf(
