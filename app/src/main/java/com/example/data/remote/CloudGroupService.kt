@@ -257,7 +257,7 @@ class CloudGroupService {
             val data = mutableMapOf<String, Any>(
                 "senderId" to uid,
                 "senderName" to senderName,
-                "text" to text,
+                "text" to WordFilter.clean(text),
                 "sentAt" to FieldValue.serverTimestamp()
             )
             if (toId.isNotBlank()) data["toId"] = toId

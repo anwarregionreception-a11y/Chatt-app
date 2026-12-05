@@ -45,6 +45,17 @@ class CloudAppConfigService {
         )
     }
 
+    private val wordsDoc = FirebaseFirestore.getInstance().collection("appConfig").document("words")
+
+    fun observeWords(): Flow<Live<List<String>>> = wordsDoc.live { d ->
+        (d.get("list") as? List<*>).orEmpty().filterIsInstance<String>()
+    }
+
+    suspend fun saveWords(words: List<String>): Result<Unit> = cloudCall {
+        val clean = words.map { it.trim().lowercase() }.filter { it.length in 2..30 }.distinct().take(300)
+        withTimeout(CLOUD_TIMEOUT_MS) { wordsDoc.set(mapOf("list" to clean)).await(); Unit }
+    }
+
     suspend fun save(config: AppConfig): Result<Unit> = cloudCall {
         require(config.newcomerSeconds in 0L..600L) { "Waiting time: 0 to 600 seconds" }
         withTimeout(CLOUD_TIMEOUT_MS) {
@@ -64,6 +75,21 @@ class CloudAppConfigService {
             ).await()
             Unit
         }
+    }
+}
+
+/** Words the Owner blocks in chat. They are starred out before a message is sent. */
+object WordFilter {
+    @Volatile var words: List<String> = emptyList()
+
+    fun clean(text: String): String {
+        var out = text
+        words.forEach { word ->
+            if (word.length >= 2) {
+                out = Regex(Regex.escape(word), RegexOption.IGNORE_CASE).replace(out) { "*".repeat(it.value.length) }
+            }
+        }
+        return out
     }
 }
 

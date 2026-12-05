@@ -1,6 +1,8 @@
 package com.example.data.remote
 
 import com.google.firebase.Timestamp
+import com.google.firebase.firestore.AggregateField
+import com.google.firebase.firestore.AggregateSource
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.Query
@@ -100,5 +102,65 @@ class CloudAdminService {
 
     suspend fun unban(targetUid: String): Result<Unit> = cloudCall {
         withTimeout(CLOUD_TIMEOUT_MS) { db.collection("bans").document(targetUid).delete().await(); Unit }
+    }
+
+    /** Totals for the Statistics screen. Each is one cheap counting query, not one read per document. */
+    suspend fun stats(): Result<List<Pair<String, String>>> = cloudCall {
+        withTimeout(CLOUD_TIMEOUT_MS * 2) {
+            suspend fun count(name: String): Long =
+                db.collection(name).count().get(AggregateSource.SERVER).await().count
+            val wallets = db.collection("wallets").aggregate(
+                AggregateField.count(), AggregateField.sum("coins"), AggregateField.sum("authority")
+            ).get(AggregateSource.SERVER).await()
+            val cannon = db.collection("cannon").aggregate(
+                AggregateField.sum("shots"), AggregateField.sum("claimed")
+            ).get(AggregateSource.SERVER).await()
+            fun number(value: Any?) = (value as? Number)?.toLong() ?: 0L
+            listOf(
+                "Wallets (users)" to wallets.count.toString(),
+                "Coins held by users" to number(wallets.get(AggregateField.sum("coins"))).toString(),
+                "Authority held by users" to number(wallets.get(AggregateField.sum("authority"))).toString(),
+                "Gifts owned" to count("ownedGifts").toString(),
+                "Cannon shots fired" to number(cannon.get(AggregateField.sum("shots"))).toString(),
+                "Cannon barrels won" to number(cannon.get(AggregateField.sum("claimed"))).toString(),
+                "Cannon draws held" to count("cannonRounds").toString(),
+                "Open reports" to count("reports").toString(),
+                "Top-up orders waiting" to count("topups").toString(),
+                "Bans on file" to count("bans").toString(),
+                "Staff" to count("staff").toString()
+            )
+        }
+    }
+
+    /**
+     * Gives coins and/or authority to every user, in batches. The Owner's phone does the work, so
+     * it takes a moment and the screen must stay open. [progress] gets the number done so far.
+     */
+    suspend fun giveEveryone(coins: Long, authority: Long, progress: (Int) -> Unit): Result<Int> = cloudCall {
+        require(coins >= 0L && authority >= 0L && (coins > 0L || authority > 0L)) { "Enter an amount" }
+        var done = 0
+        var last: com.google.firebase.firestore.DocumentSnapshot? = null
+        while (true) {
+            var query = db.collection("wallets").orderBy(com.google.firebase.firestore.FieldPath.documentId()).limit(400)
+            if (last != null) query = query.startAfter(last)
+            val page = withTimeout(CLOUD_TIMEOUT_MS) { query.get(com.google.firebase.firestore.Source.SERVER).await() }
+            if (page.isEmpty) break
+            val batch = db.batch()
+            page.documents.forEach { d ->
+                batch.update(
+                    d.reference,
+                    mapOf(
+                        "coins" to FieldValue.increment(coins),
+                        "authority" to FieldValue.increment(authority)
+                    )
+                )
+            }
+            withTimeout(CLOUD_TIMEOUT_MS) { batch.commit().await() }
+            done += page.size()
+            progress(done)
+            last = page.documents.last()
+            if (page.size() < 400) break
+        }
+        done
     }
 }

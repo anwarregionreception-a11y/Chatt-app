@@ -128,6 +128,9 @@ fun OwnerPanelScreen(
                 12 -> item { GameShopAdmin() }
                 13 -> item { AppControlAdmin() }
                 14 -> item { AuditLogAdmin() }
+                15 -> item { WordFilterAdmin() }
+                16 -> item { StatisticsAdmin() }
+                17 -> item { BonusAdmin() }
                 9 -> item {
                 Card(modifier = Modifier.fillMaxWidth()) {
                     Column(
@@ -268,7 +271,10 @@ private val panelSections = listOf(
     PanelSection("Cannon", "\uD83D\uDCA3", "Prices and rewards", Color(0xFFB07CFF)),
     PanelSection("Game Shop", "\uD83D\uDED2", "Balls, keys, prices", Color(0xFFFFB300)),
     PanelSection("App Control", "\u2699\uFE0F", "Maintenance, update, games", Color(0xFF8E8EA9)),
-    PanelSection("Audit Log", "\uD83D\uDCDC", "Who did what", Color(0xFF7ED957))
+    PanelSection("Audit Log", "\uD83D\uDCDC", "Who did what", Color(0xFF7ED957)),
+    PanelSection("Word Filter", "\uD83E\uDD2C", "Blocked chat words", Color(0xFFFF6B6B)),
+    PanelSection("Statistics", "\uD83D\uDCCA", "Totals of the app", Color(0xFF4DB6AC)),
+    PanelSection("Bonus", "\uD83C\uDF89", "Coins for everyone", Color(0xFFFFA726))
 )
 
 @Composable

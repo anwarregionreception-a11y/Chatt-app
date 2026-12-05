@@ -100,7 +100,7 @@ class CloudChatService {
         text: String
     ): Result<CloudMessage> = cloudCall {
         val document = db.collection("inbox").document(toUid).collection("messages").document()
-        val message = CloudMessage(document.id, fromUid, text, System.currentTimeMillis())
+        val message = CloudMessage(document.id, fromUid, WordFilter.clean(text), System.currentTimeMillis())
         val write = document.set(
             mapOf(
                 "senderId" to message.senderId,

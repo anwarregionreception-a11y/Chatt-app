@@ -129,6 +129,9 @@ fun RaabtaAppRoot(viewModel: RaabtaViewModel) {
             runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull()
         )
     }
+    LaunchedEffect(Unit) {
+        viewModel.appConfig.observeWords().collect { live -> live.data?.let { com.example.data.remote.WordFilter.words = it } }
+    }
     val isOwner = currentUser?.id == AppConstants.OWNER_UID
     var bannerHidden by remember(appConfig.banner) { mutableStateOf(false) }
 
