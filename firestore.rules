@@ -202,10 +202,11 @@ service cloud.firestore {
             && request.resource.data.coins is int
             && request.resource.data.authority is int
             && request.resource.data.coins >= 0
-            && (spending() || cannonCollected(userId) || adReward() || vaultCoinsPaid(userId)
+            && ((request.resource.data.get('lastPurchase', '') == 'ttt' && (tttStakeDebited(userId) || tttCollected(userId)))
+                || (request.resource.data.get('lastPurchase', '') == 'daily' && dailyCoins(userId))
+                || spending() || cannonCollected(userId) || adReward() || vaultCoinsPaid(userId)
                 || vaultAuthorityWon(userId) || lotteryTicketPaid(userId) || lotteryPrizePaid(userId) || knifeTokenPaid(userId) || knifeCollected(userId)
-                || spinReward(userId) || dailyCoins(userId)
-                || tttStakeDebited(userId) || tttCollected(userId)));
+                || spinReward(userId)));
     }
 
     // Coins and authority out of a broken Cannon barrel: exactly what the cannon record of the
@@ -537,7 +538,8 @@ service cloud.firestore {
       allow create: if isSelf(userId) && cannonNew();
       allow update: if isOwner()
         || (isSelf(userId)
-            && (cannonBought() || cannonShot() || cannonGreenSpent(userId) || cannonCracked() || cannonBroken() || cannonSilverBroken() || cannonDaily(userId)));
+            && ((request.resource.data.get('bought', '') == 'daily' && cannonDaily(userId))
+                || cannonBought() || cannonShot() || cannonGreenSpent(userId) || cannonCracked() || cannonBroken() || cannonSilverBroken()));
     }
 
     function cannonNew() {
@@ -2376,8 +2378,8 @@ service cloud.firestore {
     function cannonDaily(userId) {
       let changed = request.resource.data.diff(resource.data).affectedKeys();
       return dailyToday(userId)
-        && changed.size() >= 1
-        && changed.hasOnly(['gold', 'fire', 'explosive', 'green'])
+        && changed.hasAny(['gold', 'fire', 'explosive', 'green'])
+        && changed.hasOnly(['gold', 'fire', 'explosive', 'green', 'bought'])
         && (!changed.hasAny(['gold']) || dailyStep('gold'))
         && (!changed.hasAny(['fire']) || dailyStep('fire'))
         && (!changed.hasAny(['explosive']) || dailyStep('explosive'))

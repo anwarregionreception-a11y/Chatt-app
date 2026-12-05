@@ -153,7 +153,7 @@ class CloudTttService {
         require(g.mode == "coin" && !g.paid(uid)) { "Nothing to pay" }
         withTimeout(CLOUD_TIMEOUT_MS) {
             val batch = db.batch()
-            batch.update(wallet(uid), "coins", FieldValue.increment(-g.stake))
+            batch.update(wallet(uid), mapOf("coins" to FieldValue.increment(-g.stake), "lastPurchase" to "ttt"))
             batch.update(game(g.id), if (g.isA(uid)) "paidA" else "paidB", true)
             batch.commit().await()
             Unit
@@ -202,7 +202,7 @@ class CloudTttService {
         }
         withTimeout(CLOUD_TIMEOUT_MS) {
             val batch = db.batch()
-            if (owed > 0L) batch.update(wallet(uid), "coins", FieldValue.increment(owed))
+            if (owed > 0L) batch.update(wallet(uid), mapOf("coins" to FieldValue.increment(owed), "lastPurchase" to "ttt"))
             batch.update(game(g.id), if (g.isA(uid)) "claimedA" else "claimedB", true)
             if (g.winner != "cancel") {
                 val field = when (g.winner) { uid -> "wins"; "draw" -> "draws"; else -> "losses" }

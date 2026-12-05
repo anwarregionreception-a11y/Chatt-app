@@ -67,12 +67,12 @@ class CloudDailyService {
                 mapOf("day" to today, "at" to FieldValue.serverTimestamp(), "stock" to (shop?.key ?: ""), "stockN" to (shop?.amount ?: 0L))
             )
             won.firstOrNull { it.key == "coins" }?.let {
-                batch.update(db.collection("wallets").document(uid), "coins", FieldValue.increment(it.amount))
+                batch.update(db.collection("wallets").document(uid), mapOf("coins" to FieldValue.increment(it.amount), "lastPurchase" to "daily"))
             }
             if (balls.isNotEmpty()) {
                 batch.update(
                     db.collection("cannon").document(uid),
-                    balls.associate { it.key to FieldValue.increment(it.amount) as Any }
+                    balls.associate { it.key to FieldValue.increment(it.amount) as Any } + ("bought" to "daily")
                 )
             }
             if (shop != null) {
