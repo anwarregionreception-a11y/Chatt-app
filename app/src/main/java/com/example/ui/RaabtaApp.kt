@@ -52,6 +52,7 @@ object Routes {
     const val GAME_CANNON = "game_cannon"
     const val GAME_SHOP = "game_shop"
     const val DAILY = "game_daily"
+    const val TTT = "game_ttt"
     const val SUGGESTIONS = "suggestions"
     const val SUPPORT = "support"
     const val ACCOUNTS = "accounts"
@@ -542,8 +543,13 @@ private fun AuthenticatedNavHost(
                 onOpenCannon = { open("cannon", Routes.GAME_CANNON) },
                 onOpenGameShop = { open("shop", Routes.GAME_SHOP) },
                 onOpenDaily = { open("daily", Routes.DAILY) },
+                onOpenTtt = { open("ttt", Routes.TTT) },
                 closed = config.closedGames
             )
+        }
+
+        composable(Routes.TTT) {
+            TicTacToeScreen(currentUser = user, onBack = { navController.popBackStack() })
         }
 
         composable(Routes.DAILY) {

@@ -27,6 +27,7 @@ private val tabs = listOf(
     BlockTab("Authority", "\uD83C\uDFC5", Color(0xFFFF7A29)),
     BlockTab("Groups", "\uD83E\uDE90", Color(0xFF3AA8FF)),
     BlockTab("Cannon", "\uD83D\uDCA3", Color(0xFFB07CFF)),
+    BlockTab("Tic-Tac-Toe", "\u274C", Color(0xFF42A5F5)),
     BlockTab("App Review", "\u2B50", Color(0xFFFF4F9A))
 )
 
@@ -46,8 +47,10 @@ fun LeaderboardTab(
         Box(modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 12.dp)) {
             BlockTabs(tabs, tab) { tab = it }
         }
-        if (tab == 4) {
+        if (tab == 5) {
             reviews()
+        } else if (tab == 4) {
+            TttBoard(onOpenProfile)
         } else if (tab == 3) {
             CannonBoard(onOpenProfile)
         } else {
@@ -149,6 +152,31 @@ private fun CannonBoard(onOpenProfile: (String, String) -> Unit) {
                 picture = medals.getOrNull(place),
                 accent = medalColors.getOrNull(place) ?: tabs[3].accent,
                 onClick = { onOpenProfile(rank.uid, rank.name) }
+            )
+        }
+    }
+}
+
+/** Tic-Tac-Toe players with the most wins. */
+@Composable
+private fun TttBoard(onOpenProfile: (String, String) -> Unit) {
+    val viewModel = LocalAppViewModel.current
+    val ranks = rememberLoad("ttt") { viewModel.ttt.topWins() }
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        if (ranks.data == null && ranks.error == null) item { LoadingBar() }
+        ranks.error?.let { item { Text(it, color = MaterialTheme.colorScheme.error) } }
+        if (ranks.data?.isEmpty() == true) item { Text("Nobody has won a game yet.") }
+        itemsIndexed(ranks.data.orEmpty(), key = { _, r -> r.first }) { place, (uid, name, st) ->
+            PersonRow(
+                name = "#${place + 1}  $name",
+                subtitle = "${st.wins} wins \u2022 ${st.draws} draws \u2022 ${st.losses} losses",
+                picture = medals.getOrNull(place),
+                accent = medalColors.getOrNull(place) ?: tabs[4].accent,
+                onClick = { onOpenProfile(uid, name) }
             )
         }
     }

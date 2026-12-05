@@ -204,7 +204,8 @@ service cloud.firestore {
             && request.resource.data.coins >= 0
             && (spending() || cannonCollected(userId) || adReward() || vaultCoinsPaid(userId)
                 || vaultAuthorityWon(userId) || lotteryTicketPaid(userId) || lotteryPrizePaid(userId) || knifeTokenPaid(userId) || knifeCollected(userId)
-                || spinReward(userId) || dailyCoins(userId)));
+                || spinReward(userId) || dailyCoins(userId)
+                || tttStakeDebited(userId) || tttCollected(userId)));
     }
 
     // Coins and authority out of a broken Cannon barrel: exactly what the cannon record of the
@@ -2401,6 +2402,288 @@ service cloud.firestore {
     match /leaderboardWeek/{docId} {
       allow read: if signedIn();
       allow write: if isOwner();
+    }
+
+
+    // ---------- Tic-Tac-Toe ----------
+    // A player sits in tttQueue (waiting, or pointing at the game they are in). Whoever joins a
+    // waiting player creates the game. Every move, payment, timeout and result is checked here.
+    match /tttQueue/{userId} {
+      allow read: if signedIn();
+      allow create: if isSelf(userId) && tttSeatOwn();
+      allow update: if (isSelf(userId) && tttSeatOwn()) || tttSeatTaken(userId);
+      allow delete: if isSelf(userId) || isOwner();
+    }
+
+    function tttSeatOwn() {
+      let d = request.resource.data;
+      return d.keys().hasOnly(['mode', 'stake', 'at', 'game', 'name'])
+        && d.mode in ['free', 'coin']
+        && d.stake is int
+        && (d.mode == 'free' ? d.stake == 0 : d.stake in [1, 5, 10, 50, 100])
+        && d.at == request.time
+        && d.name is string
+        && d.game is string
+        && (d.game == '' || tttIn(getAfter(/databases/$(database)/documents/tttGames/$(d.game)).data));
+    }
+
+    function tttIn(g) {
+      return g.a == request.auth.uid || g.b == request.auth.uid;
+    }
+
+    // Somebody joins a waiting player: only the game field of the waiting seat changes.
+    function tttSeatTaken(waiter) {
+      let d = request.resource.data;
+      let g = getAfter(/databases/$(database)/documents/tttGames/$(d.game)).data;
+      return signedIn()
+        && resource.data.game == ''
+        && d.game is string
+        && d.game != ''
+        && d.diff(resource.data).affectedKeys().hasOnly(['game'])
+        && g.a == waiter
+        && g.b == request.auth.uid
+        && g.mode == resource.data.mode
+        && g.stake == resource.data.stake
+        && g.prev == '';
+    }
+
+    match /tttGames/{gid} {
+      allow read: if signedIn() && (resource.data.a == request.auth.uid || resource.data.b == request.auth.uid || isOwner());
+      allow create: if signedIn() && tttGameNew(gid);
+      allow update: if signedIn() && tttGameChange(gid);
+      allow delete: if isOwner();
+    }
+
+    function tttGameNew(gid) {
+      let d = request.resource.data;
+      return d.keys().hasOnly(['a', 'b', 'aName', 'bName', 'mode', 'stake', 'board', 'x', 'turn', 'status',
+               'winner', 'paidA', 'paidB', 'claimedA', 'claimedB', 'at', 'turnAt', 'rematchBy', 'next', 'prev'])
+        && d.b == request.auth.uid
+        && d.a != request.auth.uid
+        && d.aName is string && d.bName is string
+        && d.board == ['', '', '', '', '', '', '', '', '']
+        && d.x in [d.a, d.b]
+        && d.turn == d.x
+        && d.status == 'play'
+        && d.winner == ''
+        && d.mode in ['free', 'coin']
+        && (d.mode == 'free' ? d.stake == 0 : d.stake in [1, 5, 10, 50, 100])
+        && d.paidA == (d.mode == 'free')
+        && d.paidB == (d.mode == 'free')
+        && d.claimedA == false && d.claimedB == false
+        && d.at == request.time && d.turnAt == request.time
+        && d.rematchBy == '' && d.next == ''
+        && (d.prev == '' ? tttFromSeat(d) : tttFromRematch(gid, d));
+    }
+
+    function tttFromSeat(d) {
+      let q = get(/databases/$(database)/documents/tttQueue/$(d.a)).data;
+      return q.game == '' && q.mode == d.mode && q.stake == d.stake;
+    }
+
+    // A rematch: the other player asked, I accept, and whoever started the last game moves second.
+    function tttFromRematch(gid, d) {
+      let before = get(/databases/$(database)/documents/tttGames/$(d.prev)).data;
+      let after = getAfter(/databases/$(database)/documents/tttGames/$(d.prev)).data;
+      return before.status == 'done'
+        && before.winner != 'cancel'
+        && before.rematchBy != ''
+        && before.rematchBy != request.auth.uid
+        && before.next == ''
+        && after.next == gid
+        && d.a == before.rematchBy
+        && ((before.a == request.auth.uid && before.b == d.a) || (before.b == request.auth.uid && before.a == d.a))
+        && d.mode == before.mode
+        && d.stake == before.stake
+        && d.x != before.x;
+    }
+
+    function tttGameChange(gid) {
+      let me = request.auth.uid;
+      let b = resource.data;
+      let a = request.resource.data;
+      let changed = a.diff(b).affectedKeys();
+      return (me == b.a || me == b.b)
+        && (tttPay(me, b, a, changed) || tttMove(me, b, a, changed) || tttResign(me, b, a, changed)
+            || tttTimeout(me, b, a, changed) || tttCancel(b, a, changed) || tttClaim(me, b, a, changed)
+            || tttAsk(me, b, a, changed) || tttLink(me, b, a, changed));
+    }
+
+    function tttWalletNow(me) {
+      return get(/databases/$(database)/documents/wallets/$(me)).data.coins;
+    }
+
+    function tttWalletAfter(me) {
+      return getAfter(/databases/$(database)/documents/wallets/$(me)).data.coins;
+    }
+
+    // My stake goes into the game; the wallet takes exactly the stake in the same write.
+    function tttPay(me, b, a, changed) {
+      return b.status == 'play'
+        && b.mode == 'coin'
+        && changed.hasOnly([me == b.a ? 'paidA' : 'paidB'])
+        && (me == b.a ? (!b.paidA && a.paidA) : (!b.paidB && a.paidB))
+        && tttWalletAfter(me) == tttWalletNow(me) - b.stake;
+    }
+
+    function tttBoardStep(o, n, m) {
+      return o.size() == 9 && n.size() == 9
+        && (o[0] == n[0] || (o[0] == '' && n[0] == m))
+        && (o[1] == n[1] || (o[1] == '' && n[1] == m))
+        && (o[2] == n[2] || (o[2] == '' && n[2] == m))
+        && (o[3] == n[3] || (o[3] == '' && n[3] == m))
+        && (o[4] == n[4] || (o[4] == '' && n[4] == m))
+        && (o[5] == n[5] || (o[5] == '' && n[5] == m))
+        && (o[6] == n[6] || (o[6] == '' && n[6] == m))
+        && (o[7] == n[7] || (o[7] == '' && n[7] == m))
+        && (o[8] == n[8] || (o[8] == '' && n[8] == m))
+        && ((o[0] == n[0] ? 0 : 1) + (o[1] == n[1] ? 0 : 1) + (o[2] == n[2] ? 0 : 1)
+            + (o[3] == n[3] ? 0 : 1) + (o[4] == n[4] ? 0 : 1) + (o[5] == n[5] ? 0 : 1)
+            + (o[6] == n[6] ? 0 : 1) + (o[7] == n[7] ? 0 : 1) + (o[8] == n[8] ? 0 : 1)) == 1;
+    }
+
+    function tttLine(n, i, j, k) {
+      return n[i] != '' && n[i] == n[j] && n[j] == n[k];
+    }
+
+    function tttWon(n) {
+      return tttLine(n, 0, 1, 2) || tttLine(n, 3, 4, 5) || tttLine(n, 6, 7, 8)
+        || tttLine(n, 0, 3, 6) || tttLine(n, 1, 4, 7) || tttLine(n, 2, 5, 8)
+        || tttLine(n, 0, 4, 8) || tttLine(n, 2, 4, 6);
+    }
+
+    function tttFull(n) {
+      return n[0] != '' && n[1] != '' && n[2] != '' && n[3] != '' && n[4] != ''
+        && n[5] != '' && n[6] != '' && n[7] != '' && n[8] != '';
+    }
+
+    function tttMove(me, b, a, changed) {
+      return b.status == 'play'
+        && b.paidA && b.paidB
+        && b.turn == me
+        && changed.hasAll(['board', 'turn', 'turnAt'])
+        && changed.hasOnly(['board', 'turn', 'turnAt', 'status', 'winner'])
+        && a.turnAt == request.time
+        && a.turn == (me == b.a ? b.b : b.a)
+        && tttBoardStep(b.board, a.board, me == b.x ? 'X' : 'O')
+        && (tttWon(a.board)
+            ? (a.status == 'done' && a.winner == me)
+            : (tttFull(a.board)
+                ? (a.status == 'done' && a.winner == 'draw')
+                : (a.status == 'play' && a.winner == '')));
+    }
+
+    function tttResign(me, b, a, changed) {
+      return b.status == 'play'
+        && b.paidA && b.paidB
+        && changed.hasOnly(['status', 'winner'])
+        && a.status == 'done'
+        && a.winner == (me == b.a ? b.b : b.a);
+    }
+
+    // The player on the move did not move for a minute: the other one wins.
+    function tttTimeout(me, b, a, changed) {
+      return b.status == 'play'
+        && b.paidA && b.paidB
+        && b.turn != me
+        && request.time > b.turnAt + duration.value(60, 's')
+        && changed.hasOnly(['status', 'winner'])
+        && a.status == 'done'
+        && a.winner == me;
+    }
+
+    // Somebody did not pay in a minute: the game is cancelled and payers get their stake back.
+    function tttCancel(b, a, changed) {
+      return b.status == 'play'
+        && !(b.paidA && b.paidB)
+        && request.time > b.at + duration.value(60, 's')
+        && changed.hasOnly(['status', 'winner'])
+        && a.status == 'done'
+        && a.winner == 'cancel';
+    }
+
+    // What a finished game owes a player: the pot to the winner, a stake back after a draw or a
+    // cancelled game, nothing to the loser.
+    function tttOwed(me, b) {
+      return b.mode != 'coin' ? 0
+        : (b.winner == me ? ((b.paidA && b.paidB) ? 2 * b.stake : 0)
+          : (b.winner == 'draw' ? ((b.paidA && b.paidB) ? b.stake : 0)
+            : (b.winner == 'cancel' ? ((me == b.a ? b.paidA : b.paidB) ? b.stake : 0) : 0)));
+    }
+
+    function tttClaim(me, b, a, changed) {
+      return b.status == 'done'
+        && changed.hasOnly([me == b.a ? 'claimedA' : 'claimedB'])
+        && (me == b.a ? (!b.claimedA && a.claimedA) : (!b.claimedB && a.claimedB))
+        && tttWalletAfter(me) == tttWalletNow(me) + tttOwed(me, b);
+    }
+
+    function tttAsk(me, b, a, changed) {
+      return b.status == 'done'
+        && b.winner != 'cancel'
+        && b.rematchBy == ''
+        && b.next == ''
+        && changed.hasOnly(['rematchBy'])
+        && a.rematchBy == me;
+    }
+
+    function tttLink(me, b, a, changed) {
+      return b.status == 'done'
+        && b.rematchBy != ''
+        && b.rematchBy != me
+        && b.next == ''
+        && changed.hasOnly(['next'])
+        && a.next is string
+        && a.next != ''
+        && existsAfter(/databases/$(database)/documents/tttGames/$(a.next));
+    }
+
+    // The wallet pays my stake into the game the seat points at, in the same write as the game says so.
+    function tttStakeDebited(userId) {
+      let gp = /databases/$(database)/documents/tttGames/$(get(/databases/$(database)/documents/tttQueue/$(userId)).data.game);
+      let b = get(gp).data;
+      let g = getAfter(gp).data;
+      return b.mode == 'coin'
+        && (userId == b.a ? (!b.paidA && g.paidA) : (!b.paidB && g.paidB))
+        && request.resource.data.coins == resource.data.coins - b.stake
+        && request.resource.data.authority == resource.data.authority
+        && centsUnchanged()
+        && request.resource.data.get('lastAdAt', null) == resource.data.get('lastAdAt', null);
+    }
+
+    // The wallet receives what the finished game owes, when the game says it was collected.
+    function tttCollected(userId) {
+      let gp = /databases/$(database)/documents/tttGames/$(get(/databases/$(database)/documents/tttQueue/$(userId)).data.game);
+      let b = get(gp).data;
+      let g = getAfter(gp).data;
+      return b.status == 'done'
+        && (userId == b.a ? (!b.claimedA && g.claimedA) : (!b.claimedB && g.claimedB))
+        && tttOwed(userId, b) > 0
+        && request.resource.data.coins == resource.data.coins + tttOwed(userId, b)
+        && request.resource.data.authority == resource.data.authority
+        && centsUnchanged()
+        && request.resource.data.get('lastAdAt', null) == resource.data.get('lastAdAt', null);
+    }
+
+    match /tttStats/{userId} {
+      allow read: if signedIn();
+      allow create, update: if isSelf(userId) && tttStatsStep(userId);
+    }
+
+    // One result is counted, in the same write as the game says it was collected.
+    function tttStatsStep(userId) {
+      let old = resource == null ? {} : resource.data;
+      let d = request.resource.data;
+      let gp = /databases/$(database)/documents/tttGames/$(get(/databases/$(database)/documents/tttQueue/$(userId)).data.game);
+      let b = get(gp).data;
+      let g = getAfter(gp).data;
+      let field = b.winner == userId ? 'wins' : (b.winner == 'draw' ? 'draws' : 'losses');
+      return b.status == 'done'
+        && b.winner != 'cancel'
+        && (userId == b.a ? (!b.claimedA && g.claimedA) : (!b.claimedB && g.claimedB))
+        && d.keys().hasOnly(['wins', 'draws', 'losses'])
+        && d.diff(old).affectedKeys().hasOnly([field])
+        && d[field] == old.get(field, 0) + 1;
     }
 
   }

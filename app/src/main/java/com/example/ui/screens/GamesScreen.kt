@@ -16,6 +16,7 @@ fun GamesScreen(
     onOpenCannon: () -> Unit,
     onOpenGameShop: () -> Unit,
     onOpenDaily: () -> Unit,
+    onOpenTtt: () -> Unit,
     closed: Set<String> = emptySet()
 ) {
     ListPage(title = "Games", onBack = onBack) {
@@ -50,6 +51,10 @@ fun GamesScreen(
                     ShopBlock(
                         "Daily Check-in", "\uD83D\uDCC5", null, Color(0xFF66BB6A),
                         note = if ("daily" in closed) "Closed for now" else "Free reward every day", tag = "game_daily"
+                    ),
+                    ShopBlock(
+                        "Tic-Tac-Toe", "\u274C", null, Color(0xFF42A5F5),
+                        note = if ("ttt" in closed) "Closed for now" else "Play for fun or coins", tag = "game_ttt"
                     )
                 )
             ) { index ->
@@ -60,7 +65,8 @@ fun GamesScreen(
                     3 -> onOpenVaults()
                     4 -> onOpenCannon()
                     5 -> onOpenGameShop()
-                    else -> onOpenDaily()
+                    6 -> onOpenDaily()
+                    else -> onOpenTtt()
                 }
             }
         }
