@@ -405,7 +405,7 @@ const SLOT=window.CANNON_SLOT||1200,LATE=700;
 const serverNow=()=>Date.now()+clockOffset;
 const roundNo=()=>Math.floor(serverNow()/SLOT);
 const intoRound=()=>serverNow()-roundNo()*SLOT;
-const joinedAt=Date.now();
+let joinedAt=Date.now();
 let mineUntil=0,othersUntil=0;
 const newcomer=()=>!SOLO&&Date.now()-joinedAt<JOIN_RED;
 const shotOn=()=>Date.now()<Math.max(mineUntil,othersUntil);
@@ -915,8 +915,21 @@ window.cannon={clock(o){clockOffset=+o||0},
     render();
   },
   reply(id,answer){const done=waiting.get(id);if(done){waiting.delete(id);done(answer)}},
+  /* the connection came back after a break: the same wait as a new player, so that the database can join again first */
+  reconnect(){
+    if(SOLO||!JOIN_RED)return;
+    joinedAt=Date.now();
+    banner('Connection is back. Please wait '+secondsLeft()+' seconds while the game reconnects.',4000);
+    say('Your connection came back. The red light stays for '+secondsLeft()+' seconds so that the game can reconnect.');
+    render();
+  },
   back(){if($('shade').hidden)return false;closeSheet();return true}
 };
+
+/* the phone's own online/offline events also trigger the wait (the app watches the network too) */
+let wasOffline=!navigator.onLine;
+window.addEventListener('offline',()=>{wasOffline=true});
+window.addEventListener('online',()=>{if(wasOffline){wasOffline=false;window.cannon&&window.cannon.reconnect()}});
 
 /* ---------- controls ---------- */
 $('menuHand').onclick=cannonMenu;

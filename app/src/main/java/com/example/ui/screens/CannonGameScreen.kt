@@ -105,6 +105,24 @@ fun CannonGameScreen(currentUser: UserEntity, onBack: () -> Unit) {
 
     // My place in the arena: others see my cannon and the results of my shots
     val myName = currentUser.name
+    // When the phone loses the internet and gets it back, the page starts the same red-light wait as for a new player
+    DisposableEffect(Unit) {
+        val manager = context.getSystemService(android.content.Context.CONNECTIVITY_SERVICE) as? android.net.ConnectivityManager
+        var online = true
+        val callback = object : android.net.ConnectivityManager.NetworkCallback() {
+            override fun onCapabilitiesChanged(network: android.net.Network, caps: android.net.NetworkCapabilities) {
+                val ok = caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+                if (ok && !online) {
+                    online = true
+                    page.value?.post { tell("reconnect()") }
+                } else if (!ok) online = false
+            }
+            override fun onLost(network: android.net.Network) { online = false }
+        }
+        try { manager?.registerDefaultNetworkCallback(callback) } catch (_: Exception) {}
+        onDispose { try { manager?.unregisterNetworkCallback(callback) } catch (_: Exception) {} }
+    }
+
     DisposableEffect(uid, myName, look) {
         val joined = if (uid.isNotEmpty() && look != null) {
             viewModel.cannonRoom.Session(uid, myName, look)
