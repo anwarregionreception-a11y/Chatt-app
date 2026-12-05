@@ -109,20 +109,17 @@ class CloudAdminService {
         withTimeout(CLOUD_TIMEOUT_MS * 2) {
             suspend fun count(name: String): Long =
                 db.collection(name).count().get(AggregateSource.SERVER).await().count
-            val wallets = db.collection("wallets").aggregate(
-                AggregateField.count(), AggregateField.sum("coins"), AggregateField.sum("authority")
-            ).get(AggregateSource.SERVER).await()
-            val cannon = db.collection("cannon").aggregate(
-                AggregateField.sum("shots"), AggregateField.sum("claimed")
-            ).get(AggregateSource.SERVER).await()
-            fun number(value: Any?) = (value as? Number)?.toLong() ?: 0L
+            // One aggregate per field: several fields in one query would need a composite index.
+            suspend fun total(name: String, field: String): Long =
+                (db.collection(name).aggregate(AggregateField.sum(field))
+                    .get(AggregateSource.SERVER).await().get(AggregateField.sum(field)) as? Number)?.toLong() ?: 0L
             listOf(
-                "Wallets (users)" to wallets.count.toString(),
-                "Coins held by users" to number(wallets.get(AggregateField.sum("coins"))).toString(),
-                "Authority held by users" to number(wallets.get(AggregateField.sum("authority"))).toString(),
+                "Wallets (users)" to count("wallets").toString(),
+                "Coins held by users" to total("wallets", "coins").toString(),
+                "Authority held by users" to total("wallets", "authority").toString(),
                 "Gifts owned" to count("ownedGifts").toString(),
-                "Cannon shots fired" to number(cannon.get(AggregateField.sum("shots"))).toString(),
-                "Cannon barrels won" to number(cannon.get(AggregateField.sum("claimed"))).toString(),
+                "Cannon shots fired" to total("cannon", "shots").toString(),
+                "Cannon barrels won" to total("cannon", "claimed").toString(),
                 "Cannon draws held" to count("cannonRounds").toString(),
                 "Open reports" to count("reports").toString(),
                 "Top-up orders waiting" to count("topups").toString(),
