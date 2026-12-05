@@ -475,7 +475,7 @@ function render(){
   const red=lightWait();
   $('lamp').classList.toggle('green',!red);$('lamp').setAttribute('aria-label',`Light is ${red?'red':'green'}`);
   $('turnState').textContent=busy?'🔴 SHOOTING…':ticket?'🎟️ SHOT SENT · DRAW…':saving?'💾 SAVING GIFTS…':greenQueued?'⏳ GREEN FIRE WAITING':newcomer()?`🔴 WAIT ${secondsLeft()}s`:shotOn()?'🔴 SHOT IN PROGRESS':outside()?'🟢 LOAD A BALL':sticky&&!me.loaded?'🟢 LOAD YOUR BALL':'🟢 GREEN · FIRE!';
-  $('angleLabel').textContent=`Aim: ${me.aim}°`+(showPath&&ready()?` · #${targetSpot(board,me.aim,me.x)+1}`:'');
+  $('angleLabel').textContent=`Aim: ${me.aim}°`+(showPath&&ready()?(h=>h===null?' · Miss':` · #${h+1}`)(aimedSpot(board,me.aim,me.x)):'');
   $('adjust').hidden=!adjusting;
   if(adjusting){const m=adjusting==='move';$('adjA').textContent=m?'◀ Left':'▲ Up';$('adjB').textContent=m?'Right ▶':'▼ Down'}
   $('deck').classList.toggle('moving',adjusting==='move');
@@ -561,7 +561,30 @@ function trajectory(i){
   }
   return points;
 }
+/* the cannon's own picture shows the same path leaving the mouth; swipe to the barrels to see where it lands */
+const deckSvg=(()=>{
+  const ns='http://www.w3.org/2000/svg',svg=document.createElementNS(ns,'svg'),p=document.createElementNS(ns,'path');
+  svg.setAttribute('aria-hidden','true');svg.style.cssText='position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:4';
+  p.setAttribute('fill','none');p.setAttribute('stroke','#fff4a6');p.setAttribute('stroke-width','3');p.setAttribute('stroke-dasharray','7 6');p.setAttribute('stroke-linecap','round');p.style.filter='drop-shadow(0 0 3px #ffb41e)';
+  svg.appendChild(p);$('deckView').appendChild(svg);return p;
+})();
+/* where the mouth of my cannon is on the stage (the tube turns around its middle) */
+function mouthOnStage(){
+  const gun=document.querySelector('.player.me .gun'),stage=$('stage').getBoundingClientRect();
+  if(!gun)return null;
+  const r=gun.getBoundingClientRect(),k=Math.min(r.width/124,r.height/80),a=tilt(me.aim)*Math.PI/180;
+  const ox=r.left+(r.width-124*k)/2,oy=r.top+(r.height-80*k)/2;
+  return [ox+(76-69*Math.cos(a)+2*Math.sin(a))*k-stage.left,oy+(38-69*Math.sin(a)-2*Math.cos(a))*k-stage.top];
+}
+function drawDeckPath(){
+  const on=showPath&&view===1&&!busy&&ready()&&!outside(),m=on?mouthOnStage():null;
+  if(!m){deckSvg.setAttribute('d','');return}
+  const end=[0,muzzle()[1]],mid=[(m[0]+end[0])/2,Math.min(m[1],end[1])-26];
+  const pts=[];for(let n=0;n<=40;n++){const t=n/40,u=1-t;pts.push([0,1].map(k=>u*u*m[k]+2*u*t*mid[k]+t*t*end[k]))}
+  deckSvg.setAttribute('d','M'+pts.map(p=>p.map(v=>v.toFixed(1)).join(' ')).join('L'));
+}
 function drawPath(){
+  drawDeckPath();
   const line=$('pathline'),on=showPath&&view===0&&!busy&&ready();
   const hit=on?aimedSpot(board,me.aim,me.x):null;
   const route=on&&hit!==null?(me.loaded==='fire'?FIRE_PATH[hit]:[hit]):[];
