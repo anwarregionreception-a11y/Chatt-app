@@ -104,6 +104,22 @@ class CloudAdminService {
         withTimeout(CLOUD_TIMEOUT_MS) { db.collection("bans").document(targetUid).delete().await(); Unit }
     }
 
+    data class WalletRow(val uid: String, val name: String, val coins: Long, val authority: Long)
+
+    /** The richest users first, with their names. One query for the wallets, then one small read per name. */
+    suspend fun topWallets(limit: Long = 30): Result<List<WalletRow>> = cloudCall {
+        withTimeout(CLOUD_TIMEOUT_MS * 2) {
+            val snap = db.collection("wallets")
+                .orderBy("coins", com.google.firebase.firestore.Query.Direction.DESCENDING)
+                .limit(limit).get(com.google.firebase.firestore.Source.SERVER).await()
+            snap.documents.map { d ->
+                val name = try { db.collection("users").document(d.id).get().await().getString("name") } catch (e: Exception) { null }
+                WalletRow(d.id, name?.takeIf { it.isNotBlank() } ?: d.id.take(8),
+                    d.getLong("coins") ?: 0L, d.getLong("authority") ?: 0L)
+            }
+        }
+    }
+
     /** Totals for the Statistics screen. Each is one cheap counting query, not one read per document. */
     suspend fun stats(): Result<List<Pair<String, String>>> = cloudCall {
         withTimeout(CLOUD_TIMEOUT_MS * 2) {

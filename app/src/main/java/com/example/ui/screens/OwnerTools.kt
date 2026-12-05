@@ -63,6 +63,17 @@ fun StatisticsAdmin() {
                 Text(name, style = MaterialTheme.typography.bodySmall)
             }
         }
+        val rows = rememberLoad(refresh) { viewModel.admin.topWallets() }
+        Text("Users by coins (top 30)", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp))
+        rows.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+        if (rows.data == null && rows.error == null) LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+        rows.data.orEmpty().forEachIndexed { i, r ->
+            SectionCard {
+                Text("${i + 1}. ${r.name}", fontWeight = FontWeight.Bold)
+                Text("Coins: ${r.coins}", style = MaterialTheme.typography.bodyMedium)
+                Text("Authority: ${r.authority}", style = MaterialTheme.typography.bodySmall)
+            }
+        }
     }
 }
 
