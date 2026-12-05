@@ -329,14 +329,22 @@ const X_MIN=108,X_MAX=696,WORLD=770,AIM_MIN=-30,AIM_MAX=60;
 /* Balls come from the right and hit the first barrel in their way: the bottom row (#10), the
    middle row (#7) or the top row (#3). While #3 is open a ball can pass through that gap to
    reach #6 or #2. Higher aim and standing further left give a higher shot. */
+/* the height at which the ball arrives, as a number that changes smoothly with the aim and with where the cannon stands */
+const reachOf=(aim,x)=>(aim-AIM_MIN)/10+(0.5-(x-X_MIN)/(X_MAX-X_MIN))*2.4;
+const REACH_LOW=-0.5,REACH_HIGH=7.5;
+/* null means the ball flies below or above all the barrels */
 function targetSpot(list,aim,x){
-  const t=(x-X_MIN)/(X_MAX-X_MIN),reach=Math.round((aim-AIM_MIN)/10+(0.5-t)*2.4);
-  if(reach<=1)return 9;
-  if(reach<=3)return 6;
+  const reach=reachOf(aim,x);
+  if(reach<REACH_LOW||reach>=REACH_HIGH)return null;
+  if(reach<1.5)return 9;
+  if(reach<3.5)return 6;
   if(list[2])return 2;
-  return reach<=5?5:1;
+  return reach<5.5?5:1;
 }
+/* an Explosive ball does not need to be aimed: it never misses */
+const aimedSpot=(list,aim,x,type)=>{const h=targetSpot(list,aim,x);return h===null&&type==='explosive'?6:h};
 function hitsFor(type,list,hit){
+  if(hit===null)return [];
   const present=list.map((b,i)=>b?i:null).filter(i=>i!==null);
   if(type==='explosive')return present;
   return (type==='fire'?FIRE_PATH:GOLD_HITS)[hit].filter(i=>list[i]);
@@ -527,8 +535,22 @@ const centre=i=>[barrelsLeft()+SPOTS[i][0]+RADIUS,BOX_TOP+SPOTS[i][1]+RADIUS];
 /* how each shot bends on its way in from the right (inside the barrels' box) */
 const BEND={9:[250,133],6:[250,81],2:[250,29],5:[205,-25],1:[215,0]};
 /* from the middle of the right edge to the place where the ball touches the barrel */
+/* the ball leaves from further left when the cannon stands nearer, and from higher up when it is set higher */
+function muzzle(){
+  const t=(me.x-X_MIN)/(X_MAX-X_MIN),w=$('stage').clientWidth;
+  return [w-8-(1-t)*50,clamp(BOX_TOP+81-((me.aim-AIM_MIN)/10-3)*18,20,BOX_TOP+150)];
+}
+/* a ball that hits nothing flies on over or under the barrels */
+function missPath(){
+  const from=muzzle(),reach=reachOf(me.aim,me.x),
+    to=[barrelsLeft()-12,clamp(BOX_TOP+133-(reach-0.5)*26,6,BOX_TOP+168)],
+    mid=[(from[0]+to[0])/2,(from[1]+to[1])/2-16],points=[];
+  for(let n=0;n<=60;n++){const t=n/60,u=1-t;points.push([0,1].map(k=>u*u*from[k]+2*u*t*mid[k]+t*t*to[k]))}
+  return points;
+}
 function trajectory(i){
-  const from=[$('stage').clientWidth-8,BOX_TOP+81],to=centre(i),
+  if(i===null||i===undefined)return missPath();
+  const from=muzzle(),to=centre(i),
     bend=[barrelsLeft()+BEND[i][0],BOX_TOP+BEND[i][1]],points=[from];
   for(let n=1;n<=100;n++){
     const t=n/100,u=1-t,p=[0,1].map(k=>u*u*from[k]+2*u*t*bend[k]+t*t*to[k]);
@@ -539,19 +561,19 @@ function trajectory(i){
 }
 function drawPath(){
   const line=$('pathline'),on=showPath&&view===0&&!busy&&ready();
-  const hit=on?targetSpot(board,me.aim,me.x):null;
-  const route=on?(me.loaded==='fire'?FIRE_PATH[hit]:[hit]):[];
+  const hit=on?aimedSpot(board,me.aim,me.x,me.loaded):null;
+  const route=on&&hit!==null?(me.loaded==='fire'?FIRE_PATH[hit]:[hit]):[];
   line.classList.toggle('visible',on);
   els.forEach(e=>e.classList.toggle('aimed',route.includes(+e.dataset.i)));
   if(!on)return;
-  const way=trajectory(hit).concat(me.loaded==='fire'?route.map(centre):[]);
+  const way=trajectory(on?hit:null).concat(me.loaded==='fire'?route.map(centre):[]);
   line.setAttribute('d','M'+way.map(p=>p.map(v=>v.toFixed(1)).join(' ')).join('L'));
 }
 const FLIGHT=500,STEP=135,ROLL=900;
 /* the ball follows the shown path; a Fire ball goes on through the rest of its route */
 function flyBall(type,route,burning){
-  const way=trajectory(route[0]),rest=type==='fire'?[way[way.length-1],...route.map(centre)]:[];
-  const extra=type==='fire'?STEP*(route.length-1):0,total=FLIGHT+extra,leg=rest.length>1?extra/(rest.length-1):0;
+  const way=trajectory(route.length?route[0]:null),rest=type==='fire'&&route.length?[way[way.length-1],...route.map(centre)]:[];
+  const extra=type==='fire'&&route.length>1?STEP*(route.length-1):0,total=FLIGHT+extra,leg=rest.length>1?extra/(rest.length-1):0;
   const ball=el('div','ball-fly '+type),start=performance.now();
   if(itemPics[type]){ball.style.cssText+=`;background:center/contain no-repeat url(${itemPics[type]});box-shadow:none;width:34px;height:34px;margin:-17px 0 0 -17px`}
   const at=(a,b,f)=>[a[0]+(b[0]-a[0])*f,a[1]+(b[1]-a[1])*f];
@@ -565,7 +587,7 @@ function flyBall(type,route,burning){
   };
   requestAnimationFrame(step);
   /* the ball is gone as soon as it has hit */
-  setTimeout(()=>{ball.remove();if(type!=='fire')overlay('impact'+(type==='explosive'?' wide':''),way[way.length-1],'',550)},total);
+  setTimeout(()=>{ball.remove();if(route.length&&type!=='fire')overlay('impact'+(type==='explosive'?' wide':''),way[way.length-1],'',550)},total);
   if(type==='fire')route.forEach((i,n)=>{if(burning.includes(i))setTimeout(()=>flame(i,total+250-(FLIGHT+STEP*n)),FLIGHT+STEP*n)});
 }
 function overlay(cls,point,html,ms){
@@ -624,14 +646,14 @@ const BALL_WORD={gold:'Gold',fire:'Fire',explosive:'Explosive'};
 const counted=(n,word)=>`${n} ${word}${n>1?'s':''}`;
 /* "Name shot with Explosive ball and earned 4 Gifts, 1 Silver Authority Star."
    Ordinary gifts are only counted; stars are named; armored rewards are listed below. */
-function report(type,isGreen,won,notes){
+function report(type,isGreen,won,notes,missed){
   const common=won.filter(w=>!w.from&&w.prize.t!=='star').length,stars=new Map();
   won.filter(w=>!w.from&&w.prize.t==='star').forEach(w=>stars.set(w.prize.id,(stars.get(w.prize.id)||0)+1));
   const parts=common?[counted(common,'Gift')]:[];
   stars.forEach((n,id)=>parts.push(counted(n,(STARS[id]||STARS.outline).name)));
   const special=won.filter(w=>w.from);
   const result=parts.length?`earned ${parts.join(', ')}`:special.length?`opened the ${special[0].from}`:'won no gift';
-  const text=`${player.name} shot with ${isGreen?'Green Light ':''}${BALL_WORD[type]} ball and ${result}.${notes.length?' '+notes.join(' '):''}`;
+  const text=missed?`${player.name} shot with ${isGreen?'Green Light ':''}${BALL_WORD[type]} ball but missed the barrel.`:`${player.name} shot with ${isGreen?'Green Light ':''}${BALL_WORD[type]} ball and ${result}.${notes.length?' '+notes.join(' '):''}`;
   post('bot',text,special);call('say',{text});
 }
 
@@ -696,8 +718,9 @@ async function shoot(isGreen,round){
   const fired=await call('shoot',{ball:type,green:isGreen,round:round||0});
   if(!fired.ok){endShot();banner(fired.error,3000);say(fired.error);return}
   const shotAt=performance.now();
-  const hit=targetSpot(board,aim,x),hitList=hitsFor(type,board,hit),route=type==='fire'?FIRE_PATH[hit]:[hit];
-  const lands=FLIGHT+STEP*(route.length-1)+(type==='fire'?260:30);
+  const hit=aimedSpot(board,aim,x,type),hitList=hitsFor(type,board,hit),route=hit===null?[]:type==='fire'?FIRE_PATH[hit]:[hit];
+  const missed=hit===null;
+  const lands=FLIGHT+STEP*Math.max(0,route.length-1)+(type==='fire'&&route.length?260:30);
   post('act',isGreen?'shoots from Cannon with Green Light':'shoots from Cannon');
   call('fire');
   if(!adjusting)view=0;
@@ -740,7 +763,7 @@ async function shoot(isGreen,round){
       if(/Another player/.test(j.answer.error))notes.push(`Another player won barrel #${j.i+1} first.`);
       else problem=j.answer.error;
     });
-    report(type,isGreen,real,notes);
+    report(type,isGreen,real,notes,missed);
     if(problem){banner(problem,4000);say(problem)}
   });
   /* first the rewards fly away, then the barrels move up and new ones roll in from the left */
@@ -775,7 +798,7 @@ function menuItems(box,items){
     b.onclick=()=>{closeSheet();run()};box.appendChild(b);
   });
 }
-function startAdjust(mode){if(outside()){banner('Load a ball first to enter the cannon area.',2200);return}adjusting=mode;view=1;if(mode==='move')banner('Tap or drag between the flags.',1500);render()}
+function startAdjust(mode){if(outside()){banner('Load a ball first to enter the cannon area.',2200);return}adjusting=mode;if(mode==='move'){view=1;banner('Tap or drag between the flags.',1500)}render()}
 function move(x){me.x=clamp(Math.round(x),X_MIN,X_MAX);keep();render()}
 function turn(step){me.aim=clamp(me.aim+step,AIM_MIN,AIM_MAX);keep();render()}
 function togglePath(){showPath=!showPath;if(showPath){view=0;adjusting=null}say(showPath?'Shot path preview enabled.':'Shot path preview hidden.');render()}
