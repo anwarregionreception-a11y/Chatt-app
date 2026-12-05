@@ -113,18 +113,25 @@ class CloudAdminService {
             suspend fun total(name: String, field: String): Long =
                 (db.collection(name).aggregate(AggregateField.sum(field))
                     .get(AggregateSource.SERVER).await().get(AggregateField.sum(field)) as? Number)?.toLong() ?: 0L
+            // A number that cannot be counted (for example a missing index) shows a short note, the rest still load.
+            suspend fun safe(f: suspend () -> Long): String = try {
+                f().toString()
+            } catch (e: Exception) {
+                val m = e.message.orEmpty()
+                if (m.contains("index", true)) "needs an index (see Firebase console)" else "unavailable"
+            }
             listOf(
-                "Wallets (users)" to count("wallets").toString(),
-                "Coins held by users" to total("wallets", "coins").toString(),
-                "Authority held by users" to total("wallets", "authority").toString(),
-                "Gifts owned" to count("ownedGifts").toString(),
-                "Cannon shots fired" to total("cannon", "shots").toString(),
-                "Cannon barrels won" to total("cannon", "claimed").toString(),
-                "Cannon draws held" to count("cannonRounds").toString(),
-                "Open reports" to count("reports").toString(),
-                "Top-up orders waiting" to count("topups").toString(),
-                "Bans on file" to count("bans").toString(),
-                "Staff" to count("staff").toString()
+                "Wallets (users)" to safe { count("wallets") },
+                "Coins held by users" to safe { total("wallets", "coins") },
+                "Authority held by users" to safe { total("wallets", "authority") },
+                "Gifts owned" to safe { count("ownedGifts") },
+                "Cannon shots fired" to safe { total("cannon", "shots") },
+                "Cannon barrels won" to safe { total("cannon", "claimed") },
+                "Cannon draws held" to safe { count("cannonRounds") },
+                "Open reports" to safe { count("reports") },
+                "Top-up orders waiting" to safe { count("topups") },
+                "Bans on file" to safe { count("bans") },
+                "Staff" to safe { count("staff") }
             )
         }
     }
