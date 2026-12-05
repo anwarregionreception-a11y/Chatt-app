@@ -77,14 +77,26 @@ fun LazyListScope.reportSection(
                 listOf("24 hours" to 24L, "7 days" to 168L, "Forever" to 876_000L).forEach { (label, hours) ->
                     FilledTonalButton(onClick = {
                         viewModel.runAction("${report.targetName} has been banned") { me ->
-                            viewModel.community.ownerBan(report.targetUid, me, hours * HOUR_MS)
+                            viewModel.community.ownerBan(report.targetUid, me, hours * HOUR_MS).also {
+                                viewModel.admin.record(
+                                    me, viewModel.currentUser.value?.name.orEmpty(), "Ban (report)",
+                                    report.targetUid, report.targetName, label
+                                )
+                            }
                         }
                     }) { Text(label) }
                 }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 TextButton(onClick = {
-                    viewModel.runAction("Ban removed") { viewModel.community.unban(report.targetUid) }
+                    viewModel.runAction("Ban removed") { me ->
+                        viewModel.community.unban(report.targetUid).also {
+                            viewModel.admin.record(
+                                me, viewModel.currentUser.value?.name.orEmpty(), "Unban",
+                                report.targetUid, report.targetName, ""
+                            )
+                        }
+                    }
                 }) { Text("Unban") }
                 TextButton(onClick = {
                     viewModel.runAction("Report closed") { viewModel.community.deleteReport(report.id) }
@@ -149,12 +161,24 @@ fun LazyListScope.topUpSection(viewModel: RaabtaViewModel, data: AdminData) {
             Text(formatDateTime(order.createdAt), style = MaterialTheme.typography.labelSmall)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(onClick = {
-                    viewModel.runAction("Approved and coins given") {
-                        viewModel.community.reviewTopUp(order.id, true)
+                    viewModel.runAction("Approved and coins given") { me ->
+                        viewModel.community.reviewTopUp(order.id, true).also {
+                            viewModel.admin.record(
+                                me, viewModel.currentUser.value?.name.orEmpty(), "Top-up approved",
+                                "", order.name, "${order.coins} coins, ${order.amountPkr} PKR, ${order.method}"
+                            )
+                        }
                     }
                 }) { Text("Approve") }
                 TextButton(onClick = {
-                    viewModel.runAction("Order reject") { viewModel.community.reviewTopUp(order.id, false) }
+                    viewModel.runAction("Order reject") { me ->
+                        viewModel.community.reviewTopUp(order.id, false).also {
+                            viewModel.admin.record(
+                                me, viewModel.currentUser.value?.name.orEmpty(), "Top-up rejected",
+                                "", order.name, "${order.coins} coins, ${order.amountPkr} PKR"
+                            )
+                        }
+                    }
                 }) { Text("Reject") }
             }
         }

@@ -38,6 +38,7 @@ fun OwnerPanelScreen(
     val viewModel = LocalAppViewModel.current
     var tab by remember { mutableIntStateOf(PANEL_HOME) }
     var profile by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var managed by remember { mutableStateOf<com.example.data.remote.PresenceUser?>(null) }
     val data = rememberAdminData(tab)
     val openProfile = { uid: String, name: String -> profile = uid to name }
     var coins by remember(currentUser.walletCoins) { mutableStateOf(currentUser.walletCoins.toString()) }
@@ -59,6 +60,7 @@ fun OwnerPanelScreen(
     }
     BackHandler(enabled = tab != PANEL_HOME) { tab = PANEL_HOME }
 
+    managed?.let { person -> UserControlDialog(person) { managed = null } }
     val scheme = MaterialTheme.colorScheme
     // Every card of the panel gets the rounded look of the blocks
     MaterialTheme(
@@ -125,6 +127,7 @@ fun OwnerPanelScreen(
                 11 -> item { CannonAdmin() }
                 12 -> item { GameShopAdmin() }
                 13 -> item { AppControlAdmin() }
+                14 -> item { AuditLogAdmin() }
                 9 -> item {
                 Card(modifier = Modifier.fillMaxWidth()) {
                     Column(
@@ -195,8 +198,11 @@ fun OwnerPanelScreen(
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.primary
                         )
-                        TextButton(onClick = { openProfile(person.uid, person.name) }) {
-                            Text("Profile / Staff appoint")
+                        Row {
+                            TextButton(onClick = { openProfile(person.uid, person.name) }) {
+                                Text("Profile / Staff appoint")
+                            }
+                            TextButton(onClick = { managed = person }) { Text("Manage") }
                         }
                     }
                 }
@@ -261,7 +267,8 @@ private val panelSections = listOf(
     PanelSection("Vaults", "\uD83D\uDDDD\uFE0F", "Chests, keys, chances", Color(0xFF00BCD4)),
     PanelSection("Cannon", "\uD83D\uDCA3", "Prices and rewards", Color(0xFFB07CFF)),
     PanelSection("Game Shop", "\uD83D\uDED2", "Balls, keys, prices", Color(0xFFFFB300)),
-    PanelSection("App Control", "\u2699\uFE0F", "Maintenance, update, games", Color(0xFF8E8EA9))
+    PanelSection("App Control", "\u2699\uFE0F", "Maintenance, update, games", Color(0xFF8E8EA9)),
+    PanelSection("Audit Log", "\uD83D\uDCDC", "Who did what", Color(0xFF7ED957))
 )
 
 @Composable
