@@ -437,8 +437,15 @@ const others=new Map(),looks={};
 function otherCannon(p){
   const e=el('div','player shown other');
   e.innerHTML=`<img class="man" alt=""><svg class="gun" viewBox="0 0 124 80">${cannonArt}</svg><span class="tag"></span>`;
+  e.addEventListener('click',()=>openProfile(p.uid,p.name));
   $('deck').appendChild(e);return e;
 }
+/* tapping a face or a player opens that person's profile in the app (no uid = me) */
+const openProfile=(uid,name)=>call('profile',{uid:uid||'',name:name||''});
+(()=>{const st=document.createElement('style');
+  st.textContent='.player .man,.player .tag{pointer-events:auto;cursor:pointer}.msg .pic img.face,.msg .who span{cursor:pointer}.msg .pic{-webkit-tap-highlight-color:transparent}.barrel{transition:left .9s ease-in-out,top .75s ease-in-out!important}';
+  document.head.appendChild(st)})();
+document.querySelector('.player.me').addEventListener('click',()=>openProfile('',''));
 function showFire(e){e.classList.remove('recoil');void e.offsetWidth;e.classList.add('recoil')}
 /* the players that stand between the flags, the newest first */
 const inside=()=>[...others.values()].filter(o=>o.ball).sort((a,b)=>b.since-a.since).slice(0,MAX_SHOWN);
@@ -540,7 +547,7 @@ function drawPath(){
   const way=trajectory(hit).concat(me.loaded==='fire'?route.map(centre):[]);
   line.setAttribute('d','M'+way.map(p=>p.map(v=>v.toFixed(1)).join(' ')).join('L'));
 }
-const FLIGHT=500,STEP=135,ROLL=450;
+const FLIGHT=500,STEP=135,ROLL=900;
 /* the ball follows the shown path; a Fire ball goes on through the rest of its route */
 function flyBall(type,route,burning){
   const way=trajectory(route[0]),rest=type==='fire'?[way[way.length-1],...route.map(centre)]:[];
@@ -601,6 +608,7 @@ function post(kind,text,shown=[]){
   e.innerHTML=`<div class="pic">${bot?BOT_FACE:'<img alt="">'}</div><div class="${bot?'bubble':''}" style="min-width:0"><div class="who"><span></span><small></small></div><div class="${kind==='act'?'act':'text'}"></div></div>`;
   if(!bot){const face=e.querySelector('img');face.className='face';if(head)face.src=head}
   e.querySelector('.who span').textContent=bot?'Cannon':player.name;
+  if(!bot){const tap=()=>openProfile('',player.name);e.querySelector('.pic').onclick=tap;e.querySelector('.who span').onclick=tap}
   e.querySelector('small').textContent=clock();
   e.querySelector(kind==='act'?'.act':'.text').textContent=text;
   /* what came out of an armored barrel is shown with its picture and name */
@@ -738,7 +746,7 @@ async function shoot(isGreen,round){
   /* first the rewards fly away, then the barrels move up and new ones roll in from the left */
   await sleep(won.length?(named?RISE_NAMED-300:RISE-150):250);
   dropTop(board);rollRows(board,hadHole3);render();
-  await sleep(160);
+  await sleep(520);
   refill(board,hadHole3);render();
   call('layout',{layout:layoutOf(board)});
   await sleep(Math.max(ROLL,GREEN_AFTER-(performance.now()-shotAt)));

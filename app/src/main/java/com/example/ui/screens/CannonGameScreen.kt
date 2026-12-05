@@ -67,6 +67,7 @@ fun CannonGameScreen(currentUser: UserEntity, onBack: () -> Unit) {
     val setupLoaded = setup.data != null
 
     var pageReady by remember { mutableStateOf(false) }
+    var profileOf by remember { mutableStateOf<Pair<String, String>?>(null) }
     var busy by remember { mutableStateOf(false) } // a shot is in the air or being saved
     var leaveAsked by remember { mutableLongStateOf(0L) }
     var state by remember(uid) { mutableStateOf<CannonState?>(null) }
@@ -228,6 +229,12 @@ fun CannonGameScreen(currentUser: UserEntity, onBack: () -> Unit) {
                 session?.fire()
                 answer(id, ok)
             }
+            "profile" -> {
+                val target = data.optString("uid").ifBlank { uid }
+                val label = data.optString("name").ifBlank { myName }
+                if (target.isNotBlank()) profileOf = target to label
+                answer(id, ok)
+            }
             "say" -> {
                 session?.say(data.optString("text"))
                 answer(id, ok)
@@ -329,6 +336,10 @@ fun CannonGameScreen(currentUser: UserEntity, onBack: () -> Unit) {
     }
 
     BackHandler { goBack() }
+
+    profileOf?.let { (who, label) ->
+        ProfileDialog(uid = who, fallbackName = label, onDismiss = { profileOf = null }, isFriend = false)
+    }
 
     Scaffold(
         topBar = {
