@@ -105,7 +105,7 @@ fun ShopScreen(currentUser: UserEntity, initialGroupId: String?, onBack: () -> U
         }
         if (catalogue.error != null) item { Text(catalogue.error, color = MaterialTheme.colorScheme.error) }
         if (catalogue.data == null && catalogue.error == null) {
-            item { LinearProgressIndicator(modifier = Modifier.fillMaxWidth()) }
+            item { LoadingBar() }
         }
         val shop = catalogue.data.orEmpty().filter { it.enabled }
         if (catalogue.data != null && shop.isEmpty()) item { Text("No backgrounds in the shop yet") }
@@ -225,7 +225,7 @@ fun ShopScreen(currentUser: UserEntity, initialGroupId: String?, onBack: () -> U
                             modifier = Modifier.fillMaxSize()
                         )
                         failed -> Text("Picture did not load", color = Color.White)
-                        else -> CircularProgressIndicator()
+                        else -> LoadingSpinner(Modifier.size(44.dp))
                     }
                 }
             },

@@ -70,7 +70,7 @@ fun GroupsAdmin() {
                 FilterChip(selected = sort == key, onClick = { sort = key }, label = { Text(label) })
             }
         }
-        if (groupsLive.data == null && groupsLive.error == null) LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+        if (groupsLive.data == null && groupsLive.error == null) LoadingBar()
         groupsLive.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         sales.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         shown.forEach { group ->
@@ -180,7 +180,7 @@ fun BackgroundAdmin() {
             style = MaterialTheme.typography.titleSmall
         )
         OutlinedButton(onClick = { refresh++ }) { Text("Refresh sales") }
-        if (catalogue.data == null && catalogue.error == null) LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+        if (catalogue.data == null && catalogue.error == null) LoadingBar()
         catalogue.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
 
         items.forEach { item ->

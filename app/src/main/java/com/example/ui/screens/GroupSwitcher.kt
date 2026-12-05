@@ -124,7 +124,7 @@ fun GroupSwitcherDialog(currentGroupId: String, onPick: (String) -> Unit, onDism
                 }
                 if (groupsLive.error != null) item { Text(groupsLive.error, color = MaterialTheme.colorScheme.error) }
                 if (groupsLive.data == null && groupsLive.error == null) {
-                    item { LinearProgressIndicator(modifier = Modifier.fillMaxWidth()) }
+                    item { LoadingBar() }
                 }
                 if (groupsLive.data != null && shown.isEmpty()) item { Text("No groups in this list yet") }
                 items(shown, key = { it.id }) { group ->

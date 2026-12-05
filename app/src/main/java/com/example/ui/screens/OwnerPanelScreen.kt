@@ -183,7 +183,7 @@ fun OwnerPanelScreen(
                 )
             }
             if (state.isLoading) {
-                item { LinearProgressIndicator(modifier = Modifier.fillMaxWidth()) }
+                item { LoadingBar() }
             }
             state.error?.let { message ->
                 item { Text(message, color = MaterialTheme.colorScheme.error) }

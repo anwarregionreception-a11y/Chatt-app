@@ -244,7 +244,7 @@ private fun ComplaintDetail(
         Text("Last 10 chat messages before the kick", style = MaterialTheme.typography.labelLarge)
         val messages = lines.data
         when {
-            messages == null && lines.error == null -> LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+            messages == null && lines.error == null -> LoadingBar()
             messages == null -> Text(lines.error.orEmpty(), color = MaterialTheme.colorScheme.error)
             messages.isEmpty() -> Text("No messages")
             else -> messages.forEach { message ->

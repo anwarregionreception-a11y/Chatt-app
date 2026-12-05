@@ -108,7 +108,7 @@ fun AvatarAdmin() {
             Text("Crown sales: $count   Coins: $coins", style = MaterialTheme.typography.titleSmall)
         }
         OutlinedButton(onClick = { refresh++ }) { Text("Refresh sales") }
-        if (shop.data == null && shop.error == null) LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+        if (shop.data == null && shop.error == null) LoadingBar()
         shop.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         sales.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
 

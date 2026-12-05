@@ -193,7 +193,7 @@ fun ProfileGifts(
         }
         when {
             theirs.error != null -> Text(theirs.error)
-            list == null -> LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+            list == null -> LoadingBar()
             list.isEmpty() -> Text("No gifts yet.", color = Color.White.copy(alpha = 0.6f))
             else -> list.take(FIRST_GIFTS).chunked(3).forEach { row ->
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -218,7 +218,7 @@ fun ProfileGifts(
                     val held = mine.data
                     when {
                         mine.error != null -> Text(mine.error)
-                        held == null -> LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                        held == null -> LoadingBar()
                         held.isEmpty() -> Text("You have no gifts. Buy one from Gifts in the Shop.")
                         else -> held.forEach { gift ->
                             TextButton(onClick = {

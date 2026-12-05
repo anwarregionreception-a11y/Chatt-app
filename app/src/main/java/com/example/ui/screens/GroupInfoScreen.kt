@@ -68,7 +68,7 @@ fun GroupInfoScreen(
     ListPage(title = "Group Info", onBack = onBack) {
         if (groupState.error != null) item { Text(groupState.error, color = MaterialTheme.colorScheme.error) }
         if (groupState.data == null && groupState.error == null) {
-            item { LinearProgressIndicator(modifier = Modifier.fillMaxWidth()) }
+            item { LoadingBar() }
         }
         if (groupState.data != null && group == null) item { Text("This group no longer exists") }
         if (group == null) return@ListPage

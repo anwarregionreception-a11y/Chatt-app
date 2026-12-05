@@ -186,7 +186,7 @@ fun ProfileDialog(
 
                                 if (card == null) {
                                     if (cardState.error != null) Text(cardState.error)
-                                    else LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                                    else LoadingBar()
                                 } else {
                                     AuthoritySection(card.authority)
                                     RankCard(uid, card.authority, isSelf)

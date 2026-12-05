@@ -70,7 +70,7 @@ fun LotteryScreen(currentUser: UserEntity, onBack: () -> Unit) {
     BackHandler(enabled = page != LotteryPage.HOME) { back() }
 
     ListPage(title = page.title, onBack = { back() }) {
-        if (busy) item { LinearProgressIndicator(modifier = Modifier.fillMaxWidth()) }
+        if (busy) item { LoadingBar() }
         when (page) {
             LotteryPage.HOME -> {
                 item {
@@ -123,7 +123,7 @@ fun LotteryScreen(currentUser: UserEntity, onBack: () -> Unit) {
                 if (ticket == null) {
                     item {
                         if (state.error != null) Text(state.error)
-                        else LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                        else LoadingBar()
                     }
                 } else {
                     item {

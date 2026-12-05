@@ -135,7 +135,7 @@ fun VaultsScreen(onBack: () -> Unit, onOpen: (String) -> Unit) {
         }
         if (vaults.error != null) item { Text(vaults.error, color = MaterialTheme.colorScheme.error) }
         if (vaults.data == null && vaults.error == null) {
-            item { LinearProgressIndicator(modifier = Modifier.fillMaxWidth()) }
+            item { LoadingBar() }
         }
         if (vaults.data != null && shown.isEmpty()) item { Text("No vault is ready yet. The Owner will add them soon.") }
         items(shown, key = { it.id }) { vault ->

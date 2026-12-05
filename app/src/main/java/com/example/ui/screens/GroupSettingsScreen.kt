@@ -66,7 +66,7 @@ fun GroupSettingsScreen(groupId: String, onBack: () -> Unit) {
 
     ListPage(title = "Group Settings", onBack = onBack) {
         if (group == null || powers == null) {
-            item { LinearProgressIndicator(modifier = Modifier.fillMaxWidth()) }
+            item { LoadingBar() }
             return@ListPage
         }
         if (!mayLook) {

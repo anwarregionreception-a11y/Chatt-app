@@ -262,11 +262,7 @@ fun LoginScreen(
                     shape = RoundedCornerShape(14.dp)
                 ) {
                     if (authState.isLoading) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(20.dp),
-                            color = MaterialTheme.colorScheme.onPrimary,
-                            strokeWidth = 2.dp
-                        )
+                        LoadingSpinner(Modifier.size(20.dp), MaterialTheme.colorScheme.onPrimary)
                     } else {
                         Icon(Icons.Filled.Login, contentDescription = null)
                         Spacer(Modifier.width(8.dp))

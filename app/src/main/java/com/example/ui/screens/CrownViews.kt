@@ -130,7 +130,7 @@ fun LazyListScope.crownSection(
         item {
             val error = state.error ?: owned.error
             if (error != null) Text(error, color = MaterialTheme.colorScheme.error)
-            else LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+            else LoadingBar()
         }
         return
     }

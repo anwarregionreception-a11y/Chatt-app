@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -48,6 +49,7 @@ fun StatisticsAdmin() {
     val viewModel = LocalAppViewModel.current
     var refresh by remember { mutableIntStateOf(0) }
     val stats = rememberLoad(refresh) { viewModel.admin.stats() }
+    var profile by remember { mutableStateOf<Pair<String, String>?>(null) }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("Statistics", style = MaterialTheme.typography.titleLarge)
         Text(
@@ -56,7 +58,7 @@ fun StatisticsAdmin() {
         )
         OutlinedButton(onClick = { refresh++ }) { Text("Refresh") }
         stats.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-        if (stats.data == null && stats.error == null) LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+        if (stats.data == null && stats.error == null) LoadingBar()
         stats.data.orEmpty().forEach { (name, value) ->
             SectionCard {
                 Text(value, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
@@ -66,14 +68,17 @@ fun StatisticsAdmin() {
         val rows = rememberLoad(refresh) { viewModel.admin.topWallets() }
         Text("Users by coins (top 30)", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp))
         rows.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-        if (rows.data == null && rows.error == null) LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+        if (rows.data == null && rows.error == null) LoadingBar()
         rows.data.orEmpty().forEachIndexed { i, r ->
-            SectionCard {
+            SectionCard(modifier = Modifier.clickable { profile = r.uid to r.name }) {
                 Text("${i + 1}. ${r.name}", fontWeight = FontWeight.Bold)
                 Text("Coins: ${r.coins}", style = MaterialTheme.typography.bodyMedium)
                 Text("Authority: ${r.authority}", style = MaterialTheme.typography.bodySmall)
             }
         }
+    }
+    profile?.let { (uid, name) ->
+        ProfileDialog(uid = uid, fallbackName = name, onDismiss = { profile = null }, isFriend = false)
     }
 }
 

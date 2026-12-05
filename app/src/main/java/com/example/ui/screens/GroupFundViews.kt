@@ -53,7 +53,7 @@ fun GroupFundSection(group: CloudGroup, myUid: String, onOpenProfile: (String, S
                 val list = donations.data
                 when {
                     donations.error != null -> Text(donations.error, color = MaterialTheme.colorScheme.error)
-                    list == null -> LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                    list == null -> LoadingBar()
                     list.isEmpty() -> Text("Nobody has added coins yet")
                     else -> list.forEach { donation ->
                         HorizontalDivider()

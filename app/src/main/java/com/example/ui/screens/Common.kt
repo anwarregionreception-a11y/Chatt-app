@@ -111,7 +111,7 @@ fun <T> LazyListScope.liveStatus(live: Live<List<T>>, emptyText: String) {
     val data = live.data
     when {
         error != null -> item { Text(error, color = MaterialTheme.colorScheme.error) }
-        data == null -> item { LinearProgressIndicator(modifier = Modifier.fillMaxWidth()) }
+        data == null -> item { LoadingBar() }
         data.isEmpty() -> item { Text(emptyText) }
     }
 }
@@ -206,7 +206,7 @@ fun UserIdField(
         isError = value.isNotEmpty() && !free && !checking,
         trailingIcon = {
             when {
-                checking -> CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+                checking -> LoadingSpinner(Modifier.size(20.dp))
                 free -> Icon(Icons.Filled.CheckCircle, contentDescription = "Available", tint = OkGreen)
                 value.isNotEmpty() -> Icon(
                     Icons.Filled.Cancel,

@@ -261,7 +261,7 @@ fun OnlineGroupScreen(
             when {
                 groupState.error != null -> Text(groupState.error, modifier = Modifier.padding(16.dp))
                 groupState.data == null || membership == null ->
-                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                    LoadingBar()
                 group == null -> Text("This group no longer exists", modifier = Modifier.padding(16.dp))
                 member == null && !isAppOwner && !isModerator -> JoinPanel(group, myUid)
                 else -> GroupMessages(

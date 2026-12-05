@@ -46,7 +46,7 @@ fun ProfileScreen(currentUser: UserEntity, onBack: () -> Unit) {
         val current = settings
         val currentId = userId
         if (current == null || currentId == null) {
-            item { LinearProgressIndicator(modifier = Modifier.fillMaxWidth()) }
+            item { LoadingBar() }
             item { Text("Loading profile. Check your internet.") }
         } else {
             item {
