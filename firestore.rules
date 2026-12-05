@@ -204,7 +204,7 @@ service cloud.firestore {
             && request.resource.data.coins >= 0
             && (spending() || cannonCollected(userId) || adReward() || vaultCoinsPaid(userId)
                 || vaultAuthorityWon(userId) || lotteryTicketPaid(userId) || lotteryPrizePaid(userId) || knifeTokenPaid(userId) || knifeCollected(userId)
-                || spinReward(userId)));
+                || spinReward(userId) || dailyCoins(userId)));
     }
 
     // Coins and authority out of a broken Cannon barrel: exactly what the cannon record of the
@@ -536,7 +536,7 @@ service cloud.firestore {
       allow create: if isSelf(userId) && cannonNew();
       allow update: if isOwner()
         || (isSelf(userId)
-            && (cannonBought() || cannonShot() || cannonGreenSpent(userId) || cannonCracked() || cannonBroken() || cannonSilverBroken()));
+            && (cannonBought() || cannonShot() || cannonGreenSpent(userId) || cannonCracked() || cannonBroken() || cannonSilverBroken() || cannonDaily(userId)));
     }
 
     function cannonNew() {
@@ -2000,9 +2000,9 @@ service cloud.firestore {
     match /gameStock/{userId} {
       // Everybody can see everybody's Game Items in Info.
       allow read: if signedIn();
-      allow create: if isOwner() || (isSelf(userId) && stockBought());
+      allow create: if isOwner() || (isSelf(userId) && (stockBought() || stockDaily(userId)));
       allow update: if isOwner()
-        || (isSelf(userId) && stockBought());
+        || (isSelf(userId) && (stockBought() || stockDaily(userId)));
     }
 
     // One item grows by the quantity and the wallet pays price x quantity in the same write.
@@ -2313,5 +2313,88 @@ service cloud.firestore {
     }
 
     // Everything else stays closed.
+
+    // ---------- Daily check-in ----------
+    // The Owner sets, per item, the most one check-in can give (dailyConfig/main.max). A user
+    // writes one dailyClaims record per day; the items arrive in the same write and are limited
+    // by that maximum. The day changes at 5 am Pakistan time (UTC + 5 hours).
+    match /dailyConfig/{docId} {
+      allow read: if signedIn();
+      allow write: if isOwner();
+    }
+
+    match /dailyClaims/{userId} {
+      allow read: if isSelf(userId) || isOwner();
+      allow create: if isSelf(userId) && dailyClaimWritten();
+      allow update: if isSelf(userId) && dailyClaimWritten() && resource.data.day != request.resource.data.day;
+    }
+
+    function dailyDay() {
+      let t = request.time + duration.value(5, 'h');
+      return string(t.year()) + '-' + string(t.month()) + '-' + string(t.day());
+    }
+
+    function dailyClaimWritten() {
+      let d = request.resource.data;
+      return d.keys().hasOnly(['day', 'at', 'stock', 'stockN'])
+        && d.day == dailyDay()
+        && d.at == request.time
+        && d.stock is string
+        && d.stockN is int
+        && d.stockN >= 0
+        && d.stockN <= 10
+        && (d.stockN == 0 || d.stock.size() > 0);
+    }
+
+    function dailyMax() {
+      return get(/databases/$(database)/documents/dailyConfig/main).data.max;
+    }
+
+    // Today's claim is written in this same write, and there was none for today before.
+    function dailyToday(userId) {
+      let path = /databases/$(database)/documents/dailyClaims/$(userId);
+      return getAfter(path).data.day == dailyDay()
+        && (!exists(path) || get(path).data.day != dailyDay());
+    }
+
+    function dailyCoins(userId) {
+      let add = request.resource.data.coins - resource.data.coins;
+      return dailyToday(userId)
+        && add >= 1
+        && add <= dailyMax().get('coins', 0)
+        && request.resource.data.authority == resource.data.authority
+        && centsUnchanged()
+        && request.resource.data.get('lastAdAt', null) == resource.data.get('lastAdAt', null);
+    }
+
+    function dailyStep(key) {
+      let up = request.resource.data[key] - resource.data[key];
+      return up >= 0 && up <= dailyMax().get(key, 0);
+    }
+
+    function cannonDaily(userId) {
+      let changed = request.resource.data.diff(resource.data).affectedKeys();
+      return dailyToday(userId)
+        && changed.size() >= 1
+        && changed.hasOnly(['gold', 'fire', 'explosive', 'green'])
+        && (!changed.hasAny(['gold']) || dailyStep('gold'))
+        && (!changed.hasAny(['fire']) || dailyStep('fire'))
+        && (!changed.hasAny(['explosive']) || dailyStep('explosive'))
+        && (!changed.hasAny(['green']) || dailyStep('green'));
+    }
+
+    // One Game Shop item, named in today's claim, grows by the amount in the claim.
+    function stockDaily(userId) {
+      let old = resource == null ? {} : resource.data;
+      let changed = request.resource.data.diff(old).affectedKeys();
+      let claim = getAfter(/databases/$(database)/documents/dailyClaims/$(userId)).data;
+      return dailyToday(userId)
+        && claim.stockN >= 1
+        && changed.size() == 1
+        && changed.hasOnly([claim.stock])
+        && request.resource.data[claim.stock] == old.get(claim.stock, 0) + claim.stockN
+        && claim.stockN <= dailyMax().get('s_' + claim.stock, 0);
+    }
+
   }
 }

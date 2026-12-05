@@ -9,7 +9,7 @@ import kotlinx.coroutines.withTimeout
 object GameSwitch {
     val GAMES = listOf(
         "spin" to "Spin Game", "knife" to "Crazy Knife", "lottery" to "Lottery",
-        "vaults" to "Aqua Vault", "cannon" to "Cannon", "shop" to "Game Shop"
+        "vaults" to "Aqua Vault", "cannon" to "Cannon", "shop" to "Game Shop", "daily" to "Daily Check-in"
     )
 }
 

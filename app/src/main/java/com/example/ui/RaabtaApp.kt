@@ -51,6 +51,7 @@ object Routes {
     const val VAULT = "vault/{vaultId}"
     const val GAME_CANNON = "game_cannon"
     const val GAME_SHOP = "game_shop"
+    const val DAILY = "game_daily"
     const val SUGGESTIONS = "suggestions"
     const val SUPPORT = "support"
     const val ACCOUNTS = "accounts"
@@ -540,8 +541,13 @@ private fun AuthenticatedNavHost(
                 onOpenVaults = { open("vaults", Routes.VAULTS) },
                 onOpenCannon = { open("cannon", Routes.GAME_CANNON) },
                 onOpenGameShop = { open("shop", Routes.GAME_SHOP) },
+                onOpenDaily = { open("daily", Routes.DAILY) },
                 closed = config.closedGames
             )
+        }
+
+        composable(Routes.DAILY) {
+            DailyCheckInScreen(onBack = { navController.popBackStack() })
         }
 
         composable(Routes.GAME_SHOP) {
