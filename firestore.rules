@@ -2396,5 +2396,12 @@ service cloud.firestore {
         && claim.stockN <= dailyMax().get('s_' + claim.stock, 0);
     }
 
+
+    // Weekly leaderboard: the week's starting point and prizes. Only the Owner writes.
+    match /leaderboardWeek/{docId} {
+      allow read: if signedIn();
+      allow write: if isOwner();
+    }
+
   }
 }
