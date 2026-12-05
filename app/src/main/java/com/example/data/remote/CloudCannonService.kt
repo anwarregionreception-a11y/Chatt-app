@@ -443,7 +443,7 @@ class CloudCannonService {
                 fail("The Owner has not set the barrel rewards yet")
             } else {
                 val coins = if (prize.type == "coin") prize.amount else 0L
-                val authority = if (prize.type == "star") CannonRules.STARS[prize.id] ?: 0L else 0L
+                val authority = if (prize.type == "star") (CannonRules.STARS[prize.id] ?: 0L) * CannonRules.starTimes(state.ball) else 0L
                 val knives = if (prize.type == "item" && prize.id == CannonRules.KNIFE) prize.amount else 0L
                 val knifeDoc = db.collection("knife").document(uid)
                 val tokens = if (knives > 0L) transaction.get(knifeDoc).getLong("tokens") else null
@@ -513,7 +513,7 @@ class CloudCannonService {
             if (state.silverLeft < 1L) {
                 fail("The Silver Star cannot be won now")
             } else {
-                val authority = CannonRules.STARS.getValue(CannonRules.SILVER)
+                val authority = CannonRules.STARS.getValue(CannonRules.SILVER) * CannonRules.starTimes(state.ball)
                 transaction.update(
                     game(uid),
                     mapOf(
@@ -571,7 +571,7 @@ class CloudCannonService {
 
     private fun planSilver(uid: String, state: CannonState): Step {
         if (state.silverLeft < 1L) return Step(error = "The Silver Star cannot be won now")
-        val authority = CannonRules.STARS.getValue(CannonRules.SILVER)
+        val authority = CannonRules.STARS.getValue(CannonRules.SILVER) * CannonRules.starTimes(state.ball)
         return Step(
             prize = CannonPrize("star", CannonRules.SILVER, 1L),
             after = state.copy(silverLeft = 0L, claimed = state.claimed + 1L, userRev = state.userRev + 1L),
@@ -604,7 +604,7 @@ class CloudCannonService {
         if (state.left < 1L || armoredShut) return Step(error = "This barrel cannot be won now")
         if (prize == null) return Step(error = "The Owner has not set the barrel rewards yet")
         val coins = if (prize.type == "coin") prize.amount else 0L
-        val authority = if (prize.type == "star") CannonRules.STARS[prize.id] ?: 0L else 0L
+        val authority = if (prize.type == "star") (CannonRules.STARS[prize.id] ?: 0L) * CannonRules.starTimes(state.ball) else 0L
         val knives = if (prize.type == "item" && prize.id == CannonRules.KNIFE) prize.amount else 0L
         val name = if (prize.type == "gift") giftName(prize.id) else null
         if (knives > 0L && !knifeKnown) return Step(error = "Open Crazy Knife once, then shoot again")

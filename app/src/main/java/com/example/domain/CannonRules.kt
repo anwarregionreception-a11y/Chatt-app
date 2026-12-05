@@ -59,6 +59,9 @@ object CannonRules {
     /** The authority each star gives (the same values as AuthorityEngine's stars). */
     val STARS = mapOf("outline" to 1L, "orange" to 5L, "lightgold" to 25L, SILVER to 75L, "darkgold" to 375L)
 
+    /** Authority Stars count double with a Fire ball and triple with an Explosive ball. */
+    fun starTimes(ball: String): Long = when (ball) { FIRE -> 2L; EXPLOSIVE -> 3L; else -> 1L }
+
     /** The most barrels one ball can win, the Silver Star not counted. */
     fun shotClaims(ball: String): Long = if (ball == EXPLOSIVE) 9L else 4L
 

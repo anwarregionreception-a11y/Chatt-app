@@ -341,8 +341,10 @@ function targetSpot(list,aim,x){
   if(list[2])return 2;
   return reach<5.5?5:1;
 }
-/* an Explosive ball does not need to be aimed: it never misses */
-const aimedSpot=(list,aim,x,type)=>{const h=targetSpot(list,aim,x);return h===null&&type==='explosive'?6:h};
+/* every ball is aimed the same way; an Explosive ball that hits clears all barrels */
+const aimedSpot=(list,aim,x)=>targetSpot(list,aim,x);
+/* Authority Stars from a Fire ball count double and from an Explosive ball triple */
+const STAR_TIMES={gold:1,fire:2,explosive:3};
 function hitsFor(type,list,hit){
   if(hit===null)return [];
   const present=list.map((b,i)=>b?i:null).filter(i=>i!==null);
@@ -561,7 +563,7 @@ function trajectory(i){
 }
 function drawPath(){
   const line=$('pathline'),on=showPath&&view===0&&!busy&&ready();
-  const hit=on?aimedSpot(board,me.aim,me.x,me.loaded):null;
+  const hit=on?aimedSpot(board,me.aim,me.x):null;
   const route=on&&hit!==null?(me.loaded==='fire'?FIRE_PATH[hit]:[hit]):[];
   line.classList.toggle('visible',on);
   els.forEach(e=>e.classList.toggle('aimed',route.includes(+e.dataset.i)));
@@ -648,7 +650,7 @@ const counted=(n,word)=>`${n} ${word}${n>1?'s':''}`;
    Ordinary gifts are only counted; stars are named; armored rewards are listed below. */
 function report(type,isGreen,won,notes,missed){
   const common=won.filter(w=>!w.from&&w.prize.t!=='star').length,stars=new Map();
-  won.filter(w=>!w.from&&w.prize.t==='star').forEach(w=>stars.set(w.prize.id,(stars.get(w.prize.id)||0)+1));
+  won.filter(w=>!w.from&&w.prize.t==='star').forEach(w=>stars.set(w.prize.id,(stars.get(w.prize.id)||0)+(STAR_TIMES[type]||1)));
   const parts=common?[counted(common,'Gift')]:[];
   stars.forEach((n,id)=>parts.push(counted(n,(STARS[id]||STARS.outline).name)));
   const special=won.filter(w=>w.from);
@@ -718,7 +720,7 @@ async function shoot(isGreen,round){
   const fired=await call('shoot',{ball:type,green:isGreen,round:round||0});
   if(!fired.ok){endShot();banner(fired.error,3000);say(fired.error);return}
   const shotAt=performance.now();
-  const hit=aimedSpot(board,aim,x,type),hitList=hitsFor(type,board,hit),route=hit===null?[]:type==='fire'?FIRE_PATH[hit]:[hit];
+  const hit=aimedSpot(board,aim,x),hitList=hitsFor(type,board,hit),route=hit===null?[]:type==='fire'?FIRE_PATH[hit]:[hit];
   const missed=hit===null;
   const lands=FLIGHT+STEP*Math.max(0,route.length-1)+(type==='fire'&&route.length?260:30);
   post('act',isGreen?'shoots from Cannon with Green Light':'shoots from Cannon');
@@ -877,7 +879,8 @@ function helpSheet(){
    'A ball comes from the right and hits the first barrel in its way: #3, #7 or #10. While #3 is empty it can reach #6 or #2.',
    'Gold ball: #3 takes 3,2,6,7 · #7 takes 7,6,10 · #10 takes 10,7,6 · #2 takes 2,1,5 · #6 takes 6,5,9,8.',
    'Fire ball burns every barrel it flies through: #3: 3,6,9,8 · #7: 7,10,9 · #10: 10,9 · #2: 2,5,8 · #6: 6,9,8.',
-   'Explosive clears every barrel and opens armored barrels at once.',
+   'Explosive clears every barrel and opens armored barrels at once. Aim it like the others: if it flies past the barrels it misses.',
+   'Authority Stars count double with a Fire ball and triple with an Explosive ball.',
    'Armored Barrel: 3 Gold hits, or 1 Fire or Explosive. Gold Armored Barrel: 3 Fire hits, or 1 Explosive.',
    'There is one Silver Star (75 authority). A new one enters at #8 after it is won.',
    'Rewards are saved while the light is red. Keep the game open until it is green again.'

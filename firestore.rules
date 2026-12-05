@@ -738,6 +738,11 @@ service cloud.firestore {
       return {'outline': 1, 'orange': 5, 'lightgold': 25, 'silver': 75, 'darkgold': 375}[id];
     }
 
+    // Authority Stars count double with a Fire ball and triple with an Explosive ball.
+    function cannonStarTimes() {
+      return resource.data.ball == 'explosive' ? 3 : (resource.data.ball == 'fire' ? 2 : 1);
+    }
+
     function cannonGets(prize, item) {
       return request.resource.data[item]
         == resource.data[item] + ((prize.t == 'item' && prize.id == item) ? prize.n : 0);
@@ -747,7 +752,7 @@ service cloud.firestore {
     function cannonPays(prize) {
       let d = request.resource.data;
       return d.paidCoins == (prize.t == 'coin' ? prize.n : 0)
-        && d.paidAuth == (prize.t == 'star' ? cannonStar(prize.id) : 0)
+        && d.paidAuth == (prize.t == 'star' ? cannonStar(prize.id) * cannonStarTimes() : 0)
         && d.paidKnife == ((prize.t == 'item' && prize.id == 'knife') ? prize.n : 0)
         && cannonGets(prize, 'gold')
         && cannonGets(prize, 'fire')
@@ -768,7 +773,7 @@ service cloud.firestore {
         && resource.data.silverLeft == 1
         && d.silverLeft == 0
         && d.claimed == resource.data.claimed + 1
-        && d.paidAuth == 75
+        && d.paidAuth == 75 * cannonStarTimes()
         && d.paidCoins == 0
         && d.paidKnife == 0;
     }
