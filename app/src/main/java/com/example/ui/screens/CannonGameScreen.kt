@@ -129,8 +129,9 @@ fun CannonGameScreen(currentUser: UserEntity, onBack: () -> Unit) {
 
     // The barrels, and the gift pictures they need
     val myGifts = owned.data.orEmpty().groupingBy { it.itemId }.eachCount()
+    val appSettings = rememberLive("cannon_app_config") { viewModel.appConfig.observe() }.data ?: com.example.data.remote.AppConfig()
     val shopPictures = rememberLive("cannon_shop_pics") { viewModel.gameShop.observe() }.data
-    LaunchedEffect(pageReady, config, setupLoaded, shop.data, myGifts.keys, shopPictures) {
+    LaunchedEffect(pageReady, config, setupLoaded, shop.data, myGifts.keys, shopPictures, appSettings) {
         if (!pageReady || !setupLoaded) return@LaunchedEffect
         val items = shop.data.orEmpty().associateBy { it.id }
         val needed = config?.let { c -> (c.barrel + c.armored + c.goldArmored).filter { it.type == "gift" } }
@@ -156,7 +157,7 @@ fun CannonGameScreen(currentUser: UserEntity, onBack: () -> Unit) {
             }
             if (url != null) itemPics.put(id, url)
         }
-        tell("setup(${JSONObject().put("config", configJson(config)).put("gifts", gifts).put("itemPics", itemPics)})")
+        tell("setup(${JSONObject().put("config", configJson(config)).put("gifts", gifts).put("itemPics", itemPics).put("welcome", appSettings.cannonWelcome).put("newcomer", appSettings.newcomerSeconds)})")
     }
 
     // The light is the same for everybody because it follows the server clock

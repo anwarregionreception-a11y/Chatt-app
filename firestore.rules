@@ -1926,6 +1926,13 @@ service cloud.firestore {
       allow write: if isOwner();
     }
 
+    // App Control: maintenance, forced update, banner, game switches. Everybody reads it (even
+    // before login); only the Owner writes it.
+    match /appConfig/{id} {
+      allow read: if true;
+      allow write: if isOwner();
+    }
+
     // Game Items the Owner adds (name, note, price, picture): everybody can see them.
     match /gameShopItems/{itemId} {
       allow read: if signedIn();

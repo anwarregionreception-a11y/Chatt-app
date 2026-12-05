@@ -14,7 +14,8 @@ fun GamesScreen(
     onOpenLottery: () -> Unit,
     onOpenVaults: () -> Unit,
     onOpenCannon: () -> Unit,
-    onOpenGameShop: () -> Unit
+    onOpenGameShop: () -> Unit,
+    closed: Set<String> = emptySet()
 ) {
     ListPage(title = "Games", onBack = onBack) {
         item {
@@ -22,28 +23,28 @@ fun GamesScreen(
                 listOf(
                     ShopBlock(
                         "Spin Game", "\uD83C\uDFA1", null, Color(0xFF3AA8FF),
-                        note = "1 free spin daily", tag = "game_spin"
+                        note = if ("spin" in closed) "Closed for now" else "1 free spin daily", tag = "game_spin"
                     ),
                     ShopBlock(
                         "Crazy Knife", "\uD83D\uDD2A", null, Color(0xFFFF5252),
-                        note = "Win coins", tag = "game_knife"
+                        note = if ("knife" in closed) "Closed for now" else "Win coins", tag = "game_knife"
                     ),
                     ShopBlock(
                         "Lottery", "", null, Color(0xFFFFC94A),
-                        note = "Win up to 500", tag = "game_lottery", art = { LotteryIcon() }
+                        note = if ("lottery" in closed) "Closed for now" else "Win up to 500", tag = "game_lottery", art = { LotteryIcon() }
                     ),
                     ShopBlock(
                         "Aqua Vault", "", null, Color(0xFF00BCD4),
-                        note = "Open vaults, win gifts", tag = "game_vaults",
+                        note = if ("vaults" in closed) "Closed for now" else "Open vaults, win gifts", tag = "game_vaults",
                         art = { VaultPicture(null, androidx.compose.ui.Modifier.fillMaxSize()) }
                     ),
                     ShopBlock(
                         "Cannon", "\uD83D\uDCA3", null, Color(0xFFB07CFF),
-                        note = "Win gifts", tag = "game_cannon"
+                        note = if ("cannon" in closed) "Closed for now" else "Win gifts", tag = "game_cannon"
                     ),
                     ShopBlock(
                         "Game Shop", "\uD83D\uDED2", null, Color(0xFFFFB300),
-                        note = "Balls, Green Light, keys", tag = "game_shop"
+                        note = if ("shop" in closed) "Closed for now" else "Balls, Green Light, keys", tag = "game_shop"
                     )
                 )
             ) { index ->

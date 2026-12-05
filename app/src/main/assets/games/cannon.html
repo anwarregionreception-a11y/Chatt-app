@@ -398,7 +398,7 @@ const GREEN_AFTER=1200;
 /* One light for everybody. It is green, and stays green while nobody shoots. It is red only while a
    shot is on its way (until the gift has left), and for a player who has just arrived: that player
    sees red for the first 30 seconds. */
-const JOIN_RED=window.CANNON_JOIN||30000,SOLO=!!window.CANNON_SOLO;
+let JOIN_RED=window.CANNON_JOIN||30000,welcomed=false;const SOLO=!!window.CANNON_SOLO;
 let clockOffset=0;
 /* a shot is a ticket in a short slot of the server clock; the slot's tickets are drawn together */
 const SLOT=window.CANNON_SLOT||1200,LATE=700;
@@ -864,7 +864,9 @@ function mainMenu(){
 /* ---------- what the app calls ---------- */
 window.cannon={clock(o){clockOffset=+o||0},
   setup(data){
-    config=data.config;Object.assign(gifts,data.gifts||{});Object.assign(itemPics,data.itemPics||{});
+    config=data.config;Object.assign(gifts,data.gifts||{});
+    if(data.newcomer!==undefined&&!window.CANNON_JOIN)JOIN_RED=Math.max(0,Number(data.newcomer)||0)*1000;
+    if(!welcomed){welcomed=true;post('bot',data.welcome||'Welcome to the Cannon game. One light for all players. It is green until a shot is on its way, then red, then green again. When it is green, press ✋, load a ball, aim and fire. If several players fire together, the system draws one of them. A Green Light shot is drawn first.')}Object.assign(itemPics,data.itemPics||{});
     render();
   },
   player(data){
@@ -946,7 +948,6 @@ setInterval(()=>{
   render();
 },300);
 render();
-post('bot','Welcome to the Cannon game. One light for all players. It is green until a shot is on its way, then red, then green again. When it is green, press ✋, load a ball, aim and fire. If several players fire together, the system draws one of them. A Green Light shot is drawn first.');
 call('ready');
 </script>
 </body>

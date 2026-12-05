@@ -121,6 +121,16 @@ fun RaabtaAppRoot(viewModel: RaabtaViewModel) {
     }
 
     val walletCents by viewModel.walletCents.collectAsStateWithLifecycle()
+    val appConfig by produceState(com.example.data.remote.AppConfig()) {
+        viewModel.appConfig.observe().collect { live -> live.data?.let { value = it } }
+    }
+    val myBuild = remember {
+        com.example.data.remote.buildNumberOf(
+            runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull()
+        )
+    }
+    val isOwner = currentUser?.id == AppConstants.OWNER_UID
+    var bannerHidden by remember(appConfig.banner) { mutableStateOf(false) }
 
     CompositionLocalProvider(LocalAppViewModel provides viewModel, LocalCoinCents provides walletCents) {
     if (currentUser != null) KickNoticePopup()
@@ -129,8 +139,65 @@ fun RaabtaAppRoot(viewModel: RaabtaViewModel) {
         contentWindowInsets = WindowInsets(0, 0, 0, 0)
     ) { innerPadding ->
         // The screens end above the keyboard; the window itself must not be pushed up
-        Box(modifier = Modifier.fillMaxSize().padding(innerPadding).imePadding()) {
+        Column(modifier = Modifier.fillMaxSize().padding(innerPadding).imePadding()) {
+        if (appConfig.banner.isNotBlank() && currentUser != null && !bannerHidden) {
+            Surface(color = MaterialTheme.colorScheme.primaryContainer, modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    modifier = Modifier.padding(start = 14.dp, top = 4.dp, bottom = 4.dp, end = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(appConfig.banner, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                    TextButton(onClick = { bannerHidden = true }) { Text("OK") }
+                }
+            }
+        }
+        Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
             when {
+                currentUser != null && !isOwner && appConfig.maintenance -> {
+                    Column(
+                        modifier = Modifier.fillMaxSize().padding(32.dp),
+                        verticalArrangement = Arrangement.Center,
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Text("\uD83D\uDEE0\uFE0F", style = MaterialTheme.typography.displayMedium)
+                        Spacer(Modifier.height(12.dp))
+                        Text("Under maintenance", style = MaterialTheme.typography.titleLarge)
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            appConfig.maintenanceText.ifBlank { "We are improving the app. Please come back soon." },
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                        )
+                    }
+                }
+                currentUser != null && !isOwner && appConfig.minBuild > myBuild -> {
+                    Column(
+                        modifier = Modifier.fillMaxSize().padding(32.dp),
+                        verticalArrangement = Arrangement.Center,
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Text("\u2B07\uFE0F", style = MaterialTheme.typography.displayMedium)
+                        Spacer(Modifier.height(12.dp))
+                        Text("Please update the app", style = MaterialTheme.typography.titleLarge)
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            appConfig.updateText.ifBlank { "A new version is needed to continue." },
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                        )
+                        if (appConfig.updateUrl.isNotBlank()) {
+                            Spacer(Modifier.height(16.dp))
+                            Button(onClick = {
+                                runCatching {
+                                    context.startActivity(
+                                        android.content.Intent(
+                                            android.content.Intent.ACTION_VIEW,
+                                            android.net.Uri.parse(appConfig.updateUrl)
+                                        ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                                    )
+                                }
+                            }) { Text("Download") }
+                        }
+                    }
+                }
                 currentUser == null -> {
                     LoginScreen(
                         authState = authState,
@@ -146,10 +213,11 @@ fun RaabtaAppRoot(viewModel: RaabtaViewModel) {
                 else -> {
                     val user = currentUser!!
                     key(user.id) {
-                        AuthenticatedNavHost(user = user, viewModel = viewModel)
+                        AuthenticatedNavHost(user = user, viewModel = viewModel, config = appConfig)
                     }
                 }
             }
+        }
         }
     }
     }
@@ -159,7 +227,8 @@ fun RaabtaAppRoot(viewModel: RaabtaViewModel) {
 @Composable
 private fun AuthenticatedNavHost(
     user: UserEntity,
-    viewModel: RaabtaViewModel
+    viewModel: RaabtaViewModel,
+    config: com.example.data.remote.AppConfig
 ) {
     val navController = rememberNavController()
     val allUsers by viewModel.allUsers.collectAsStateWithLifecycle()
@@ -454,14 +523,21 @@ private fun AuthenticatedNavHost(
         }
 
         composable(Routes.GAMES) {
+            val closedFor = { key: String -> key in config.closedGames && user.id != AppConstants.OWNER_UID }
+            val open = { key: String, route: String ->
+                if (closedFor(key)) {
+                    viewModel.showMessage(config.gameNotice.ifBlank { "This game is closed for now." })
+                } else navController.navigate(route)
+            }
             GamesScreen(
                 onBack = { navController.popBackStack() },
-                onOpenSpin = { navController.navigate(Routes.SPIN) },
-                onOpenKnife = { navController.navigate(Routes.GAME_KNIFE) },
-                onOpenLottery = { navController.navigate(Routes.GAME_LOTTERY) },
-                onOpenVaults = { navController.navigate(Routes.VAULTS) },
-                onOpenCannon = { navController.navigate(Routes.GAME_CANNON) },
-                onOpenGameShop = { navController.navigate(Routes.GAME_SHOP) }
+                onOpenSpin = { open("spin", Routes.SPIN) },
+                onOpenKnife = { open("knife", Routes.GAME_KNIFE) },
+                onOpenLottery = { open("lottery", Routes.GAME_LOTTERY) },
+                onOpenVaults = { open("vaults", Routes.VAULTS) },
+                onOpenCannon = { open("cannon", Routes.GAME_CANNON) },
+                onOpenGameShop = { open("shop", Routes.GAME_SHOP) },
+                closed = config.closedGames
             )
         }
 
