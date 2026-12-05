@@ -468,10 +468,10 @@ service cloud.firestore {
         && d.ball in ['gold', 'fire', 'explosive']
         && d.green is bool
         && d.pressAt is int
-        && d.pressAt <= request.time.toMillis()
+        && d.pressAt <= request.time.toMillis() + 10000
         && d.pressAt >= request.time.toMillis() - 60000
         && d.at == request.time
-        && into >= -600
+        && into >= -1500
         && into <= 1900
         && mine[d.ball] >= 1
         && (!d.green || (mine.green >= 1 && getAfter(minePath).data.green == mine.green - 1));

@@ -223,7 +223,7 @@ fun CannonGameScreen(currentUser: UserEntity, onBack: () -> Unit) {
             if (prize != null) result.put("prize", prizeJson(prize))
             answer(id, result)
         }.onFailure {
-            answer(id, JSONObject().put("ok", false).put("error", it.message ?: "Something went wrong"))
+            answer(id, JSONObject().put("ok", false).put("error", stepError(it, "saving the gifts")))
         }
     }
 
@@ -284,7 +284,7 @@ fun CannonGameScreen(currentUser: UserEntity, onBack: () -> Unit) {
                 answer(
                     id,
                     JSONObject().put("ok", sent.isSuccess)
-                        .put("error", sent.exceptionOrNull()?.message ?: "")
+                        .put("error", stepError(sent.exceptionOrNull(), "sending the shot"))
                 )
             }
             "draw" -> scope.launch {
@@ -293,15 +293,16 @@ fun CannonGameScreen(currentUser: UserEntity, onBack: () -> Unit) {
                 answer(
                     id,
                     JSONObject().put("ok", draw != null)
-                        .put("error", result.exceptionOrNull()?.message ?: "")
+                        .put("error", stepError(result.exceptionOrNull(), "the draw"))
                         .put("mine", draw?.winner == uid)
                         .put("name", arena.value.firstOrNull { it.uid == draw?.winner }?.name.orEmpty())
                 )
             }
             "shoot" -> scope.launch {
+                val fired = viewModel.cannon.shoot(uid, data.optString("ball"), data.optBoolean("green"), data.optLong("round"))
                 done(
                     id,
-                    viewModel.cannon.shoot(uid, data.optString("ball"), data.optBoolean("green"), data.optLong("round"))
+                    fired.exceptionOrNull()?.let { Result.failure(Exception(stepError(it, "firing"))) } ?: fired
                 )
             }
             "claims" -> scope.launch {
@@ -508,4 +509,11 @@ private fun CannonPage(
 /** Swipes made on the barrel game; the arena moves its camera to the next or previous stop. */
 object ArenaSwipes {
     val flow = kotlinx.coroutines.flow.MutableSharedFlow<Int>(extraBufferCapacity = 4)
+}
+
+
+/** The same message, but a refused write also says which step it was, so a problem can be found quickly. */
+private fun stepError(e: Throwable?, step: String): String {
+    val message = e?.message ?: return ""
+    return if (message.startsWith("Permission denied")) "$message (while $step)" else message
 }
