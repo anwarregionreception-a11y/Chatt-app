@@ -39,6 +39,9 @@ import com.example.domain.VaultRules
 import com.rabbta.chatapp.v1.R
 import kotlinx.coroutines.delay
 
+/** The pictures of the Game Shop items (keys, cannon balls), by item id. */
+val LocalShopImages = androidx.compose.runtime.compositionLocalOf<Map<String, ByteArray?>> { emptyMap() }
+
 private val VaultGold = Color(0xFFFFD76A)
 private val VaultPanel = Color(0xFF1E2438)
 
@@ -69,6 +72,11 @@ private fun emojiOf(kind: String): String = when (kind) {
     VaultRules.SKELETON -> "\uD83D\uDDDD\uFE0F"
     VaultRules.DIAMOND -> "\uD83D\uDC8E"
     VaultRules.NONE -> "\uD83E\uDDF8"
+    VaultRules.GOLD -> "\uD83D\uDFE1"
+    VaultRules.FIRE -> "\uD83D\uDD25"
+    VaultRules.EXPLOSIVE -> "\uD83D\uDCA5"
+    VaultRules.GREEN -> "\uD83D\uDEA6"
+    VaultRules.SPIN -> "\uD83C\uDFA1"
     else -> "\uD83C\uDF81"
 }
 
@@ -77,6 +85,11 @@ fun prizeName(prize: VaultPrize, gifts: List<Gift>): String = when (prize.kind) 
     VaultRules.KNIFE -> "${prize.amount} Knife token"
     VaultRules.SKELETON -> "${prize.amount} Skeleton Key"
     VaultRules.DIAMOND -> "${prize.amount} Diamond Key"
+    VaultRules.GOLD -> "${prize.amount} Gold Cannon Ball"
+    VaultRules.FIRE -> "${prize.amount} Fire Cannon Ball"
+    VaultRules.EXPLOSIVE -> "${prize.amount} Explosive Cannon Ball"
+    VaultRules.GREEN -> "${prize.amount} Green Light"
+    VaultRules.SPIN -> "${prize.amount} Spin token"
     VaultRules.GIFT -> gifts.firstOrNull { it.id == prize.itemId }?.name ?: "Gift"
     else -> "Nothing (plush toy)"
 }
@@ -96,7 +109,9 @@ fun PrizeChip(prize: VaultPrize, gifts: List<Gift>, size: androidx.compose.ui.un
             val gift = gifts.firstOrNull { it.id == prize.itemId }
             GiftPicture(prize.itemId, gift?.image, gift?.name.orEmpty(), Modifier.size(size - 8.dp))
         } else {
-            Text(emojiOf(prize.kind), fontSize = (size.value * 0.5f).sp)
+            val picture = LocalShopImages.current[prize.kind]
+            if (picture != null) GiftPicture("shop_${prize.kind}", picture, prize.kind, Modifier.size(size - 8.dp))
+            else Text(emojiOf(prize.kind), fontSize = (size.value * 0.5f).sp)
         }
         if (prize.kind != VaultRules.GIFT && prize.amount > 1L) {
             Text(
@@ -370,6 +385,7 @@ fun GameItemsSection(uid: String) {
     val knife = rememberLive(uid) { viewModel.knife.observe(uid) }.data ?: KnifeState()
     val stock = rememberLive(uid) { viewModel.gameShop.observeStock(uid) }.data.orEmpty()
     val cannon = rememberLive(uid) { viewModel.cannon.observe(uid) }.data?.value
+    val spinTokens = rememberLive(uid) { viewModel.community.observeSpinTokens(uid) }.data ?: 0L
     var open by remember { mutableStateOf(false) }
 
     val items = catalog?.items ?: com.example.data.remote.GameShop.ITEMS
@@ -383,6 +399,8 @@ fun GameItemsSection(uid: String) {
         Triple(item, catalog?.entries?.get(item.id)?.image, count)
     } + Triple(
         com.example.data.remote.GameShopItem("knife", "Knife token", "", false), null, knife.tokens
+    ) + Triple(
+        com.example.data.remote.GameShopItem("spin", "Spin token", "", false), null, spinTokens
     )
     val total = rows.sumOf { it.third }
     SectionCard {
@@ -417,6 +435,7 @@ private fun infoEmoji(id: String) = when (id) {
     "skeleton" -> "\uD83D\uDDDD\uFE0F"
     "diamond" -> "\uD83D\uDC8E"
     "knife" -> "\uD83D\uDD2A"
+    "spin" -> "\uD83C\uDFA1"
     else -> "\uD83C\uDF81"
 }
 

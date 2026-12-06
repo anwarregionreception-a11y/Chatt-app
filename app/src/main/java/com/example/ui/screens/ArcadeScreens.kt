@@ -5,6 +5,10 @@ package com.example.ui.screens
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -41,6 +45,10 @@ import com.example.data.remote.VaultPlay
 import com.example.data.remote.VaultPrize
 import com.example.domain.VaultRules
 import kotlin.math.roundToLong
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.sin
 import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 
@@ -61,6 +69,67 @@ private fun mix(a: Float, b: Float, t: Float) = a + (b - a) * t
 
 private fun winPercent(v: VaultInfo): Int =
     if (v.prizes.isEmpty()) 0 else v.prizes.count { it.kind != VaultRules.NONE } * 100 / v.prizes.size
+
+// ------------------------------------------------------------------------------------ Effects
+
+/** Chasing bulbs round the edge of a machine. */
+@Composable
+private fun CabinetLights(modifier: Modifier, on: Color, off: Color) {
+    val t by rememberInfiniteTransition(label = "lights").animateFloat(
+        0f, 1f, infiniteRepeatable(tween(1400, easing = LinearEasing)), label = "t"
+    )
+    Canvas(modifier) {
+        val r = 3.dp.toPx()
+        val gap = 18.dp.toPx()
+        val m = 7.dp.toPx()
+        val w = size.width - 2 * m
+        val h = size.height - 2 * m
+        val n = (2 * (w + h) / gap).toInt()
+        for (i in 0 until n) {
+            val d = i * gap
+            val p = when {
+                d < w -> Offset(m + d, m)
+                d < w + h -> Offset(m + w, m + (d - w))
+                d < 2 * w + h -> Offset(m + w - (d - w - h), m + h)
+                else -> Offset(m, m + h - (d - 2 * w - h))
+            }
+            val lit = ((i - (t * n).toInt()) % 3 + 3) % 3 == 0
+            drawCircle(if (lit) on else off.copy(alpha = 0.35f), if (lit) r * 1.25f else r, p)
+        }
+    }
+}
+
+/** Slowly twinkling stars for the background. */
+@Composable
+private fun Twinkles(modifier: Modifier, count: Int = 26) {
+    val t by rememberInfiniteTransition(label = "stars").animateFloat(
+        0f, (2 * PI).toFloat(), infiniteRepeatable(tween(3200, easing = LinearEasing)), label = "s"
+    )
+    Canvas(modifier) {
+        for (i in 0 until count) {
+            val x = ((i * 53) % 97) / 97f * size.width
+            val y = ((i * 31) % 89) / 89f * size.height
+            val a = 0.15f + 0.6f * (0.5f + 0.5f * sin(t + i))
+            drawCircle(Color.White.copy(alpha = a), (0.6f + (i % 3) * 0.5f).dp.toPx(), Offset(x, y))
+        }
+    }
+}
+
+/** A burst of coloured paper; [progress] runs from 0 to 1. */
+@Composable
+private fun Confetti(progress: Float, modifier: Modifier) {
+    if (progress <= 0f || progress >= 1f) return
+    val colors = listOf(Color(0xFFFFD76A), Color(0xFFEC407A), Color(0xFF4FC3F7), Color(0xFF66BB6A), Color(0xFFFF7043))
+    Canvas(modifier) {
+        for (i in 0 until 44) {
+            val angle = ((i * 137.5f) % 360f) * (PI / 180.0)
+            val speed = (110f + (i * 37) % 190) * density
+            val x = size.width / 2 + cos(angle).toFloat() * speed * progress
+            val y = size.height * 0.4f + sin(angle).toFloat() * speed * progress * 0.8f + 380f * density * progress * progress
+            drawCircle(colors[i % 5].copy(alpha = 1f - progress), (2.5f + (i % 3) * 1.5f).dp.toPx(), Offset(x, y))
+        }
+    }
+}
 
 // ------------------------------------------------------------------------------------ Lobby
 
@@ -201,6 +270,17 @@ fun ClawScreen(id: String, onBack: () -> Unit) {
     var releasedCx by remember { mutableFloatStateOf(0f) }
     var releasedTop by remember { mutableFloatStateOf(0f) }
     var widthDp by remember { mutableFloatStateOf(340f) }
+    val confetti = remember { Animatable(0f) }
+    val bob by rememberInfiniteTransition(label = "bob").animateFloat(
+        0f, (2 * PI).toFloat(), infiniteRepeatable(tween(2600, easing = LinearEasing)), label = "b"
+    )
+    LaunchedEffect(result) {
+        val r = result
+        if (r != null && r.kind != VaultRules.NONE) {
+            confetti.snapTo(0f)
+            confetti.animateTo(1f, tween(1500, easing = LinearEasing))
+        }
+    }
 
     val ready = play != null && !play.claimed && play.vaultId == id
     val otherPending = play != null && !play.claimed && play.vaultId != id
@@ -262,7 +342,7 @@ fun ClawScreen(id: String, onBack: () -> Unit) {
                 Modifier
                     .fillMaxWidth().height(CAB_H.dp)
                     .clip(RoundedCornerShape(20.dp))
-                    .background(Brush.verticalGradient(listOf(Color(0xFF3A2355), Color(0xFF1B1030))))
+                    .background(Brush.verticalGradient(listOf(Color(0xFF55307F), Color(0xFF2A1646), Color(0xFF120A22))))
                     .border(2.dp, Color(0xFFEC407A), RoundedCornerShape(20.dp))
                     .pointerInput(steer) {
                         if (steer) detectTapGestures { pos ->
@@ -279,6 +359,11 @@ fun ClawScreen(id: String, onBack: () -> Unit) {
             ) {
                 val w = maxWidth.value
                 LaunchedEffect(w) { widthDp = w }
+                Twinkles(Modifier.fillMaxSize())
+                Box(
+                    Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(12.dp)
+                        .background(Brush.horizontalGradient(listOf(Color(0xFFEC407A), Color(0xFFFFD76A), Color(0xFFEC407A))))
+                )
                 Box(
                     Modifier
                         .offset(x = 6.dp, y = (CAB_H - 64f).dp)
@@ -300,7 +385,7 @@ fun ClawScreen(id: String, onBack: () -> Unit) {
                                     cx = releasedCx
                                     top = mix(releasedTop, itemCenterY(i, n) - ITEM / 2, dropFall.value)
                                 }
-                                else -> { cx = itemCx(i, n, w); top = itemCenterY(i, n) - ITEM / 2 }
+                                else -> { cx = itemCx(i, n, w); top = itemCenterY(i, n) - ITEM / 2 + 2.5f * sin(bob + i) }
                             }
                             IntOffset((cx - ITEM / 2).dp.roundToPx(), top.dp.roundToPx())
                         }
@@ -323,6 +408,13 @@ fun ClawScreen(id: String, onBack: () -> Unit) {
                         drawLine(Color(0xFFE0E0E0), mid, tip, 4.dp.toPx(), StrokeCap.Round)
                     }
                 }
+                Box(
+                    Modifier.fillMaxSize().background(
+                        Brush.linearGradient(listOf(Color(0x22FFFFFF), Color.Transparent, Color.Transparent, Color(0x11FFFFFF)))
+                    )
+                )
+                CabinetLights(Modifier.fillMaxSize(), Color(0xFFFFD76A), Color(0xFFEC407A))
+                Confetti(confetti.value, Modifier.fillMaxSize())
             }
         }
         item {
@@ -397,6 +489,17 @@ fun HoopScreen(id: String, onBack: () -> Unit) {
     var ballScale by remember { mutableFloatStateOf(1f) }
     var ballRot by remember { mutableFloatStateOf(0f) }
     var widthDp by remember { mutableFloatStateOf(340f) }
+    val confetti = remember { Animatable(0f) }
+    val idle by rememberInfiniteTransition(label = "idle").animateFloat(
+        0f, (2 * PI).toFloat(), infiniteRepeatable(tween(1500, easing = LinearEasing)), label = "i"
+    )
+    LaunchedEffect(result) {
+        val r = result
+        if (r != null && r.kind != VaultRules.NONE) {
+            confetti.snapTo(0f)
+            confetti.animateTo(1f, tween(1500, easing = LinearEasing))
+        }
+    }
 
     val ready = play != null && !play.claimed && play.vaultId == id
     val otherPending = play != null && !play.claimed && play.vaultId != id
@@ -470,7 +573,7 @@ fun HoopScreen(id: String, onBack: () -> Unit) {
                 Modifier
                     .fillMaxWidth().height(HOOP_H.dp)
                     .clip(RoundedCornerShape(20.dp))
-                    .background(Brush.verticalGradient(listOf(Color(0xFF1C2B4A), Color(0xFF0E1526))))
+                    .background(Brush.verticalGradient(listOf(Color(0xFF3B2A7A), Color(0xFF1C2B4A), Color(0xFF0E1526))))
                     .border(2.dp, Color(0xFFFF7043), RoundedCornerShape(20.dp))
                     .pointerInput(steer) {
                         if (steer) {
@@ -486,8 +589,21 @@ fun HoopScreen(id: String, onBack: () -> Unit) {
                 val w = maxWidth.value
                 LaunchedEffect(w) { widthDp = w }
                 val hx = w / 2f
+                Twinkles(Modifier.fillMaxSize(), 34)
                 Canvas(Modifier.fillMaxSize()) {
                     val cx = hx.dp.toPx()
+                    val floorTop = size.height - 44.dp.toPx()
+                    drawRect(
+                        Brush.verticalGradient(listOf(Color(0xFFC98443), Color(0xFF7A4A24)), floorTop, size.height),
+                        Offset(0f, floorTop), Size(size.width, 44.dp.toPx())
+                    )
+                    drawLine(Color(0x88FFFFFF), Offset(0f, floorTop), Offset(size.width, floorTop), 2.dp.toPx())
+                    drawOval(Color(0x55000000), Offset(cx - 22.dp.toPx(), size.height - 26.dp.toPx()), Size(44.dp.toPx() * (1f - 0.2f * abs(sin(idle))), 8.dp.toPx()))
+                    val pulse = 0.65f + 0.35f * sin(idle)
+                    drawCircle(
+                        Brush.radialGradient(listOf(Color(0x66FF7043).copy(alpha = 0.4f * pulse), Color.Transparent), Offset(cx, HOOP_Y.dp.toPx()), 100.dp.toPx()),
+                        100.dp.toPx(), Offset(cx, HOOP_Y.dp.toPx())
+                    )
                     val board = Color(0xFFECEFF1)
                     drawRect(board, Offset(cx - 62.dp.toPx(), 34.dp.toPx()), Size(124.dp.toPx(), 78.dp.toPx()))
                     drawRect(Color(0xFFFF7043), Offset(cx - 22.dp.toPx(), 72.dp.toPx()), Size(44.dp.toPx(), 34.dp.toPx()), style = androidx.compose.ui.graphics.drawscope.Stroke(3.dp.toPx()))
@@ -507,7 +623,7 @@ fun HoopScreen(id: String, onBack: () -> Unit) {
                     Modifier
                         .offset {
                             val cx = if (flying) ballCx else hx
-                            val cy = if (flying) ballCy else HOOP_H - 60f
+                            val cy = if (flying) ballCy else HOOP_H - 60f - 10f * abs(sin(idle))
                             IntOffset((cx - BALL / 2).dp.roundToPx(), (cy - BALL / 2).dp.roundToPx())
                         }
                         .size(BALL.dp)
@@ -525,10 +641,12 @@ fun HoopScreen(id: String, onBack: () -> Unit) {
                         style = androidx.compose.ui.graphics.drawscope.Stroke(4.dp.toPx())
                     )
                 }
+                CabinetLights(Modifier.fillMaxSize(), Color(0xFFFFD76A), Color(0xFFFF7043))
+                Confetti(confetti.value, Modifier.fillMaxSize())
                 if (!flying) {
                     Text(
-                        if (ready) "Swipe up to shoot" else "Press Play first",
-                        color = Color.White.copy(alpha = 0.8f), fontSize = 13.sp,
+                        if (ready) "\u2B06 Swipe up to shoot" else "Press Play first",
+                        color = Color.White.copy(alpha = if (ready) 0.55f + 0.45f * sin(idle * 2f) else 0.8f), fontSize = 14.sp,
                         modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 6.dp)
                     )
                 }

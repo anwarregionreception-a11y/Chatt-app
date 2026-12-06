@@ -474,11 +474,22 @@ class CloudCommunityService {
         }
 
     /** Spins (or finishes an interrupted spin) and adds the reward to the wallet. */
-    suspend fun spin(uid: String): Result<Int> = timed {
+    fun observeSpinTokens(uid: String): Flow<Live<Long>> =
+        db.collection("spinTokens").document(uid).live { it.getLong("count") ?: 0L }
+
+    suspend fun spin(uid: String, useToken: Boolean = false): Result<Int> = timed {
         val document = db.collection("spins").document(uid)
         var current = document.get(Source.SERVER).await()
         val unfinished = current.exists() && current.getBoolean("claimed") == false
-        if (!unfinished) {
+        if (!unfinished && useToken) {
+            val tokens = db.collection("spinTokens").document(uid)
+            check((tokens.get(Source.SERVER).await().getLong("count") ?: 0L) >= 1L) { "You have no spin token" }
+            db.runBatch { batch ->
+                batch.set(document, mapOf("lastSpin" to FieldValue.serverTimestamp(), "claimed" to false))
+                batch.update(tokens, "count", FieldValue.increment(-1L))
+            }.await()
+            current = document.get(Source.SERVER).await()
+        } else if (!unfinished) {
             val last = current.getTimestamp("lastSpin")?.toDate()?.time
             check(last == null || System.currentTimeMillis() >= last + SpinReward.COOLDOWN_MS) {
                 "Spin again after 24 hours"

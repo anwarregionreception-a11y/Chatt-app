@@ -1,7 +1,10 @@
 package com.example.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -36,7 +39,7 @@ import com.example.domain.UserNames
 fun LoginScreen(
     authState: AuthUiState,
     onLogin: (String, String) -> Unit,
-    onRegister: (String, String, String, String, Boolean) -> Unit,
+    onRegister: (String, String, String, String, Boolean, Int) -> Unit,
     savedAccounts: List<SavedAccount>,
     onSelectAccount: (String) -> Unit,
     onForgotPassword: (String) -> Unit,
@@ -340,6 +343,7 @@ fun LoginScreen(
         // Set once the person types an ID of their own; suggestions stop then
         var ownId by remember { mutableStateOf(false) }
         var another by remember { mutableIntStateOf(0) }
+        var costume by remember { mutableIntStateOf(0) }
         val viewModel = LocalAppViewModel.current
         val base = UserIds.suggestionBase(email, name)
 
@@ -418,6 +422,29 @@ fun LoginScreen(
                         },
                         enabled = base.isNotEmpty()
                     ) { Text("Suggest another User ID") }
+                    Text("Choose your free costume", style = MaterialTheme.typography.titleSmall)
+                    Text(
+                        "It is free and cannot be changed later. You can also skip it and choose it later in Avatar.",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        for (number in 1..com.example.domain.AvatarLooks.COUNT) {
+                            val picked = costume == number
+                            Card(
+                                modifier = Modifier.width(78.dp).clickable { costume = if (picked) 0 else number },
+                                shape = RoundedCornerShape(14.dp),
+                                border = BorderStroke(if (picked) 3.dp else 1.dp, if (picked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline)
+                            ) {
+                                AvatarImage(
+                                    com.example.domain.AvatarLooks.builtin(number), "", "Costume $number",
+                                    Modifier.padding(4.dp).fillMaxWidth().height(110.dp)
+                                )
+                            }
+                        }
+                    }
                     OutlinedTextField(
                         value = regPass,
                         onValueChange = { regPass = it },
@@ -431,7 +458,7 @@ fun LoginScreen(
             confirmButton = {
                 Button(
                     onClick = {
-                        onRegister(name, userId, email, regPass, idLogin)
+                        onRegister(name, userId, email, regPass, idLogin, costume)
                         showRegisterDialog = false
                     },
                     enabled = userIdFree && UserNames.problem(name) == null && regPass.isNotEmpty(),

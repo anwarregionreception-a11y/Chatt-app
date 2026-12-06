@@ -69,7 +69,9 @@ class CloudAdminService {
     suspend fun changeItem(uid: String, item: String, amount: Long): Result<String> = cloudCall {
         require(amount != 0L) { "Enter an amount" }
         withTimeout(CLOUD_TIMEOUT_MS) {
+            val field = if (item == "spin") "count" else item
             val ref = when {
+                item == "spin" -> db.collection("spinTokens").document(uid)
                 item in GameShop.CANNON_ITEMS -> db.collection("cannon").document(uid)
                 item == "skeleton" || item == "diamond" -> db.collection("gameItems").document(uid)
                 else -> db.collection("gameStock").document(uid)
@@ -78,10 +80,10 @@ class CloudAdminService {
             db.runTransaction { transaction ->
                 val now = transaction.get(ref)
                 check(now.exists() || !builtIn) { "This user has not opened that game yet" }
-                val count = (now.getLong(item) ?: 0L) + amount
+                val count = (now.getLong(field) ?: 0L) + amount
                 check(count >= 0L) { "That would go below zero" }
-                if (now.exists()) transaction.update(ref, item, count)
-                else transaction.set(ref, mapOf(item to count), SetOptions.merge())
+                if (now.exists()) transaction.update(ref, field, count)
+                else transaction.set(ref, mapOf(field to count), SetOptions.merge())
                 "Now $count"
             }.await()
         }

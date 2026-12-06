@@ -25,6 +25,12 @@ object VaultRules {
     const val KNIFE = "knife"
     const val GIFT = "gift"
     const val NONE = "none"
+    const val SPIN = "spin"
+    const val GOLD = "gold"
+    const val FIRE = "fire"
+    const val EXPLOSIVE = "explosive"
+    const val GREEN = "green"
+    val BALLS = listOf("gold", "fire", "explosive", "green")
 
     fun slotId(number: Int): String = "v" + number.toString().padStart(2, '0')
 

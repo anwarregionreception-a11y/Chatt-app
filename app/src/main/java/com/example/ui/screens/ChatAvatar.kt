@@ -32,8 +32,8 @@ fun ChatAvatar(uid: String, name: String, modifier: Modifier = Modifier) {
     val top = AuthorityEngine.coinsToBadges(card?.authority ?: 0L).firstOrNull()?.badge
     Box(modifier = modifier.size(44.dp)) {
         Box(modifier = Modifier.matchParentSize().clip(CircleShape).background(Color(0x33FFFFFF))) {
-            // The whole figure is drawn larger than the circle, so that the head and shoulders show
-            AvatarImage(look, uid, name, Modifier.requiredSize(118.dp).align(Alignment.TopCenter).offset(y = 2.dp))
+            // The figure is drawn much larger than the circle, so that only the head shows
+            AvatarImage(look, uid, name, Modifier.requiredSize(138.dp).align(Alignment.TopCenter).offset(y = 3.dp))
         }
         if (top != null) {
             GemPicture(top, Modifier.align(Alignment.BottomEnd).offset(x = 3.dp, y = 3.dp).size(20.dp))

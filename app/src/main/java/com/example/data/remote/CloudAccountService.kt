@@ -69,6 +69,18 @@ class CloudAccountService {
 
     // --- User IDs ---
 
+    private val idCache = java.util.concurrent.ConcurrentHashMap<String, String>()
+
+    /** The User ID (the username) of an account, read once and remembered. "" when it is not known. */
+    suspend fun userIdOf(uid: String): String {
+        idCache[uid]?.let { return it }
+        val found = try {
+            withTimeout(CLOUD_TIMEOUT_MS) { users.document(uid).get().await().getString("userId").orEmpty() }
+        } catch (e: Exception) { "" }
+        if (found.isNotBlank()) idCache[uid] = found
+        return found
+    }
+
     suspend fun findUserId(id: String): Result<UserIdRecord?> = cloudCall {
         withTimeout(CLOUD_TIMEOUT_MS) {
             val doc = db.collection("userids").document(id).get().await()

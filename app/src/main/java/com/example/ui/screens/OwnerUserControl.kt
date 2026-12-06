@@ -19,7 +19,7 @@ fun UserControlDialog(person: PresenceUser, onClose: () -> Unit) {
     val scope = rememberCoroutineScope()
     val me by viewModel.currentUser.collectAsState()
     val catalog = rememberLive("controlCatalog") { viewModel.gameShop.observeCatalog() }.data
-    val items = catalog?.items ?: GameShop.ITEMS
+    val items = (catalog?.items ?: GameShop.ITEMS) + com.example.data.remote.GameShopItem("spin", "Spin token", "Wheel spin without waiting")
     var coins by remember { mutableStateOf("") }
     var authority by remember { mutableStateOf("") }
     var item by remember { mutableStateOf("gold") }

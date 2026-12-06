@@ -30,6 +30,7 @@ fun SpinScreen(currentUser: UserEntity, onBack: () -> Unit) {
     val live = rememberLive(uid) { viewModel.community.observeSpin(uid) }
     val status = live.data?.value
     val knife = rememberLive(uid) { viewModel.knife.observe(uid) }.data ?: KnifeState()
+    val tokens = rememberLive(uid) { viewModel.community.observeSpinTokens(uid) }.data ?: 0L
     val scope = rememberCoroutineScope()
 
     var spinning by remember { mutableStateOf(false) }
@@ -45,7 +46,8 @@ fun SpinScreen(currentUser: UserEntity, onBack: () -> Unit) {
     }
     val waitMs = status?.let { it.lastSpin + SpinReward.COOLDOWN_MS - now } ?: 0L
     val unfinished = status != null && !status.claimed
-    val canSpin = live.data != null && (waitMs <= 0 || unfinished) && !spinning
+    val useToken = waitMs > 0 && !unfinished && tokens > 0
+    val canSpin = live.data != null && (waitMs <= 0 || unfinished || tokens > 0) && !spinning
 
     ListPage(title = "Spin Game", onBack = onBack) {
         item {
@@ -71,6 +73,7 @@ fun SpinScreen(currentUser: UserEntity, onBack: () -> Unit) {
                     val seconds = waitMs / 1000
                     val label = when {
                         spinning -> "Spinning..."
+                        useToken -> "SPIN with a token"
                         waitMs > 0 && !unfinished ->
                             "Next spin in %02d:%02d:%02d".format(seconds / 3600, seconds % 3600 / 60, seconds % 60)
                         else -> "SPIN"
@@ -79,7 +82,7 @@ fun SpinScreen(currentUser: UserEntity, onBack: () -> Unit) {
                         spinning = true
                         result = null
                         scope.launch {
-                            viewModel.community.spin(uid)
+                            viewModel.community.spin(uid, useToken)
                                 .onSuccess { slot ->
                                     val reward = SpinReward.WHEEL[slot]
                                     // Slice `slot` sits slot x 60 degrees clockwise from the top,
@@ -98,6 +101,7 @@ fun SpinScreen(currentUser: UserEntity, onBack: () -> Unit) {
                             spinning = false
                         }
                     }
+                    Text("Spin tokens: $tokens (a token gives a spin without waiting)", color = Color.White.copy(alpha = 0.8f), style = MaterialTheme.typography.bodySmall)
                     Text("One free spin every 24 hours", color = Color.White.copy(alpha = 0.6f), style = MaterialTheme.typography.bodySmall)
                 }
             }

@@ -141,7 +141,12 @@ fun RaabtaAppRoot(viewModel: RaabtaViewModel) {
     val isOwner = currentUser?.id == AppConstants.OWNER_UID
     var bannerHidden by remember(appConfig.banner) { mutableStateOf(false) }
 
-    CompositionLocalProvider(LocalAppViewModel provides viewModel, LocalCoinCents provides walletCents) {
+    val shopImages by produceState<Map<String, ByteArray?>>(emptyMap(), currentUser?.id) {
+        if (currentUser != null) {
+            viewModel.gameShop.observe().collect { live -> live.data?.let { map -> value = map.mapValues { it.value.image } } }
+        }
+    }
+    CompositionLocalProvider(LocalAppViewModel provides viewModel, LocalCoinCents provides walletCents, LocalShopImages provides shopImages) {
     if (currentUser != null) KickNoticePopup()
     Scaffold(
         snackbarHost = { SnackbarHost(snackbarHostState, Modifier.imePadding()) },
@@ -211,7 +216,7 @@ fun RaabtaAppRoot(viewModel: RaabtaViewModel) {
                     LoginScreen(
                         authState = authState,
                         onLogin = viewModel::login,
-                        onRegister = viewModel::register,
+                        onRegister = { n, i, e, p, l, a -> viewModel.register(n, i, e, p, l, a) },
                         savedAccounts = savedAccounts,
                         onSelectAccount = viewModel::switchAccount,
                         onForgotPassword = viewModel::requestForgotPassword,

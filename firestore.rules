@@ -345,7 +345,39 @@ service cloud.firestore {
              && request.resource.data.claimed == false)
             || (request.resource.data.lastSpin == resource.data.lastSpin
                 && resource.data.claimed == false
-                && request.resource.data.claimed == true));
+                && request.resource.data.claimed == true)
+            || (resource.data.claimed == true
+                && request.resource.data.lastSpin == request.time
+                && request.resource.data.claimed == false
+                && getAfter(/databases/$(database)/documents/spinTokens/$(userId)).data.count
+                   == get(/databases/$(database)/documents/spinTokens/$(userId)).data.count - 1));
+    }
+
+    // Spin tokens: a spin without waiting 24 hours. Won as a vault / Claw / Basketball prize,
+    // or given by the Owner. One is used up in the same write that starts the spin.
+    match /spinTokens/{userId} {
+      allow read: if isSelf(userId) || isOwner();
+      allow create: if isOwner()
+        || (isSelf(userId) && request.resource.data.keys().hasOnly(['count']) && request.resource.data.count == 0);
+      allow update: if isOwner()
+        || (isSelf(userId) && request.resource.data.keys().hasOnly(['count'])
+            && (spinTokenWon(userId) || spinTokenUsed(userId)));
+    }
+
+    function spinTokenWon(userId) {
+      let after = getAfter(/databases/$(database)/documents/vaultPlays/$(userId)).data;
+      return existsAfter(/databases/$(database)/documents/vaultPlays/$(userId))
+        && get(/databases/$(database)/documents/vaultPlays/$(userId)).data.claimed == false
+        && after.claimed == true
+        && after.kind == 'spin'
+        && request.resource.data.count == resource.data.count + after.amount;
+    }
+
+    function spinTokenUsed(userId) {
+      return existsAfter(/databases/$(database)/documents/spins/$(userId))
+        && getAfter(/databases/$(database)/documents/spins/$(userId)).data.lastSpin == request.time
+        && getAfter(/databases/$(database)/documents/spins/$(userId)).data.claimed == false
+        && request.resource.data.count == resource.data.count - 1;
     }
 
     // ---------------------------------------------------------------- Crazy Knife
@@ -539,7 +571,20 @@ service cloud.firestore {
       allow update: if isOwner()
         || (isSelf(userId)
             && ((request.resource.data.get('bought', '') == 'daily' && cannonDaily(userId))
+                || (request.resource.data.get('bought', '') == 'vault' && cannonVaultWon(userId))
                 || cannonBought() || cannonShot() || cannonGreenSpent(userId) || cannonCracked() || cannonBroken() || cannonSilverBroken()));
+    }
+
+    // A Cannon ball won as a vault / Claw / Basketball prize: the verified amount, added once.
+    function cannonVaultWon(userId) {
+      let changed = request.resource.data.diff(resource.data).affectedKeys();
+      let after = getAfter(/databases/$(database)/documents/vaultPlays/$(userId)).data;
+      return existsAfter(/databases/$(database)/documents/vaultPlays/$(userId))
+        && get(/databases/$(database)/documents/vaultPlays/$(userId)).data.claimed == false
+        && after.claimed == true
+        && after.kind in ['gold', 'fire', 'explosive', 'green']
+        && changed.hasOnly([after.kind, 'bought'])
+        && request.resource.data[after.kind] == resource.data[after.kind] + after.amount;
     }
 
     function cannonNew() {

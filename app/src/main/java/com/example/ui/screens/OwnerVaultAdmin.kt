@@ -70,7 +70,12 @@ private val KindChoices = listOf(
     VaultRules.AUTHORITY to "Authority",
     VaultRules.KNIFE to "Knife token",
     VaultRules.SKELETON to "Skeleton Key",
-    VaultRules.DIAMOND to "Diamond Key"
+    VaultRules.DIAMOND to "Diamond Key",
+    VaultRules.GOLD to "Gold Cannon Ball",
+    VaultRules.FIRE to "Fire Cannon Ball",
+    VaultRules.EXPLOSIVE to "Explosive Cannon Ball",
+    VaultRules.GREEN to "Green Light",
+    VaultRules.SPIN to "Spin token"
 )
 
 /**

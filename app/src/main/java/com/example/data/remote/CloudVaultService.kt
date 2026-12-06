@@ -126,6 +126,8 @@ class CloudVaultService {
             // The record that the prize is added to must exist before the claim
             if (kind == VaultRules.SKELETON || kind == VaultRules.DIAMOND) ensureKeys(uid)
             if (kind == VaultRules.KNIFE) ensureKnife(uid)
+            if (kind in VaultRules.BALLS) ensureCannon(uid)
+            if (kind == VaultRules.SPIN) ensureSpinTokens(uid)
 
             val giftDoc = if (kind == VaultRules.GIFT) db.collection("ownedGifts").document().id else ""
             db.runTransaction { transaction ->
@@ -136,6 +138,8 @@ class CloudVaultService {
                 val walletDoc = if (kind == VaultRules.AUTHORITY) transaction.get(wallet) else null
                 val knifeDoc = if (kind == VaultRules.KNIFE) transaction.get(db.collection("knife").document(uid)) else null
                 val keyDoc = if (kind == VaultRules.SKELETON || kind == VaultRules.DIAMOND) transaction.get(keys(uid)) else null
+                val cannonDoc = if (kind in VaultRules.BALLS) transaction.get(db.collection("cannon").document(uid)) else null
+                val spinDoc = if (kind == VaultRules.SPIN) transaction.get(db.collection("spinTokens").document(uid)) else null
                 val giftInfo = if (kind == VaultRules.GIFT) transaction.get(db.collection("gifts").document(itemId)) else null
 
                 transaction.update(
@@ -148,6 +152,13 @@ class CloudVaultService {
                     )
                     VaultRules.KNIFE -> transaction.update(
                         db.collection("knife").document(uid), "tokens", (knifeDoc?.getLong("tokens") ?: 0L) + amount
+                    )
+                    VaultRules.GOLD, VaultRules.FIRE, VaultRules.EXPLOSIVE, VaultRules.GREEN -> transaction.update(
+                        db.collection("cannon").document(uid),
+                        mapOf(kind to (cannonDoc?.getLong(kind) ?: 0L) + amount, "bought" to "vault")
+                    )
+                    VaultRules.SPIN -> transaction.update(
+                        db.collection("spinTokens").document(uid), "count", (spinDoc?.getLong("count") ?: 0L) + amount
                     )
                     VaultRules.SKELETON, VaultRules.DIAMOND -> transaction.update(
                         keys(uid), kind, (keyDoc?.getLong(kind) ?: 0L) + amount
@@ -173,6 +184,24 @@ class CloudVaultService {
         if (!keys(uid).get(Source.SERVER).await().exists()) {
             keys(uid).set(mapOf("skeleton" to 0L, "diamond" to 0L)).await()
         }
+    }
+
+    private suspend fun ensureCannon(uid: String) {
+        val ref = db.collection("cannon").document(uid)
+        if (!ref.get(Source.SERVER).await().exists()) {
+            val zero = listOf(
+                "gold", "fire", "explosive", "green", "buys", "shots", "claimed", "qty", "left", "silverLeft",
+                "spShot", "taken", "paidCoins", "paidAuth", "paidKnife", "rev"
+            ).associateWith { 0L }
+            ref.set(
+                zero + mapOf("ball" to "", "bought" to "", "gift" to "", "giftItem" to "", "at" to FieldValue.serverTimestamp())
+            ).await()
+        }
+    }
+
+    private suspend fun ensureSpinTokens(uid: String) {
+        val ref = db.collection("spinTokens").document(uid)
+        if (!ref.get(Source.SERVER).await().exists()) ref.set(mapOf("count" to 0L)).await()
     }
 
     private suspend fun ensureKnife(uid: String) {
