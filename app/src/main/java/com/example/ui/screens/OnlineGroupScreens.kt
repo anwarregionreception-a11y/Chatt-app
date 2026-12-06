@@ -3,6 +3,9 @@
 package com.example.ui.screens
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -126,6 +129,7 @@ fun OnlineGroupsTab(onOpenGroup: (String) -> Unit, modifier: Modifier = Modifier
         var name by remember { mutableStateOf("") }
         var description by remember { mutableStateOf("") }
         var isPublic by remember { mutableStateOf(true) }
+        var crownId by remember { mutableStateOf("") }
         AlertDialog(
             onDismissRequest = { showCreate = false },
             title = { Text("New Group") },
@@ -145,6 +149,21 @@ fun OnlineGroupsTab(onOpenGroup: (String) -> Unit, modifier: Modifier = Modifier
                         modifier = Modifier.fillMaxWidth()
                     )
                     SwitchRow(if (isPublic) "Public group" else "Private group", isPublic) { isPublic = it }
+                    Text("Your free crown for life (tap one)", style = MaterialTheme.typography.titleSmall)
+                    Row(
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        com.example.domain.Crowns.shop.forEach { crown ->
+                            val picked = crownId == crown.id
+                            Box(
+                                modifier = Modifier
+                                    .size(52.dp)
+                                    .border(if (picked) 3.dp else 1.dp, if (picked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline, RoundedCornerShape(10.dp))
+                                    .clickable { crownId = if (picked) "" else crown.id }
+                            ) { com.example.ui.components.CrownPicture(crown, Modifier.fillMaxSize().padding(4.dp)) }
+                        }
+                    }
                 }
             },
             confirmButton = {
@@ -153,8 +172,9 @@ fun OnlineGroupsTab(onOpenGroup: (String) -> Unit, modifier: Modifier = Modifier
                         val a = name
                         val b = description
                         val c = isPublic
+                        val crown = crownId
                         viewModel.runAction("Group created") { me ->
-                            viewModel.groups.createGroup(me, a, b, c, if (isOwner) 0L else GROUP_PRICE)
+                            viewModel.groups.createGroup(me, a, b, c, if (isOwner) 0L else GROUP_PRICE, crown)
                         }
                         showCreate = false
                     },

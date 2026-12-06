@@ -122,7 +122,8 @@ class CloudGroupService(private val db: FirebaseFirestore = FirebaseFirestore.ge
         name: String,
         description: String,
         isPublic: Boolean,
-        price: Long
+        price: Long,
+        crownId: String = ""
     ): Result<String> = cloudCall {
         val cleanName = name.trim().take(40)
         require(cleanName.isNotBlank()) { "Enter the group name" }
@@ -134,7 +135,19 @@ class CloudGroupService(private val db: FirebaseFirestore = FirebaseFirestore.ge
                 check(coins >= price) { "A group needs $price coins" }
             }
             val target = groups.document()
+            // The group's free crown: kept for life. Skipped when the person has no avatar record yet
+            // or already owns that crown.
+            val avatarRef = db.collection("avatars").document(ownerUid)
+            val crownRef = avatarRef.collection("crowns").document(crownId.ifBlank { "none" })
+            val giveCrown = crownId.isNotBlank() && avatarRef.get().await().exists() &&
+                !crownRef.get().await().exists()
             db.runBatch { batch ->
+                if (giveCrown) {
+                    batch.set(
+                        crownRef,
+                        mapOf("price" to 0L, "at" to FieldValue.serverTimestamp(), "groupId" to target.id)
+                    )
+                }
                 batch.set(
                     target,
                     mapOf(
@@ -156,6 +169,9 @@ class CloudGroupService(private val db: FirebaseFirestore = FirebaseFirestore.ge
                     )
                 }
             }.await()
+            if (crownId.isNotBlank() && (giveCrown || crownRef.get().await().exists())) {
+                runCatching { avatarRef.update("crown", crownId).await() }
+            }
             target.id
         }
     }

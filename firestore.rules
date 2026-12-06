@@ -1902,10 +1902,18 @@ service cloud.firestore {
         allow create: if isSelf(userId)
           && exists(/databases/$(database)/documents/avatars/$(userId))
           && crownId.matches('cr_(0[1-9]|[1-3][0-9]|40)')
-          && request.resource.data.keys().hasOnly(['price', 'at'])
-          && request.resource.data.price == 1
           && request.resource.data.at == request.time
-          && paidFor('crown/' + crownId, 1);
+          && ((request.resource.data.keys().hasOnly(['price', 'at'])
+               && request.resource.data.price == 1
+               && paidFor('crown/' + crownId, 1))
+              // The free crown of a new group: created in the same write as the group itself
+              || (request.resource.data.keys().hasOnly(['price', 'at', 'groupId'])
+                  && request.resource.data.price == 0
+                  && request.resource.data.groupId is string
+                  && !exists(/databases/$(database)/documents/groups/$(request.resource.data.groupId))
+                  && existsAfter(/databases/$(database)/documents/groups/$(request.resource.data.groupId))
+                  && getAfter(/databases/$(database)/documents/groups/$(request.resource.data.groupId)).data.ownerUid
+                     == userId));
       }
 
       match /teleports/{purchaseId} {
