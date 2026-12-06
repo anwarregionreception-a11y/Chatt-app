@@ -507,7 +507,7 @@ class RaabtaViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    fun register(name: String, userId: String, email: String, password: String, idLogin: Boolean, avatar: Int = 0) {
+    fun register(name: String, userId: String, email: String, password: String, idLogin: Boolean, avatar: Int = 0, gender: String = "") {
         val cleanName = name.trim().take(50)
         val id = UserIds.normalise(userId)
         val mail = email.trim()
@@ -537,6 +537,7 @@ class RaabtaViewModel(application: Application) : AndroidViewModel(application) 
                     val claim = account.claimUserId(user.uid, id, loginEmail)
                     rememberAccount(user, password, if (claim.isSuccess) id else null)
                     openSession(user)
+                    if (gender == "male" || gender == "female") account.setGender(user.uid, gender)
                     if (avatar in 1..com.example.domain.AvatarLooks.COUNT) store.chooseFreeAvatar(user.uid, avatar)
                     _toastMessage.value = claim.exceptionOrNull()?.let {
                         "Account created, but the User ID was not saved: ${it.message}"

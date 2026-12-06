@@ -33,6 +33,7 @@ fun AvatarAdmin() {
     var name by remember { mutableStateOf("") }
     var price by remember { mutableStateOf("1") }
     var days by remember { mutableStateOf("15") }
+    var section by remember { mutableStateOf("male") }
     var picked by remember { mutableStateOf<Uri?>(null) }
     var saving by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<AvatarItem?>(null) }
@@ -58,6 +59,11 @@ fun AvatarAdmin() {
                 value = name, onValueChange = { name = it.take(40) }, label = { Text("Name") },
                 singleLine = true, modifier = Modifier.fillMaxWidth()
             )
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                listOf("male" to "Male", "female" to "Female", "level16" to "Level 16").forEach { (key, label) ->
+                    FilterChip(selected = section == key, onClick = { section = key }, label = { Text(label) })
+                }
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 DigitsField("Coins", price, 9, Modifier.weight(1f)) { price = it }
                 DigitsField("Days", days, 4, Modifier.weight(1f)) { days = it }
@@ -79,7 +85,7 @@ fun AvatarAdmin() {
                                 viewModel.store.saveAvatarItem(
                                     null, name,
                                     price.toLongOrNull() ?: 0L, days.toLongOrNull() ?: 15L,
-                                    true, full, thumb
+                                    true, full, thumb, section
                                 ).onSuccess {
                                     name = ""
                                     picked = null
@@ -118,7 +124,7 @@ fun AvatarAdmin() {
                     AvatarThumb(item.thumb, item.name, Modifier.width(70.dp).height(110.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(item.name, style = MaterialTheme.typography.titleSmall)
-                        Text("${item.price} Coin • ${item.days} Days", style = MaterialTheme.typography.bodySmall)
+                        Text("${item.price} Coin • ${item.days} Days • ${item.section.ifBlank { "male+female" }}", style = MaterialTheme.typography.bodySmall)
                         val sold = salesByItem[item.id].orEmpty()
                         Text(
                             "Sales: ${sold.size}   Coins: ${sold.sumOf { it.price }}",
@@ -150,6 +156,7 @@ fun AvatarAdmin() {
         var newName by remember(item.id) { mutableStateOf(item.name) }
         var newPrice by remember(item.id) { mutableStateOf(item.price.toString()) }
         var newDays by remember(item.id) { mutableStateOf(item.days.toString()) }
+        var newSection by remember(item.id) { mutableStateOf(item.section) }
         AlertDialog(
             onDismissRequest = { editing = null },
             title = { Text("Edit ${item.name}") },
@@ -161,6 +168,11 @@ fun AvatarAdmin() {
                     )
                     DigitsField("Coins", newPrice, 9) { newPrice = it }
                     DigitsField("Days", newDays, 4) { newDays = it }
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf("male" to "Male", "female" to "Female", "level16" to "Level 16").forEach { (key, label) ->
+                            FilterChip(selected = newSection == key, onClick = { newSection = key }, label = { Text(label) })
+                        }
+                    }
                 }
             },
             confirmButton = {
@@ -169,7 +181,7 @@ fun AvatarAdmin() {
                         viewModel.store.saveAvatarItem(
                             item.id, newName,
                             newPrice.toLongOrNull() ?: 0L, newDays.toLongOrNull() ?: 15L,
-                            item.enabled, null, null
+                            item.enabled, null, null, newSection
                         )
                     }
                     editing = null

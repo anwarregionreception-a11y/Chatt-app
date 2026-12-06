@@ -61,6 +61,7 @@ fun AvatarScreen(currentUser: UserEntity, friends: List<UserEntity>, onBack: () 
 
     var chooseFree by remember { mutableStateOf<Int?>(null) }
     var confirm by remember { mutableStateOf<AvatarItem?>(null) }
+    var costumeTab by remember { mutableStateOf(if (viewModel.mySettings.value?.gender == "female") "female" else "male") }
     var busy by remember { mutableStateOf(false) }
 
     // -1: the blocks, 0: Costume, 1: Gifts, 2: Teleportation, 3: Crown
@@ -175,8 +176,13 @@ fun AvatarScreen(currentUser: UserEntity, friends: List<UserEntity>, onBack: () 
                     style = MaterialTheme.typography.bodySmall
                 )
             }
-            item { FreeRow(listOf(1, 2, 3)) { chooseFree = it } }
-            item { FreeRow(listOf(4, 5, 6)) { chooseFree = it } }
+            val knownGender = viewModel.mySettings.value?.gender.orEmpty()
+            if (knownGender == "male" || knownGender == "female") {
+                item { FreeRow(AvatarLooks.forGender(knownGender)) { chooseFree = it } }
+            } else {
+                item { FreeRow(listOf(1, 2, 3)) { chooseFree = it } }
+                item { FreeRow(listOf(4, 5, 6)) { chooseFree = it } }
+            }
             return@ListPage
         }
 
@@ -209,8 +215,20 @@ fun AvatarScreen(currentUser: UserEntity, friends: List<UserEntity>, onBack: () 
         shop.error?.let { error -> item { Text(error, color = MaterialTheme.colorScheme.error) } }
 
         val running = purchases.filter { it.until > now }.associateBy { it.itemId }
-        val offers = builtInAvatars.filter { it.id != AvatarLooks.builtin(avatar.free) } +
-            shop.data.orEmpty().filter { it.enabled || it.id in running }
+        item {
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                listOf("male" to "Male", "female" to "Female", "level16" to "Level 16").forEach { (key, label) ->
+                    FilterChip(selected = costumeTab == key, onClick = { costumeTab = key }, label = { Text(label) })
+                }
+            }
+        }
+        val offers = builtInAvatars.filter {
+            it.id != AvatarLooks.builtin(avatar.free) &&
+                (AvatarLooks.numberOf(it.id) ?: 0) in AvatarLooks.forGender(costumeTab)
+        } + shop.data.orEmpty().filter {
+            (it.enabled || it.id in running) &&
+                (it.section == costumeTab || (it.section.isBlank() && costumeTab != "level16"))
+        }
 
         items(offers, key = { it.id }) { item ->
             val owned = running[item.id]

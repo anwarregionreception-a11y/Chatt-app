@@ -39,7 +39,7 @@ import com.example.domain.UserNames
 fun LoginScreen(
     authState: AuthUiState,
     onLogin: (String, String) -> Unit,
-    onRegister: (String, String, String, String, Boolean, Int) -> Unit,
+    onRegister: (String, String, String, String, Boolean, Int, String) -> Unit,
     savedAccounts: List<SavedAccount>,
     onSelectAccount: (String) -> Unit,
     onForgotPassword: (String) -> Unit,
@@ -344,6 +344,7 @@ fun LoginScreen(
         var ownId by remember { mutableStateOf(false) }
         var another by remember { mutableIntStateOf(0) }
         var costume by remember { mutableIntStateOf(0) }
+        var gender by remember { mutableStateOf("") }
         val viewModel = LocalAppViewModel.current
         val base = UserIds.suggestionBase(email, name)
 
@@ -422,6 +423,16 @@ fun LoginScreen(
                         },
                         enabled = base.isNotEmpty()
                     ) { Text("Suggest another User ID") }
+                    Text("Gender", style = MaterialTheme.typography.titleSmall)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf("male" to "Male", "female" to "Female").forEach { (key, label) ->
+                            FilterChip(
+                                selected = gender == key,
+                                onClick = { gender = key; costume = 0 },
+                                label = { Text(label) }
+                            )
+                        }
+                    }
                     Text("Choose your free costume", style = MaterialTheme.typography.titleSmall)
                     Text(
                         "It is free and cannot be changed later. You can also skip it and choose it later in Avatar.",
@@ -431,7 +442,7 @@ fun LoginScreen(
                         modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        for (number in 1..com.example.domain.AvatarLooks.COUNT) {
+                        for (number in com.example.domain.AvatarLooks.forGender(gender)) {
                             val picked = costume == number
                             Card(
                                 modifier = Modifier.width(78.dp).clickable { costume = if (picked) 0 else number },
@@ -458,10 +469,10 @@ fun LoginScreen(
             confirmButton = {
                 Button(
                     onClick = {
-                        onRegister(name, userId, email, regPass, idLogin, costume)
+                        onRegister(name, userId, email, regPass, idLogin, costume, gender)
                         showRegisterDialog = false
                     },
-                    enabled = userIdFree && UserNames.problem(name) == null && regPass.isNotEmpty(),
+                    enabled = userIdFree && UserNames.problem(name) == null && regPass.isNotEmpty() && gender.isNotEmpty(),
                     modifier = Modifier.testTag("confirm_register_button")
                 ) {
                     Text("Sign Up")

@@ -91,7 +91,9 @@ class AvatarItem(
     val price: Long,
     val days: Long,
     val enabled: Boolean,
-    val thumb: ByteArray?
+    val thumb: ByteArray?,
+    /** "male", "female" or "level16"; blank shows in both the male and female sections. */
+    val section: String = ""
 )
 
 data class AvatarPurchase(
@@ -519,7 +521,8 @@ class CloudStoreService {
                     price = doc.getLong("price") ?: 1L,
                     days = doc.getLong("days") ?: DEFAULT_DAYS,
                     enabled = doc.getBoolean("enabled") ?: true,
-                    thumb = doc.getBlob("thumb")?.toBytes()
+                    thumb = doc.getBlob("thumb")?.toBytes(),
+                    section = doc.getString("section").orEmpty()
                 )
             }.sortedBy { it.name.lowercase() }
         }
@@ -758,7 +761,8 @@ class CloudStoreService {
         days: Long,
         enabled: Boolean,
         image: ByteArray?,
-        thumb: ByteArray?
+        thumb: ByteArray?,
+        section: String? = null
     ): Result<Unit> = cloudCall {
         val cleanName = name.trim().take(40)
         require(cleanName.isNotBlank()) { "Enter the avatar name" }
@@ -774,6 +778,7 @@ class CloudStoreService {
                 "enabled" to enabled
             )
             if (thumb != null) data["thumb"] = Blob.fromBytes(thumb)
+            if (section != null) data["section"] = section
             db.runBatch { batch ->
                 batch.set(ref, data, SetOptions.merge())
                 if (image != null) {

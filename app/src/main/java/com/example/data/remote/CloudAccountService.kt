@@ -187,6 +187,21 @@ class CloudAccountService {
         }
     }
 
+    /** Saved once at registration; the profile lets the person change it later. */
+    suspend fun setGender(uid: String, gender: String): Result<Unit> = cloudCall {
+        withTimeout(CLOUD_TIMEOUT_MS * 2) {
+            val document = db.collection("private").document(uid)
+            // The profile record is created by the session start; wait for it
+            var tries = 0
+            while (!document.get().await().exists() && tries < 10) {
+                kotlinx.coroutines.delay(500L)
+                tries++
+            }
+            document.update("gender", gender).await()
+            Unit
+        }
+    }
+
     private fun PrivateSettings.toMap(): Map<String, Any> = mapOf(
         "name" to name.take(50),
         "country" to country,
