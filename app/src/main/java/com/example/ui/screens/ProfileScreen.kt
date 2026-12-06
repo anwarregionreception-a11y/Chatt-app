@@ -58,9 +58,10 @@ fun ProfileScreen(currentUser: UserEntity, onBack: () -> Unit) {
                         UserAvatar(current.name, currentUser.profileImageUri, size = 60.dp)
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                "${current.name} ${Countries.flag(current.country)}",
+                                "${current.realName.ifBlank { current.name }} ${Countries.flag(current.country)}",
                                 style = MaterialTheme.typography.titleLarge
                             )
+                            Text("Username: ${current.name}", style = MaterialTheme.typography.bodySmall)
                             Text(
                                 "Level ${AuthorityEngine.getLevel(currentUser.authorityCoins)} • " +
                                     "Authority ${currentUser.authorityCoins}",
@@ -203,10 +204,19 @@ private fun SettingsSection(settings: PrivateSettings, onSave: (PrivateSettings)
 
     SectionCard {
         Text("My information", style = MaterialTheme.typography.titleMedium)
-        Text("Name: ${settings.name}", style = MaterialTheme.typography.titleMedium)
+        Text("Username: ${settings.name}", style = MaterialTheme.typography.titleMedium)
+        Text("Group chat mein Username dikhta hai.", style = MaterialTheme.typography.bodySmall)
         OutlinedButton(onClick = { renaming = true }, modifier = Modifier.fillMaxWidth()) {
-            Text("Name badlein (1 coin)")
+            Text("Username badlein (1 coin)")
         }
+        OutlinedTextField(
+            value = draft.realName,
+            onValueChange = { draft = draft.copy(realName = it.take(30)) },
+            label = { Text("Info name (free, badal sakte hain)") },
+            isError = LinkFilter.containsLink(draft.realName),
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth()
+        )
         OutlinedTextField(
             value = draft.bio,
             onValueChange = { draft = draft.copy(bio = it.take(150)) },
@@ -263,7 +273,7 @@ private fun SettingsSection(settings: PrivateSettings, onSave: (PrivateSettings)
         }
         Button(
             onClick = { onSave(draft.copy(name = settings.name)) },
-            enabled = draft.name.isNotBlank() && draft != settings && !LinkFilter.containsLink(draft.bio),
+            enabled = draft.name.isNotBlank() && draft != settings && !LinkFilter.containsLink(draft.bio) && !LinkFilter.containsLink(draft.realName),
             modifier = Modifier.fillMaxWidth()
         ) { Text("Save") }
     }
@@ -284,7 +294,7 @@ private fun SettingsSection(settings: PrivateSettings, onSave: (PrivateSettings)
         val problem = UserNames.problem(newName)
         AlertDialog(
             onDismissRequest = { renaming = false },
-            title = { Text("Naya naam") },
+            title = { Text("Naya Username") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(
@@ -292,13 +302,13 @@ private fun SettingsSection(settings: PrivateSettings, onSave: (PrivateSettings)
                         onValueChange = { text ->
                             newName = text.filter { UserNames.isAllowed(it) }.take(UserNames.MAX_LENGTH)
                         },
-                        label = { Text("Naam") },
+                        label = { Text("Username") },
                         isError = newName.isNotEmpty() && problem != null,
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
                     Text(UserNames.HELP, style = MaterialTheme.typography.bodySmall)
-                    Text("Naam badalne ki qeemat: 1 coin.", style = MaterialTheme.typography.bodySmall)
+                    Text("Username badalne ki qeemat: 1 coin. Info name free hai.", style = MaterialTheme.typography.bodySmall)
                 }
             },
             confirmButton = {

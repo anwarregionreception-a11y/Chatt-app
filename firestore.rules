@@ -41,10 +41,10 @@ service cloud.firestore {
 
     // ---------------------------------------------------------------- Accounts
 
-    // A display name: 2 to 20 characters, English or Russian letters, digits and ` = - _ { } [ ] ^
+    // A Username: 2 to 20 characters, English letters, digits and ` = - _ . { } [ ]
     function validName(name) {
       return name is string
-        && name.matches('^([A-Za-z0-9А-Яа-яЁё`=_^{}-]|[[]|[]]){2,20}$');
+        && name.matches('^([A-Za-z0-9`=_.{}-]|[[]|[]]){2,20}$');
     }
 
     // The name stays as it is, or it is a valid new name. A name that changes later needs
@@ -82,7 +82,10 @@ service cloud.firestore {
         && request.resource.data.keys().hasOnly(
              ['name', 'nameLower', 'keywords', 'userId', 'country', 'mobile', 'email',
               'showCoins', 'coins', 'authorityCoins', 'allowRequests', 'createdAt',
-              'bio', 'gender'])
+              'bio', 'gender', 'realName'])
+        && request.resource.data.get('realName', '') is string
+        && request.resource.data.get('realName', '').size() <= 30
+        && noLinks(request.resource.data.get('realName', ''))
         && request.resource.data.get('bio', '') is string
         && request.resource.data.get('bio', '').size() <= 150
         && noLinks(request.resource.data.get('bio', ''))

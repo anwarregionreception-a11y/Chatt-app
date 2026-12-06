@@ -30,7 +30,9 @@ data class PrivateSettings(
     val allowRequests: Boolean = true,
     val bio: String = "",
     /** "male", "female" or "" when not told. */
-    val gender: String = ""
+    val gender: String = "",
+    /** The Info name: free to change any time (the Username in [name] costs 1 coin). */
+    val realName: String = ""
 )
 
 /** The profile other users see. Hidden values are simply not stored in it. */
@@ -45,7 +47,8 @@ data class UserCard(
     val authority: Long,
     val createdAt: Long,
     val bio: String,
-    val gender: String
+    val gender: String,
+    val realName: String = ""
 )
 
 data class Activity(val groupId: String, val groupName: String, val at: Long)
@@ -170,7 +173,8 @@ class CloudAccountService {
                                 showCoins = doc.getBoolean("showCoins") ?: true,
                                 allowRequests = doc.getBoolean("allowRequests") ?: true,
                                 bio = doc.getString("bio").orEmpty(),
-                                gender = doc.getString("gender").orEmpty()
+                                gender = doc.getString("gender").orEmpty(),
+                                realName = doc.getString("realName").orEmpty()
                             )
                         )
                     )
@@ -197,7 +201,8 @@ class CloudAccountService {
         "showCoins" to showCoins,
         "allowRequests" to allowRequests,
         "bio" to bio.take(150),
-        "gender" to gender
+        "gender" to gender,
+        "realName" to realName.trim().take(30)
     )
 
     /**
@@ -344,6 +349,7 @@ class CloudAccountService {
             // Left out while empty, so that profiles without them keep working
             if (settings.bio.isNotBlank()) data["bio"] = settings.bio.trim().take(150)
             if (settings.gender.isNotBlank()) data["gender"] = settings.gender
+            if (settings.realName.isNotBlank()) data["realName"] = settings.realName.trim().take(30)
             if (settings.showMobile && settings.mobile.isNotBlank()) data["mobile"] = settings.mobile.take(20)
             if (settings.showEmail && settings.contactEmail.isNotBlank()) {
                 data["email"] = settings.contactEmail.take(100)
@@ -429,7 +435,8 @@ class CloudAccountService {
             authority = getLong("authorityCoins") ?: 0L,
             createdAt = getLong("createdAt") ?: 0L,
             bio = getString("bio").orEmpty(),
-            gender = getString("gender").orEmpty()
+            gender = getString("gender").orEmpty(),
+            realName = getString("realName").orEmpty()
         )
     }
 

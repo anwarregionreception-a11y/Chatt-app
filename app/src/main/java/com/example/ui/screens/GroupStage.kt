@@ -68,15 +68,23 @@ private val StageGold = Color(0xFFFFD76A)
 /** The stage is the full chat width; background pictures are stored in this shape. */
 const val STAGE_RATIO = 720f / 400f
 
-private val AVATAR_HEIGHT = 120.dp
-private val AVATAR_WIDTH = 80.dp
+/** The sizes the Owner sets in App Control (percent). Everything on the stage follows them. */
+object StageLook {
+    var avatarPercent by mutableIntStateOf(100)
+    var heightPercent by mutableIntStateOf(100)
+    var widthPercent by mutableIntStateOf(100)
+}
+
+private val avatarScale: Float get() = StageLook.avatarPercent / 100f
+private val AVATAR_HEIGHT: androidx.compose.ui.unit.Dp get() = (120f * avatarScale).dp
+private val AVATAR_WIDTH: androidx.compose.ui.unit.Dp get() = (80f * avatarScale).dp
 /** The aura reaches only a little beyond the avatar. */
-private val AURA_WIDTH = 96.dp
-private val AURA_HEIGHT = 108.dp
+private val AURA_WIDTH: androidx.compose.ui.unit.Dp get() = (96f * avatarScale).dp
+private val AURA_HEIGHT: androidx.compose.ui.unit.Dp get() = (108f * avatarScale).dp
 /** From the bottom of the stage up to the feet: the room of the name label. */
-private val AURA_LIFT = 14.dp
+private val AURA_LIFT: androidx.compose.ui.unit.Dp get() = (14f * avatarScale).dp
 /** The usual distance between people who have just arrived. */
-private val AVATAR_GAP = 58.dp
+private val AVATAR_GAP: androidx.compose.ui.unit.Dp get() = (58f * avatarScale).dp
 /** People already in the room when the screen opens do not teleport in again. */
 private const val SETTLING_MS = 3000L
 private const val ARRIVING_MS = 8000L
@@ -198,7 +206,7 @@ const val ARENA_BOARD = "__board"
 private const val ARENA_SCREENS = 3
 private const val ARENA_ZONE_LEFT = 0.355f
 private const val ARENA_FLAG = 0.655f
-private val ARENA_HEIGHT = 270.dp
+private val ARENA_HEIGHT: androidx.compose.ui.unit.Dp get() = (270f * StageLook.heightPercent / 100f).dp
 
 /** Holders of a ball stand on the cannon, between the barrels and the flag; the rest right of the flag. */
 private fun arenaSpot(x: Float, hasBall: Boolean): Float =
@@ -278,7 +286,12 @@ fun GroupStage(
     BoxWithConstraints(
         modifier = modifier
             .fillMaxWidth()
-            .then(if (holders != null) Modifier.height(ARENA_HEIGHT) else Modifier.aspectRatio(STAGE_RATIO))
+            .wrapContentWidth(Alignment.CenterHorizontally)
+            .fillMaxWidth(if (holders != null) 1f else StageLook.widthPercent / 100f)
+            .then(
+                if (holders != null) Modifier.height(ARENA_HEIGHT)
+                else Modifier.aspectRatio(STAGE_RATIO / (StageLook.heightPercent / 100f))
+            )
             .clip(RoundedCornerShape(16.dp))
             .background(Color(0xFF0B0B12))
             .border(1.dp, StageGold.copy(alpha = 0.5f), RoundedCornerShape(16.dp))

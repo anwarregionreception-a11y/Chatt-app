@@ -33,6 +33,9 @@ fun AppControlAdmin() {
     var notice by remember { mutableStateOf("") }
     var welcome by remember { mutableStateOf("") }
     var newcomer by remember { mutableStateOf("30") }
+    var avatarPct by remember { mutableStateOf(100f) }
+    var heightPct by remember { mutableStateOf(100f) }
+    var widthPct by remember { mutableStateOf(100f) }
     LaunchedEffect(live.data) {
         if (live.data != null && !loaded) {
             loaded = true
@@ -40,6 +43,7 @@ fun AppControlAdmin() {
             minBuild = saved.minBuild.toString(); updateText = saved.updateText; updateUrl = saved.updateUrl
             banner = saved.banner; closed = saved.closedGames; notice = saved.gameNotice
             welcome = saved.cannonWelcome; newcomer = saved.newcomerSeconds.toString()
+            avatarPct = saved.avatarPercent.toFloat(); heightPct = saved.stageHeightPercent.toFloat(); widthPct = saved.stageWidthPercent.toFloat()
         }
     }
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -117,6 +121,23 @@ fun AppControlAdmin() {
                 modifier = Modifier.fillMaxWidth(), minLines = 3
             )
         }
+        SectionCard {
+            Text("Avatar and stage size", fontWeight = FontWeight.Bold)
+            Text(
+                "Changes how big the avatars and the stage look in every group. The costume is the same picture, " +
+                    "so it grows and shrinks with the avatar. 100 is the normal size.",
+                style = MaterialTheme.typography.bodySmall
+            )
+            Text("Avatar size: ${avatarPct.toInt()}%")
+            Slider(avatarPct, { avatarPct = it }, valueRange = 50f..250f)
+            Text("Stage height: ${heightPct.toInt()}%")
+            Slider(heightPct, { heightPct = it }, valueRange = 50f..200f)
+            Text("Stage width: ${widthPct.toInt()}%")
+            Slider(widthPct, { widthPct = it }, valueRange = 50f..100f)
+            OutlinedButton(onClick = { avatarPct = 100f; heightPct = 100f; widthPct = 100f }, modifier = Modifier.fillMaxWidth()) {
+                Text("Back to normal size")
+            }
+        }
         Button(
             modifier = Modifier.fillMaxWidth(),
             onClick = {
@@ -124,7 +145,8 @@ fun AppControlAdmin() {
                     viewModel.appConfig.save(
                         AppConfig(
                             maintenance, maintenanceText, minBuild.toLongOrNull() ?: 0L, updateText, updateUrl,
-                            banner, closed, notice, welcome, newcomer.toLongOrNull() ?: 30L
+                            banner, closed, notice, welcome, newcomer.toLongOrNull() ?: 30L,
+                            avatarPct.toLong(), heightPct.toLong(), widthPct.toLong()
                         )
                     )
                 }

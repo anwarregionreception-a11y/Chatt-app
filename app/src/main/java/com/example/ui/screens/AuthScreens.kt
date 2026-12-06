@@ -377,7 +377,7 @@ fun LoginScreen(
                         onValueChange = { text ->
                             name = text.filter { UserNames.isAllowed(it) }.take(UserNames.MAX_LENGTH)
                         },
-                        label = { Text("Name") },
+                        label = { Text("Username (chat mein dikhega)") },
                         isError = name.isNotEmpty() && UserNames.problem(name) != null,
                         supportingText = { Text(UserNames.HELP) },
                         singleLine = true,

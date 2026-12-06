@@ -149,7 +149,7 @@ fun ProfileDialog(
                         ) {
                             ProfileHeader(
                                 uid = uid,
-                                name = card?.name ?: fallbackName,
+                                name = card?.realName?.takeIf { it.isNotBlank() } ?: card?.name ?: fallbackName,
                                 card = card,
                                 isSelf = isSelf,
                                 badge = if (uid == AppConstants.OWNER_UID) "OWNER" else targetRole?.title?.uppercase(),
@@ -162,6 +162,9 @@ fun ProfileDialog(
                                 modifier = Modifier.padding(horizontal = 16.dp),
                                 verticalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
+                                if (card != null && card.realName.isNotBlank()) {
+                                    Text("Username: ${card.name}", style = MaterialTheme.typography.bodyMedium)
+                                }
                                 // The group this person is in right now
                                 if (activity != null && activity.groupId.isNotBlank() &&
                                     activity.groupName.isNotBlank() &&

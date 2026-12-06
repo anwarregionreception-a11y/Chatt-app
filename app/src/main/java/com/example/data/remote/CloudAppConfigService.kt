@@ -25,7 +25,12 @@ data class AppConfig(
     val closedGames: Set<String> = emptySet(),
     val gameNotice: String = "",
     val cannonWelcome: String = "",
-    val newcomerSeconds: Long = 30L
+    val newcomerSeconds: Long = 30L,
+    /** Size of the avatars on a group stage (50 to 250 percent; the costume follows). */
+    val avatarPercent: Long = 100L,
+    /** Height of the stage (50 to 200 percent) and its width (50 to 100 percent of the chat width). */
+    val stageHeightPercent: Long = 100L,
+    val stageWidthPercent: Long = 100L
 )
 
 class CloudAppConfigService {
@@ -42,7 +47,10 @@ class CloudAppConfigService {
             closedGames = (d.get("closedGames") as? List<*>).orEmpty().filterIsInstance<String>().toSet(),
             gameNotice = d.getString("gameNotice").orEmpty(),
             cannonWelcome = d.getString("cannonWelcome").orEmpty(),
-            newcomerSeconds = d.getLong("newcomerSeconds") ?: 30L
+            newcomerSeconds = d.getLong("newcomerSeconds") ?: 30L,
+            avatarPercent = d.getLong("avatarPercent") ?: 100L,
+            stageHeightPercent = d.getLong("stageHeightPercent") ?: 100L,
+            stageWidthPercent = d.getLong("stageWidthPercent") ?: 100L
         )
     }
 
@@ -59,6 +67,9 @@ class CloudAppConfigService {
 
     suspend fun save(config: AppConfig): Result<Unit> = cloudCall {
         require(config.newcomerSeconds in 0L..600L) { "Waiting time: 0 to 600 seconds" }
+        require(config.avatarPercent in 50L..250L) { "Avatar size: 50 to 250 percent" }
+        require(config.stageHeightPercent in 50L..200L) { "Stage height: 50 to 200 percent" }
+        require(config.stageWidthPercent in 50L..100L) { "Stage width: 50 to 100 percent" }
         withTimeout(CLOUD_TIMEOUT_MS) {
             doc.set(
                 mapOf(
@@ -71,7 +82,10 @@ class CloudAppConfigService {
                     "closedGames" to config.closedGames.toList(),
                     "gameNotice" to config.gameNotice.trim().take(200),
                     "cannonWelcome" to config.cannonWelcome.trim().take(500),
-                    "newcomerSeconds" to config.newcomerSeconds
+                    "newcomerSeconds" to config.newcomerSeconds,
+                    "avatarPercent" to config.avatarPercent,
+                    "stageHeightPercent" to config.stageHeightPercent,
+                    "stageWidthPercent" to config.stageWidthPercent
                 )
             ).await()
             Unit
