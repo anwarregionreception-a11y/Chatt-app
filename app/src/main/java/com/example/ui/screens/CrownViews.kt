@@ -11,6 +11,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asAndroidBitmap
@@ -73,7 +75,15 @@ fun CrownedAvatar(
     description: String,
     modifier: Modifier = Modifier
 ) {
-    Box(modifier = modifier) {
+    val costume = StageLook.costumePercent / 100f
+    // The costume and its crown scale together, standing on the same feet
+    Box(
+        modifier = modifier.graphicsLayer {
+            scaleX = costume
+            scaleY = costume
+            transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 1f)
+        }
+    ) {
         AvatarImage(look, uid, description, Modifier.matchParentSize())
         if (crown != null) CrownOnHead(look, uid, crown, Modifier.matchParentSize())
     }
@@ -100,13 +110,14 @@ private fun CrownOnHead(look: String, uid: String, crown: CrownStyle, modifier: 
         val drawnH = head.height * scale
         val left = (size.width - drawnW) / 2f
         val top = size.height - drawnH + head.top * scale
-        val width = minOf(drawnH * 0.17f, size.width * 0.5f)
-        drawCrown(
-            crown,
-            left + head.centre * drawnW - width / 2f,
-            top + drawnH * 0.035f - width * 0.7f,
-            width
-        )
+        val width = minOf(drawnH * 0.17f, size.width * 0.5f) * (StageLook.crownWidthPercent / 100f)
+        val heightFactor = (StageLook.crownHeightPercent / StageLook.crownWidthPercent.toFloat())
+        val centreX = left + head.centre * drawnW
+        val base = top + drawnH * 0.035f
+        // Stretch up from the head: the crown's bottom stays on the head
+        withTransform({ scale(1f, heightFactor, androidx.compose.ui.geometry.Offset(centreX, base)) }) {
+            drawCrown(crown, centreX - width / 2f, base - width * 0.7f, width)
+        }
     }
 }
 

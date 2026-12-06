@@ -36,6 +36,9 @@ fun AppControlAdmin() {
     var avatarPct by remember { mutableStateOf(100f) }
     var heightPct by remember { mutableStateOf(100f) }
     var widthPct by remember { mutableStateOf(100f) }
+    var costumePct by remember { mutableStateOf(100f) }
+    var crownWPct by remember { mutableStateOf(100f) }
+    var crownHPct by remember { mutableStateOf(100f) }
     LaunchedEffect(live.data) {
         if (live.data != null && !loaded) {
             loaded = true
@@ -44,6 +47,7 @@ fun AppControlAdmin() {
             banner = saved.banner; closed = saved.closedGames; notice = saved.gameNotice
             welcome = saved.cannonWelcome; newcomer = saved.newcomerSeconds.toString()
             avatarPct = saved.avatarPercent.toFloat(); heightPct = saved.stageHeightPercent.toFloat(); widthPct = saved.stageWidthPercent.toFloat()
+            costumePct = saved.costumePercent.toFloat(); crownWPct = saved.crownWidthPercent.toFloat(); crownHPct = saved.crownHeightPercent.toFloat()
         }
     }
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -134,7 +138,13 @@ fun AppControlAdmin() {
             Slider(heightPct, { heightPct = it }, valueRange = 50f..200f)
             Text("Stage width: ${widthPct.toInt()}%")
             Slider(widthPct, { widthPct = it }, valueRange = 50f..100f)
-            OutlinedButton(onClick = { avatarPct = 100f; heightPct = 100f; widthPct = 100f }, modifier = Modifier.fillMaxWidth()) {
+            Text("Costume size: ${costumePct.toInt()}%")
+            Slider(costumePct, { costumePct = it }, valueRange = 50f..200f)
+            Text("Crown width: ${crownWPct.toInt()}%")
+            Slider(crownWPct, { crownWPct = it }, valueRange = 30f..300f)
+            Text("Crown height: ${crownHPct.toInt()}%")
+            Slider(crownHPct, { crownHPct = it }, valueRange = 30f..300f)
+            OutlinedButton(onClick = { avatarPct = 100f; heightPct = 100f; widthPct = 100f; costumePct = 100f; crownWPct = 100f; crownHPct = 100f }, modifier = Modifier.fillMaxWidth()) {
                 Text("Back to normal size")
             }
         }
@@ -146,7 +156,8 @@ fun AppControlAdmin() {
                         AppConfig(
                             maintenance, maintenanceText, minBuild.toLongOrNull() ?: 0L, updateText, updateUrl,
                             banner, closed, notice, welcome, newcomer.toLongOrNull() ?: 30L,
-                            avatarPct.toLong(), heightPct.toLong(), widthPct.toLong()
+                            avatarPct.toLong(), heightPct.toLong(), widthPct.toLong(),
+                            costumePct.toLong(), crownWPct.toLong(), crownHPct.toLong()
                         )
                     )
                 }

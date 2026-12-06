@@ -74,6 +74,9 @@ object StageLook {
     var avatarPercent by mutableIntStateOf(100)
     var heightPercent by mutableIntStateOf(100)
     var widthPercent by mutableIntStateOf(100)
+    var costumePercent by mutableIntStateOf(100)
+    var crownWidthPercent by mutableIntStateOf(100)
+    var crownHeightPercent by mutableIntStateOf(100)
 }
 
 private val avatarScale: Float get() = StageLook.avatarPercent / 100f

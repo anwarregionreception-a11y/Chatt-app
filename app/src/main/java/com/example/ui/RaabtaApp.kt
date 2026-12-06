@@ -132,10 +132,13 @@ fun RaabtaAppRoot(viewModel: RaabtaViewModel) {
     val appConfig by produceState(com.example.data.remote.AppConfig()) {
         viewModel.appConfig.observe().collect { live -> live.data?.let { value = it } }
     }
-    LaunchedEffect(appConfig.avatarPercent, appConfig.stageHeightPercent, appConfig.stageWidthPercent) {
+    LaunchedEffect(appConfig) {
         com.example.ui.screens.StageLook.avatarPercent = appConfig.avatarPercent.toInt()
         com.example.ui.screens.StageLook.heightPercent = appConfig.stageHeightPercent.toInt()
         com.example.ui.screens.StageLook.widthPercent = appConfig.stageWidthPercent.toInt()
+        com.example.ui.screens.StageLook.costumePercent = appConfig.costumePercent.toInt()
+        com.example.ui.screens.StageLook.crownWidthPercent = appConfig.crownWidthPercent.toInt()
+        com.example.ui.screens.StageLook.crownHeightPercent = appConfig.crownHeightPercent.toInt()
     }
     val myBuild = remember {
         com.example.data.remote.buildNumberOf(

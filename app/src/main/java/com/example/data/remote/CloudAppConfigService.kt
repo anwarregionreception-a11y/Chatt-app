@@ -30,7 +30,11 @@ data class AppConfig(
     val avatarPercent: Long = 100L,
     /** Height of the stage (50 to 200 percent) and its width (50 to 100 percent of the chat width). */
     val stageHeightPercent: Long = 100L,
-    val stageWidthPercent: Long = 100L
+    val stageWidthPercent: Long = 100L,
+    /** The costume on its own (50 to 200 percent), and the crown's width and height (30 to 300 percent). */
+    val costumePercent: Long = 100L,
+    val crownWidthPercent: Long = 100L,
+    val crownHeightPercent: Long = 100L
 )
 
 class CloudAppConfigService {
@@ -50,7 +54,10 @@ class CloudAppConfigService {
             newcomerSeconds = d.getLong("newcomerSeconds") ?: 30L,
             avatarPercent = d.getLong("avatarPercent") ?: 100L,
             stageHeightPercent = d.getLong("stageHeightPercent") ?: 100L,
-            stageWidthPercent = d.getLong("stageWidthPercent") ?: 100L
+            stageWidthPercent = d.getLong("stageWidthPercent") ?: 100L,
+            costumePercent = d.getLong("costumePercent") ?: 100L,
+            crownWidthPercent = d.getLong("crownWidthPercent") ?: 100L,
+            crownHeightPercent = d.getLong("crownHeightPercent") ?: 100L
         )
     }
 
@@ -70,6 +77,9 @@ class CloudAppConfigService {
         require(config.avatarPercent in 50L..250L) { "Avatar size: 50 to 250 percent" }
         require(config.stageHeightPercent in 50L..200L) { "Stage height: 50 to 200 percent" }
         require(config.stageWidthPercent in 50L..100L) { "Stage width: 50 to 100 percent" }
+        require(config.costumePercent in 50L..200L) { "Costume size: 50 to 200 percent" }
+        require(config.crownWidthPercent in 30L..300L) { "Crown width: 30 to 300 percent" }
+        require(config.crownHeightPercent in 30L..300L) { "Crown height: 30 to 300 percent" }
         withTimeout(CLOUD_TIMEOUT_MS) {
             doc.set(
                 mapOf(
@@ -85,7 +95,10 @@ class CloudAppConfigService {
                     "newcomerSeconds" to config.newcomerSeconds,
                     "avatarPercent" to config.avatarPercent,
                     "stageHeightPercent" to config.stageHeightPercent,
-                    "stageWidthPercent" to config.stageWidthPercent
+                    "stageWidthPercent" to config.stageWidthPercent,
+                    "costumePercent" to config.costumePercent,
+                    "crownWidthPercent" to config.crownWidthPercent,
+                    "crownHeightPercent" to config.crownHeightPercent
                 )
             ).await()
             Unit
