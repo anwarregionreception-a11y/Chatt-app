@@ -215,12 +215,22 @@ fun AvatarScreen(currentUser: UserEntity, friends: List<UserEntity>, onBack: () 
         shop.error?.let { error -> item { Text(error, color = MaterialTheme.colorScheme.error) } }
 
         val running = purchases.filter { it.until > now }.associateBy { it.itemId }
+        val isLevel16 = com.example.domain.AuthorityEngine.getLevel(currentUser.authorityCoins) >= 16
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 listOf("male" to "Male", "female" to "Female", "level16" to "Level 16").forEach { (key, label) ->
                     FilterChip(selected = costumeTab == key, onClick = { costumeTab = key }, label = { Text(label) })
                 }
             }
+        }
+        if (costumeTab == "level16" && !isLevel16) {
+            item {
+                Text(
+                    "\uD83D\uDD12 Level 16 costumes are only for Level 16 users. You can still see them when someone wears one.",
+                    style = MaterialTheme.typography.bodyMedium
+                )
+            }
+            return@ListPage
         }
         val offers = builtInAvatars.filter {
             it.id != AvatarLooks.builtin(avatar.free) &&
