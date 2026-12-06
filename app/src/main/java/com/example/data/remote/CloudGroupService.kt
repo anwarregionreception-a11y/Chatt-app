@@ -56,8 +56,7 @@ data class Maybe<T>(val value: T?)
  *   groups/{id}/messages/{id}
  *   groups/{id}/kicks/{uid}        -> moderator kicks
  */
-class CloudGroupService {
-    private val db = FirebaseFirestore.getInstance()
+class CloudGroupService(private val db: FirebaseFirestore = FirebaseFirestore.getInstance()) {
     private val groups = db.collection("groups")
 
     private fun group(id: String) = groups.document(id)

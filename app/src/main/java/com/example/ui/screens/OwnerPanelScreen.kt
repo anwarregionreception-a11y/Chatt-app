@@ -135,6 +135,7 @@ fun OwnerPanelScreen(
                 19 -> item { LeaderboardAdmin() }
                 20 -> item { ArcadeAdmin(Arcade.CLAW) }
                 21 -> item { ArcadeAdmin(Arcade.HOOP) }
+                22 -> item { TestAccountsAdmin() }
                 9 -> item {
                 Card(modifier = Modifier.fillMaxWidth()) {
                     Column(
@@ -282,7 +283,8 @@ private val panelSections = listOf(
     PanelSection("Daily Check-in", "\uD83D\uDCC5", "Daily rewards", Color(0xFF66BB6A)),
     PanelSection("Leaderboard", "\uD83C\uDFC6", "Weekly prizes", Color(0xFFFFCA28)),
     PanelSection("Claw Machine", "\uD83E\uDDF8", "Prices and gifts", Color(0xFFEC407A)),
-    PanelSection("Basketball", "\uD83C\uDFC0", "Prices and gifts", Color(0xFFFF7043))
+    PanelSection("Basketball", "\uD83C\uDFC0", "Prices and gifts", Color(0xFFFF7043)),
+    PanelSection("Test accounts", "\uD83E\uDDEA", "IDs for testing in groups", Color(0xFF26A69A))
 )
 
 @Composable

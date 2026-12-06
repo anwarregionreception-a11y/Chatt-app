@@ -14,6 +14,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -88,6 +90,52 @@ fun LoadingSpinner(modifier: Modifier = Modifier.size(28.dp), color: Color = Roy
                 Brush.sweepGradient(listOf(color.copy(alpha = 0f), color)),
                 0f, 270f, false, Offset(inset, inset), box,
                 style = Stroke(stroke, cap = StrokeCap.Round)
+            )
+        }
+    }
+}
+
+/**
+ * The app's rocket. It flies once round its glowing ring, then the astronaut jumps off with a
+ * flip and lands standing on the rocket again. Used for the 2 second welcome and for groups.
+ */
+@Composable
+fun RocketLoader(modifier: Modifier = Modifier, size: androidx.compose.ui.unit.Dp = 160.dp) {
+    val transition = rememberInfiniteTransition(label = "rocket")
+    val t by transition.animateFloat(
+        initialValue = 0f, targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(3600, easing = LinearEasing)), label = "t"
+    )
+    val flight = (t / 0.58f).coerceIn(0f, 1f)
+    val smooth = flight * flight * (3f - 2f * flight)
+    val angle = smooth * 2f * Math.PI.toFloat()
+    val jump = ((t - 0.62f) / 0.34f).coerceIn(0f, 1f)
+    val landing = if (jump > 0.86f) kotlin.math.sin((jump - 0.86f) / 0.14f * Math.PI.toFloat()) * 0.05f else 0f
+    androidx.compose.foundation.layout.Box(modifier.size(size)) {
+        androidx.compose.foundation.layout.Box(
+            Modifier.fillMaxSize().graphicsLayer {
+                translationX = kotlin.math.sin(angle) * 0.17f * this.size.width
+                translationY = (1f - kotlin.math.cos(angle)) * 0.07f * this.size.height + landing * this.size.height * 0.5f
+                rotationZ = kotlin.math.sin(angle) * 7f
+                val depth = 1f - 0.07f * (1f - kotlin.math.cos(angle)) / 2f
+                scaleX = depth
+                scaleY = depth * (1f - landing)
+            }
+        ) {
+            androidx.compose.foundation.Image(
+                painter = androidx.compose.ui.res.painterResource(com.rabbta.chatapp.v1.R.drawable.rocket_base),
+                contentDescription = null, modifier = Modifier.fillMaxSize()
+            )
+            androidx.compose.foundation.Image(
+                painter = androidx.compose.ui.res.painterResource(com.rabbta.chatapp.v1.R.drawable.rocket_astro),
+                contentDescription = null,
+                modifier = Modifier.fillMaxSize().graphicsLayer {
+                    val up = 4f * jump * (1f - jump)
+                    translationY = -0.34f * up * this.size.height
+                    val ease = jump * jump * (3f - 2f * jump)
+                    rotationZ = -360f * ease
+                    transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 0.42f)
+                }
             )
         }
     }

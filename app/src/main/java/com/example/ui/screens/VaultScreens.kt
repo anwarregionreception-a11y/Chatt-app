@@ -300,6 +300,7 @@ fun VaultScreen(vaultId: String, onBack: () -> Unit) {
         }
         item {
             KeyButton(
+                kind = "skeleton",
                 title = "Open with a Skeleton Key",
                 emoji = "\uD83D\uDDDD\uFE0F",
                 chance = vault.skeletonChance,
@@ -309,6 +310,7 @@ fun VaultScreen(vaultId: String, onBack: () -> Unit) {
         }
         item {
             KeyButton(
+                kind = "diamond",
                 title = "Open with a Diamond Key",
                 emoji = "\uD83D\uDC8E",
                 chance = vault.diamondChance,
@@ -359,14 +361,16 @@ fun VaultScreen(vaultId: String, onBack: () -> Unit) {
 }
 
 @Composable
-private fun KeyButton(title: String, emoji: String, chance: Long, owned: Long, enabled: Boolean, onClick: () -> Unit) {
+private fun KeyButton(kind: String, title: String, emoji: String, chance: Long, owned: Long, enabled: Boolean, onClick: () -> Unit) {
     OutlinedButton(
         onClick = onClick,
         enabled = enabled,
         modifier = Modifier.fillMaxWidth().height(56.dp),
         shape = RoundedCornerShape(16.dp)
     ) {
-        Text(emoji, fontSize = 22.sp)
+        val picture = LocalShopImages.current[kind]
+        if (picture != null) GiftPicture("shop_$kind", picture, title, Modifier.size(40.dp))
+        else Text(emoji, fontSize = 22.sp)
         Spacer(Modifier.width(8.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(title)

@@ -5,6 +5,8 @@ import android.content.pm.PackageManager
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -233,6 +235,20 @@ fun RaabtaAppRoot(viewModel: RaabtaViewModel) {
             }
         }
         }
+    }
+    // The rocket shows for two seconds when the app opens and when somebody logs in
+    var splash by remember { mutableStateOf(true) }
+    LaunchedEffect(currentUser?.id) {
+        splash = true
+        delay(2000)
+        splash = false
+    }
+    if (splash) {
+        Box(
+            Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color(0xFF05050F))
+                .clickable(enabled = true, indication = null, interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }) {},
+            contentAlignment = androidx.compose.ui.Alignment.Center
+        ) { com.example.ui.screens.RocketLoader(size = 260.dp) }
     }
     }
 }
