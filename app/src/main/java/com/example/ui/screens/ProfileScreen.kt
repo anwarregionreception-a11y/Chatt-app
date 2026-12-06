@@ -58,10 +58,9 @@ fun ProfileScreen(currentUser: UserEntity, onBack: () -> Unit) {
                         UserAvatar(current.name, currentUser.profileImageUri, size = 60.dp)
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                "${current.realName.ifBlank { current.name }} ${Countries.flag(current.country)}",
+                                "${current.name} ${Countries.flag(current.country)}",
                                 style = MaterialTheme.typography.titleLarge
                             )
-                            Text("Username: ${current.name}", style = MaterialTheme.typography.bodySmall)
                             Text(
                                 "Level ${AuthorityEngine.getLevel(currentUser.authorityCoins)} • " +
                                     "Authority ${currentUser.authorityCoins}",
@@ -165,7 +164,49 @@ private fun UserIdSection(userId: String) {
                 modifier = Modifier.fillMaxWidth()
             ) { Text("Keep this User ID") }
         } else {
-            Text("User ID: $userId", style = MaterialTheme.typography.titleMedium)
+            Text("Username (User ID): $userId", style = MaterialTheme.typography.titleMedium)
+            var changingId by remember { mutableStateOf(false) }
+            OutlinedButton(onClick = { changingId = true }, modifier = Modifier.fillMaxWidth()) {
+                Text("Username badlein (1 coin)")
+            }
+            if (changingId) {
+                var newId by remember { mutableStateOf("") }
+                val idProblem = com.example.domain.UserIds.changeProblem(newId)
+                AlertDialog(
+                    onDismissRequest = { changingId = false },
+                    title = { Text("Naya Username") },
+                    text = {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedTextField(
+                                value = newId,
+                                onValueChange = { text ->
+                                    newId = text.filter { it.code < 128 && (it.isLetterOrDigit() || it in "`{}[]=-_.") }.take(20)
+                                },
+                                label = { Text("Username") },
+                                isError = newId.isNotEmpty() && idProblem != null,
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            Text(
+                                "English capital/small letters, digits aur ` { } [ ] = - _ . (3 se 20). Example: =-Fighter-=",
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                            Text("Username badalne ki qeemat: 1 coin.", style = MaterialTheme.typography.bodySmall)
+                        }
+                    },
+                    confirmButton = {
+                        Button(
+                            onClick = {
+                                val chosen = newId
+                                changingId = false
+                                viewModel.runAction("Username badal gaya") { me -> viewModel.account.changeUserId(me, chosen) }
+                            },
+                            enabled = idProblem == null && newId != userId
+                        ) { Text("1 coin se badlein") }
+                    },
+                    dismissButton = { TextButton(onClick = { changingId = false }) { Text("Cancel") } }
+                )
+            }
             val loginEmail = viewModel.realLoginEmail()
             if (loginEmail.isBlank()) {
                 Text(
@@ -173,10 +214,10 @@ private fun UserIdSection(userId: String) {
                     style = MaterialTheme.typography.bodySmall
                 )
             } else {
-                val record = rememberLive(userId) { viewModel.account.observeUserIdRecord(userId) }.data
+                val record = rememberLive(userId.lowercase()) { viewModel.account.observeUserIdRecord(userId.lowercase()) }.data
                 SwitchRow("Login with User ID", record?.loginEmail != null) { on ->
                     viewModel.runAction(if (on) "User ID login on" else "User ID login off") { me ->
-                        viewModel.account.setLoginEmail(me, userId, if (on) loginEmail else null)
+                        viewModel.account.setLoginEmail(me, userId.lowercase(), if (on) loginEmail else null)
                     }
                 }
                 IdLoginNote()
@@ -204,19 +245,10 @@ private fun SettingsSection(settings: PrivateSettings, onSave: (PrivateSettings)
 
     SectionCard {
         Text("My information", style = MaterialTheme.typography.titleMedium)
-        Text("Username: ${settings.name}", style = MaterialTheme.typography.titleMedium)
-        Text("Group chat mein Username dikhta hai.", style = MaterialTheme.typography.bodySmall)
+        Text("Name: ${settings.name}", style = MaterialTheme.typography.titleMedium)
         OutlinedButton(onClick = { renaming = true }, modifier = Modifier.fillMaxWidth()) {
-            Text("Username badlein (1 coin)")
+            Text("Info name badlein (free)")
         }
-        OutlinedTextField(
-            value = draft.realName,
-            onValueChange = { draft = draft.copy(realName = it.take(30)) },
-            label = { Text("Info name (free, badal sakte hain)") },
-            isError = LinkFilter.containsLink(draft.realName),
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth()
-        )
         OutlinedTextField(
             value = draft.bio,
             onValueChange = { draft = draft.copy(bio = it.take(150)) },
@@ -273,7 +305,7 @@ private fun SettingsSection(settings: PrivateSettings, onSave: (PrivateSettings)
         }
         Button(
             onClick = { onSave(draft.copy(name = settings.name)) },
-            enabled = draft.name.isNotBlank() && draft != settings && !LinkFilter.containsLink(draft.bio) && !LinkFilter.containsLink(draft.realName),
+            enabled = draft.name.isNotBlank() && draft != settings && !LinkFilter.containsLink(draft.bio),
             modifier = Modifier.fillMaxWidth()
         ) { Text("Save") }
     }
@@ -294,7 +326,7 @@ private fun SettingsSection(settings: PrivateSettings, onSave: (PrivateSettings)
         val problem = UserNames.problem(newName)
         AlertDialog(
             onDismissRequest = { renaming = false },
-            title = { Text("Naya Username") },
+            title = { Text("Naya info name") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(
@@ -302,13 +334,13 @@ private fun SettingsSection(settings: PrivateSettings, onSave: (PrivateSettings)
                         onValueChange = { text ->
                             newName = text.filter { UserNames.isAllowed(it) }.take(UserNames.MAX_LENGTH)
                         },
-                        label = { Text("Username") },
+                        label = { Text("Naam") },
                         isError = newName.isNotEmpty() && problem != null,
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
                     Text(UserNames.HELP, style = MaterialTheme.typography.bodySmall)
-                    Text("Username badalne ki qeemat: 1 coin. Info name free hai.", style = MaterialTheme.typography.bodySmall)
+                    Text("Info name free hai, jitni baar marzi badlein.", style = MaterialTheme.typography.bodySmall)
                 }
             },
             confirmButton = {
@@ -319,7 +351,7 @@ private fun SettingsSection(settings: PrivateSettings, onSave: (PrivateSettings)
                         viewModel.runAction("Naam badal gaya") { me -> viewModel.account.changeName(me, chosen) }
                     },
                     enabled = problem == null && newName != settings.name
-                ) { Text("1 coin se badlein") }
+                ) { Text("Badlein") }
             },
             dismissButton = { TextButton(onClick = { renaming = false }) { Text("Cancel") } }
         )

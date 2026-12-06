@@ -632,7 +632,9 @@ private fun GroupMessages(
                             modifier = Modifier.widthIn(max = 260.dp)
                         ) {
                             Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
-                                val shownName = message.senderName
+                                val shownName by produceState(message.senderName, message.senderId) {
+                                    viewModel.account.userIdOf(message.senderId).takeIf { it.isNotBlank() }?.let { value = it }
+                                }
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Text(
                                         shownName,

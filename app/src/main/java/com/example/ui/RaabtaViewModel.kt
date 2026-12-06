@@ -478,7 +478,7 @@ class RaabtaViewModel(application: Application) : AndroidViewModel(application) 
                 typed
             } else {
                 val id = UserIds.normalise(typed)
-                if (UserIds.problem(id) != null) {
+                if (UserIds.loginProblem(id) != null) {
                     showAuthError("Wrong User ID or email")
                     return@launch
                 }

@@ -41,39 +41,42 @@ service cloud.firestore {
 
     // ---------------------------------------------------------------- Accounts
 
-    // A Username: 2 to 20 characters, English letters, digits and ` = - _ . { } [ ]
+    // A display name: 2 to 20 characters, English or Russian letters, digits and ` = - _ { } [ ] ^
     function validName(name) {
       return name is string
-        && name.matches('^([A-Za-z0-9`=_.{}-]|[[]|[]]){2,20}$');
+        && name.matches('^([A-Za-z0-9А-Яа-яЁё`=_^{}-]|[[]|[]]){2,20}$');
     }
 
-    // The name stays as it is, or it is a valid new name. A name that changes later needs
-    // the 1 coin name change in the same write.
+    // The info name is free to change: it stays as it is, or it is a valid new name.
     function nameAllowed(userId) {
       return (resource != null && request.resource.data.name == resource.data.name)
-        || (validName(request.resource.data.name) && (resource == null || nameChangeSeen(userId)));
+        || validName(request.resource.data.name);
     }
 
-    function nameChangeSeen(userId) {
-      return existsAfter(/databases/$(database)/documents/nameChanges/$(userId))
-        && getAfter(/databases/$(database)/documents/nameChanges/$(userId)).data.name
-           == request.resource.data.name
-        && getAfter(/databases/$(database)/documents/nameChanges/$(userId)).data.at == request.time;
-    }
-
-    // One record per name change. It costs exactly 1 coin, taken in the same write.
-    match /nameChanges/{userId} {
+    // One record per Username change. It costs exactly 1 coin, taken in the same write.
+    match /userIdChanges/{userId} {
       allow read: if isSelf(userId) || isOwner();
       allow create, update: if isSelf(userId)
-        && request.resource.data.keys().hasOnly(['name', 'at'])
+        && request.resource.data.keys().hasOnly(['userId', 'at'])
         && request.resource.data.at == request.time
-        && validName(request.resource.data.name)
-        && walletTotal(getAfter(/databases/$(database)/documents/wallets/$(userId)).data)
-           == walletTotal(get(/databases/$(database)/documents/wallets/$(userId)).data) - 100
+        && request.resource.data.userId.matches(usernamePattern())
+        && getAfter(/databases/$(database)/documents/wallets/$(userId)).data.coins
+           == get(/databases/$(database)/documents/wallets/$(userId)).data.coins - 1
+        && getAfter(/databases/$(database)/documents/wallets/$(userId)).data.get('cents', 0)
+           == get(/databases/$(database)/documents/wallets/$(userId)).data.get('cents', 0)
         && getAfter(/databases/$(database)/documents/wallets/$(userId)).data.authority
            == get(/databases/$(database)/documents/wallets/$(userId)).data.authority;
     }
 
+    // Username: 3 to 20 English letters (both cases), digits and ` { } [ ] = - _ .
+    function usernamePattern() {
+      return '^([A-Za-z0-9`=_.{}-]|[[]|[]]){3,20}$';
+    }
+
+    function usernameChangePaid(userId) {
+      return existsAfter(/databases/$(database)/documents/userIdChanges/$(userId))
+        && getAfter(/databases/$(database)/documents/userIdChanges/$(userId)).data.at == request.time;
+    }
 
     // Public profile: signed-in users can find and list each other.
     match /users/{userId} {
@@ -82,10 +85,7 @@ service cloud.firestore {
         && request.resource.data.keys().hasOnly(
              ['name', 'nameLower', 'keywords', 'userId', 'country', 'mobile', 'email',
               'showCoins', 'coins', 'authorityCoins', 'allowRequests', 'createdAt',
-              'bio', 'gender', 'realName'])
-        && request.resource.data.get('realName', '') is string
-        && request.resource.data.get('realName', '').size() <= 30
-        && noLinks(request.resource.data.get('realName', ''))
+              'bio', 'gender'])
         && request.resource.data.get('bio', '') is string
         && request.resource.data.get('bio', '').size() <= 150
         && noLinks(request.resource.data.get('bio', ''))
@@ -128,21 +128,25 @@ service cloud.firestore {
     match /userids/{id} {
       allow get: if true;
       allow create: if signedIn()
-        && id.matches('^[a-z][a-z0-9_.]{2,19}$')
+        && id.matches('^([a-z0-9`=_.{}-]|[[]|[]]){3,20}$')
         && request.resource.data.keys().hasOnly(['uid', 'loginEmail'])
         && request.resource.data.uid == request.auth.uid
         && (!('loginEmail' in request.resource.data)
             || request.resource.data.loginEmail == request.auth.token.email)
         && (!request.auth.token.email.matches('.*@id[.]rabbta-16040[.]firebaseapp[.]com')
+            || 'loginEmail' in request.resource.data
             || request.auth.token.email == id + '@id.rabbta-16040.firebaseapp.com')
-        && getAfter(/databases/$(database)/documents/owned/$(request.auth.uid)).data.userId == id;
+        && getAfter(/databases/$(database)/documents/owned/$(request.auth.uid)).data.userId.lower() == id;
       allow update: if signedIn()
         && resource.data.uid == request.auth.uid
         && request.resource.data.keys().hasOnly(['uid', 'loginEmail'])
         && request.resource.data.uid == request.auth.uid
         && (!('loginEmail' in request.resource.data)
             || request.resource.data.loginEmail == request.auth.token.email);
-      allow delete: if isOwner();
+      allow delete: if isOwner()
+        || (signedIn() && resource.data.uid == request.auth.uid
+            && usernameChangePaid(request.auth.uid)
+            && getAfter(/databases/$(database)/documents/owned/$(request.auth.uid)).data.userId.lower() != id);
     }
 
     // One User ID per account, chosen once.
@@ -150,8 +154,18 @@ service cloud.firestore {
       allow read: if isSelf(userId) || isOwner();
       allow create: if isSelf(userId)
         && request.resource.data.keys().hasOnly(['userId'])
-        && getAfter(/databases/$(database)/documents/userids/$(request.resource.data.userId)).data.uid
+        && getAfter(/databases/$(database)/documents/userids/$(request.resource.data.userId.lower())).data.uid
            == userId;
+      // Changing it costs 1 coin (see userIdChanges).
+      allow update: if isSelf(userId)
+        && request.resource.data.keys().hasOnly(['userId'])
+        && request.resource.data.userId.matches(usernamePattern())
+        && request.resource.data.userId.lower() != resource.data.userId.lower()
+        && getAfter(/databases/$(database)/documents/userids/$(request.resource.data.userId.lower())).data.uid
+           == userId
+        && getAfter(/databases/$(database)/documents/userIdChanges/$(userId)).data.userId
+           == request.resource.data.userId
+        && usernameChangePaid(userId);
     }
 
     // Email lookup: exact address only, no listing.

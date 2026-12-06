@@ -30,9 +30,7 @@ data class PrivateSettings(
     val allowRequests: Boolean = true,
     val bio: String = "",
     /** "male", "female" or "" when not told. */
-    val gender: String = "",
-    /** The Info name: free to change any time (the Username in [name] costs 1 coin). */
-    val realName: String = ""
+    val gender: String = ""
 )
 
 /** The profile other users see. Hidden values are simply not stored in it. */
@@ -47,8 +45,7 @@ data class UserCard(
     val authority: Long,
     val createdAt: Long,
     val bio: String,
-    val gender: String,
-    val realName: String = ""
+    val gender: String
 )
 
 data class Activity(val groupId: String, val groupName: String, val at: Long)
@@ -173,8 +170,7 @@ class CloudAccountService {
                                 showCoins = doc.getBoolean("showCoins") ?: true,
                                 allowRequests = doc.getBoolean("allowRequests") ?: true,
                                 bio = doc.getString("bio").orEmpty(),
-                                gender = doc.getString("gender").orEmpty(),
-                                realName = doc.getString("realName").orEmpty()
+                                gender = doc.getString("gender").orEmpty()
                             )
                         )
                     )
@@ -201,43 +197,72 @@ class CloudAccountService {
         "showCoins" to showCoins,
         "allowRequests" to allowRequests,
         "bio" to bio.take(150),
-        "gender" to gender,
-        "realName" to realName.trim().take(30)
+        "gender" to gender
     )
 
-    /**
-     * Changes the display name. It costs 1 coin. The coin, the name-change record, the private
-     * settings and the public profile move together in one write that firestore.rules checks.
-     */
+    /** Changes the info name. It is free and can be done any number of times. */
     suspend fun changeName(uid: String, newName: String): Result<Unit> = cloudCall {
         val clean = newName.trim()
         UserNames.problem(clean)?.let { error(it) }
         withTimeout(CLOUD_TIMEOUT_MS * 2) {
-            val walletRef = wallet(uid)
             val userRef = db.collection("users").document(uid)
             val privateRef = db.collection("private").document(uid)
-            db.runTransaction { transaction ->
-                val walletDoc = transaction.get(walletRef)
-                val userDoc = transaction.get(userRef)
-                val total = (walletDoc.getLong("coins") ?: 0L) * 100L + (walletDoc.getLong("cents") ?: 0L) - 100L
-                check(total >= 0L) { "Naam badalne ke liye 1 coin chahiye" }
-                check(clean != userDoc.getString("name")) { "Yeh aap ka mojooda naam hai" }
-                transaction.update(walletRef, mapOf("coins" to total / 100L, "cents" to total % 100L))
-                transaction.set(
-                    db.collection("nameChanges").document(uid),
-                    mapOf("name" to clean, "at" to FieldValue.serverTimestamp())
+            db.runBatch { batch ->
+                batch.update(privateRef, "name", clean)
+                batch.update(
+                    userRef,
+                    mapOf(
+                        "name" to clean,
+                        "nameLower" to clean.lowercase(),
+                        "keywords" to searchKeywords(clean)
+                    )
                 )
-                transaction.update(privateRef, "name", clean)
-                val profile = mutableMapOf<String, Any>(
-                    "name" to clean,
-                    "nameLower" to clean.lowercase(),
-                    "keywords" to searchKeywords(clean)
-                )
-                // The coins shown to others must match the wallet
-                if (userDoc.contains("coins")) profile["coins"] = total / 100L
-                transaction.update(userRef, profile)
-                true
             }.await()
+            Unit
+        }
+    }
+
+    /**
+     * Changes the Username (User ID). It costs 1 coin, taken in the same batch. The old key is
+     * released, the new lowercase key is claimed, and firestore.rules checks all of it together.
+     */
+    suspend fun changeUserId(uid: String, newId: String): Result<Unit> = cloudCall {
+        val display = newId.trim()
+        com.example.domain.UserIds.changeProblem(display)?.let { error(it) }
+        val key = display.lowercase()
+        withTimeout(CLOUD_TIMEOUT_MS * 2) {
+            val ownedDoc = db.collection("owned").document(uid).get().await()
+            val oldDisplay = ownedDoc.getString("userId").orEmpty()
+            check(oldDisplay.isNotEmpty()) { "Pehle User ID chunein" }
+            val oldKey = oldDisplay.lowercase()
+            check(oldDisplay != display) { "Yeh aap ka mojooda Username hai" }
+            check(oldKey != key) { "Sirf capital/small badalna allowed nahi, naya Username chunein" }
+            val target = db.collection("userids").document(key)
+            check(!target.get().await().exists()) { "Yeh Username pehle se liya hua hai" }
+            val walletRef = wallet(uid)
+            val coins = walletRef.get().await().getLong("coins") ?: 0L
+            check(coins >= 1L) { "Username badalne ke liye 1 coin chahiye" }
+            val oldRef = db.collection("userids").document(oldKey)
+            val old = oldRef.get().await()
+            val authEmail = com.google.firebase.auth.FirebaseAuth.getInstance().currentUser?.email
+            val record = mutableMapOf<String, Any>("uid" to uid)
+            val oldLogin = old.getString("loginEmail")
+            if (oldLogin != null) {
+                record["loginEmail"] = oldLogin
+            } else if (authEmail != null && com.example.domain.UserIds.isSynthetic(authEmail)) {
+                record["loginEmail"] = authEmail
+            }
+            db.runBatch { batch ->
+                batch.set(target, record)
+                batch.delete(oldRef)
+                batch.set(db.collection("owned").document(uid), mapOf("userId" to display))
+                batch.set(
+                    db.collection("userIdChanges").document(uid),
+                    mapOf("userId" to display, "at" to FieldValue.serverTimestamp())
+                )
+                batch.update(walletRef, "coins", FieldValue.increment(-1L))
+            }.await()
+            idCache.remove(uid)
             Unit
         }
     }
@@ -349,7 +374,6 @@ class CloudAccountService {
             // Left out while empty, so that profiles without them keep working
             if (settings.bio.isNotBlank()) data["bio"] = settings.bio.trim().take(150)
             if (settings.gender.isNotBlank()) data["gender"] = settings.gender
-            if (settings.realName.isNotBlank()) data["realName"] = settings.realName.trim().take(30)
             if (settings.showMobile && settings.mobile.isNotBlank()) data["mobile"] = settings.mobile.take(20)
             if (settings.showEmail && settings.contactEmail.isNotBlank()) {
                 data["email"] = settings.contactEmail.take(100)
@@ -435,8 +459,7 @@ class CloudAccountService {
             authority = getLong("authorityCoins") ?: 0L,
             createdAt = getLong("createdAt") ?: 0L,
             bio = getString("bio").orEmpty(),
-            gender = getString("gender").orEmpty(),
-            realName = getString("realName").orEmpty()
+            gender = getString("gender").orEmpty()
         )
     }
 
