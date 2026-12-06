@@ -5,6 +5,7 @@ import com.example.domain.UserIds
 import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withTimeout
 
@@ -48,11 +49,15 @@ class CloudTestAccountService(private val context: Context) {
         }
     }
 
-    private fun second(): FirebaseApp = try {
-        FirebaseApp.getInstance("tester")
-    } catch (e: IllegalStateException) {
-        FirebaseApp.initializeApp(context, FirebaseApp.getInstance().options, "tester")
-            ?: error("Could not start the test connection")
+    /** Each test account has its own connection, so several can be signed in at the same time. */
+    private fun second(account: TestLogin): FirebaseApp {
+        val name = "tester_" + kotlin.math.abs(account.login.lowercase().hashCode())
+        return try {
+            FirebaseApp.getInstance(name)
+        } catch (e: IllegalStateException) {
+            FirebaseApp.initializeApp(context, FirebaseApp.getInstance().options, name)
+                ?: error("Could not start the test connection")
+        }
     }
 
     private suspend fun emailOf(login: String): String {
@@ -68,7 +73,7 @@ class CloudTestAccountService(private val context: Context) {
     suspend fun <T> act(account: TestLogin, block: suspend (db: FirebaseFirestore, uid: String, name: String) -> T): Result<T> =
         cloudCall {
             withTimeout(CLOUD_TIMEOUT_MS * 3) {
-                val app = second()
+                val app = second(account)
                 val auth = FirebaseAuth.getInstance(app)
                 val user = auth.signInWithEmailAndPassword(emailOf(account.login), account.password).await().user
                     ?: error("Could not sign in")
@@ -77,8 +82,66 @@ class CloudTestAccountService(private val context: Context) {
                 try {
                     block(db, user.uid, name)
                 } finally {
-                    auth.signOut()
+                    if (!TestStage.active.containsKey(account.login)) auth.signOut()
                 }
             }
         }
+
+    /**
+     * Puts the test account on the group's stage, as if it had logged in there: it becomes a member
+     * (if it is not one yet) and stands in the room until [stop], a kick, or the app is closed.
+     */
+    suspend fun standIn(account: TestLogin, groupId: String): Result<String> = cloudCall {
+        withTimeout(CLOUD_TIMEOUT_MS * 3) {
+            val app = second(account)
+            val auth = FirebaseAuth.getInstance(app)
+            val user = auth.signInWithEmailAndPassword(emailOf(account.login), account.password).await().user
+                ?: error("Could not sign in")
+            val db = FirebaseFirestore.getInstance(app)
+            val name = db.collection("users").document(user.uid).get().await().getString("name") ?: account.login
+            val member = db.collection("groups").document(groupId).collection("members").document(user.uid)
+            if (!member.get().await().exists()) CloudGroupService(db).join(groupId, user.uid).getOrThrow()
+            TestStage.start(account.login, groupId, user.uid, name, app)
+            "On the stage as $name"
+        }
+    }
+
+    fun stop(account: TestLogin) = TestStage.stop(account.login)
+    fun moveAll() = TestStage.moveAll()
+}
+
+/** The test accounts that are standing on a stage right now (kept while the app is open). */
+object TestStage {
+    class Active(val session: CloudStageService.Session, val auth: FirebaseAuth, val watch: kotlinx.coroutines.Job)
+
+    private val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Default)
+    val active = java.util.concurrent.ConcurrentHashMap<String, Active>()
+
+    fun start(login: String, groupId: String, uid: String, name: String, app: FirebaseApp) {
+        stop(login)
+        val database = com.google.firebase.database.FirebaseDatabase.getInstance(app, CloudStageService.DATABASE_URL)
+        val session = CloudStageService(database).Session(groupId, uid, name) { }
+        val watch = scope.launch {
+            CloudGroupService(FirebaseFirestore.getInstance(app)).observeKick(groupId, uid).collect { live ->
+                if ((live.data ?: 0L) > System.currentTimeMillis()) stop(login)
+            }
+        }
+        active[login] = Active(session, FirebaseAuth.getInstance(app), watch)
+        scope.launch {
+            kotlinx.coroutines.delay(1500)
+            session.moveTo(0.1f + kotlin.random.Random.nextFloat() * 0.8f)
+        }
+    }
+
+    fun stop(login: String) {
+        active.remove(login)?.let {
+            it.watch.cancel()
+            it.session.close()
+            it.auth.signOut()
+        }
+    }
+
+    fun moveAll() {
+        active.values.forEach { it.session.moveTo(0.1f + kotlin.random.Random.nextFloat() * 0.8f) }
+    }
 }

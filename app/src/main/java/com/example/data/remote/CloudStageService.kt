@@ -26,8 +26,8 @@ data class StagePerson(val uid: String, val name: String, val x: Float, val sinc
  *
  * Layout (see database.rules.json): stage/{groupId}/{uid} = { n: name, x: place, s: arrival }
  */
-class CloudStageService {
-    private val database by lazy { FirebaseDatabase.getInstance(DATABASE_URL) }
+class CloudStageService(private val custom: FirebaseDatabase? = null) {
+    private val database by lazy { custom ?: FirebaseDatabase.getInstance(DATABASE_URL) }
 
     private fun room(groupId: String) = database.getReference("stage").child(groupId)
 

@@ -129,6 +129,25 @@ fun TestAccountsAdmin() {
                     },
                     enabled = group != null && !busy, modifier = Modifier.fillMaxWidth()
                 ) { Text("Put all of them into this group") }
+                Button(
+                    onClick = {
+                        val g = group ?: return@Button
+                        runAll("Standing up") { a -> service.standIn(a, g.id) }
+                    },
+                    enabled = group != null && !busy, modifier = Modifier.fillMaxWidth()
+                ) { Text("Stand them on the stage (like logged in)") }
+                Text(
+                    "They stand in the group like real users, so you can kick them, give stars and so on. " +
+                        "They stay while this app is open; if the app is closed they leave after about a minute.",
+                    style = MaterialTheme.typography.bodySmall
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = { service.moveAll() }, modifier = Modifier.weight(1f)) { Text("Move them around") }
+                    OutlinedButton(
+                        onClick = { accounts.forEach { service.stop(it); status[it.login] = "Left the stage" } },
+                        modifier = Modifier.weight(1f)
+                    ) { Text("Take them off") }
+                }
                 OutlinedTextField(text, { text = it.take(200) }, label = { Text("Message") }, modifier = Modifier.fillMaxWidth())
                 Button(
                     onClick = {
