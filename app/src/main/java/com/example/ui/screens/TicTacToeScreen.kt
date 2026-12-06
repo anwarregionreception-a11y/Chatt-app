@@ -32,6 +32,7 @@ fun TicTacToeScreen(currentUser: UserEntity, onBack: () -> Unit) {
     val seat = rememberLive(me) { viewModel.ttt.observeSeat(me) }
     val stats = rememberLive(me) { viewModel.ttt.observeStats(me) }.data ?: TttStats()
     val mySeat = seat.data?.value
+    var robot by remember { mutableStateOf(false) }
 
     ListPage(title = "Tic-Tac-Toe", onBack = onBack) {
         item {
@@ -43,7 +44,8 @@ fun TicTacToeScreen(currentUser: UserEntity, onBack: () -> Unit) {
                 seat.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                 when {
                     me.isEmpty() || (seat.data == null && seat.error == null) -> LoadingBar()
-                    mySeat == null -> Lobby(currentUser, me)
+                    mySeat == null && robot -> RobotGame { robot = false }
+                    mySeat == null -> Lobby(currentUser, me) { robot = true }
                     mySeat.game.isEmpty() -> Searching(currentUser, me, mySeat)
                     else -> GameView(currentUser, me, mySeat)
                 }
@@ -53,7 +55,7 @@ fun TicTacToeScreen(currentUser: UserEntity, onBack: () -> Unit) {
 }
 
 @Composable
-private fun Lobby(currentUser: UserEntity, me: String) {
+private fun Lobby(currentUser: UserEntity, me: String, onRobot: () -> Unit) {
     val viewModel = LocalAppViewModel.current
     val scope = rememberCoroutineScope()
     var coinMode by remember { mutableStateOf(false) }
@@ -95,6 +97,7 @@ private fun Lobby(currentUser: UserEntity, me: String) {
     ) {
         if (busy) LoadingSpinner(Modifier.size(20.dp), MaterialTheme.colorScheme.onPrimary) else Text("Find an opponent")
     }
+    OutlinedButton(onClick = onRobot, modifier = Modifier.fillMaxWidth()) { Text("Play against the robot (free)") }
 }
 
 @Composable
@@ -183,7 +186,7 @@ private fun GameView(currentUser: UserEntity, me: String, seat: TttSeat) {
     }
 
     val myTurn = g.status == "play" && g.bothPaid && g.turn == me
-    Board(g, me, enabled = myTurn && !working) { index -> run { viewModel.ttt.move(me, g, index) } }
+    Board(g.board, enabled = myTurn && !working) { index -> run { viewModel.ttt.move(me, g, index) } }
 
     val waited = if (g.turnAt > 0L) (now - g.turnAt) / 1000 else 0L
     val result: String = when {
@@ -234,9 +237,9 @@ private fun GameView(currentUser: UserEntity, me: String, seat: TttSeat) {
 }
 
 @Composable
-private fun Board(g: TttGame, me: String, enabled: Boolean, onTap: (Int) -> Unit) {
+private fun Board(board: List<String>, enabled: Boolean, onTap: (Int) -> Unit) {
     val line = CloudTttService.LINES.firstOrNull { l ->
-        g.board[l[0]].isNotEmpty() && g.board[l[0]] == g.board[l[1]] && g.board[l[1]] == g.board[l[2]]
+        board[l[0]].isNotEmpty() && board[l[0]] == board[l[1]] && board[l[1]] == board[l[2]]
     }
     Column(
         modifier = Modifier.fillMaxWidth(),
@@ -247,7 +250,7 @@ private fun Board(g: TttGame, me: String, enabled: Boolean, onTap: (Int) -> Unit
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 for (col in 0..2) {
                     val index = row * 3 + col
-                    val mark = g.board[index]
+                    val mark = board[index]
                     val hot = line?.contains(index) == true
                     Surface(
                         shape = RoundedCornerShape(12.dp),
@@ -268,4 +271,94 @@ private fun Board(g: TttGame, me: String, enabled: Boolean, onTap: (Int) -> Unit
             }
         }
     }
+}
+
+private fun winnerOf(b: List<String>): String? =
+    CloudTttService.LINES.firstOrNull { l -> b[l[0]].isNotEmpty() && b[l[0]] == b[l[1]] && b[l[1]] == b[l[2]] }?.let { b[it[0]] }
+
+private fun minimax(b: MutableList<String>, robotTurn: Boolean, depth: Int): Int {
+    when (winnerOf(b)) { "O" -> return 10 - depth; "X" -> return depth - 10 }
+    if (b.none { it.isEmpty() }) return 0
+    var best = if (robotTurn) -100 else 100
+    for (i in 0..8) if (b[i].isEmpty()) {
+        b[i] = if (robotTurn) "O" else "X"
+        val score = minimax(b, !robotTurn, depth + 1)
+        b[i] = ""
+        best = if (robotTurn) maxOf(best, score) else minOf(best, score)
+    }
+    return best
+}
+
+/** The robot plays O. Level 0 plays randomly, 1 wins or blocks when it can, 2 never loses. */
+private fun robotPick(board: List<String>, level: Int): Int {
+    val free = (0..8).filter { board[it].isEmpty() }
+    if (level == 0) return free.random()
+    if (level == 1) {
+        for (mark in listOf("O", "X")) {
+            free.firstOrNull { i -> val t = board.toMutableList(); t[i] = mark; winnerOf(t) == mark }?.let { return it }
+        }
+        return free.random()
+    }
+    val scored = free.map { i -> val t = board.toMutableList(); t[i] = "O"; i to minimax(t, false, 1) }
+    val top = scored.maxOf { it.second }
+    return scored.filter { it.second == top }.random().first
+}
+
+/** A game against the phone itself: no coins, no waiting, nothing is saved. */
+@Composable
+private fun RobotGame(onExit: () -> Unit) {
+    var level by remember { mutableIntStateOf(1) }
+    val board = remember { mutableStateListOf(*Array(9) { "" }) }
+    var humanStarts by remember { mutableStateOf(true) }
+    var round by remember { mutableIntStateOf(0) }
+    var wins by remember { mutableIntStateOf(0) }
+    var draws by remember { mutableIntStateOf(0) }
+    var losses by remember { mutableIntStateOf(0) }
+    val winner = winnerOf(board)
+    val over = winner != null || board.none { it.isEmpty() }
+    val x = board.count { it == "X" }
+    val o = board.count { it == "O" }
+    val humanTurn = !over && ((humanStarts && x == o) || (!humanStarts && o == x + 1))
+    val robotTurn = !over && !humanTurn
+
+    LaunchedEffect(round, x, o, robotTurn) {
+        if (robotTurn) {
+            delay(550)
+            board[robotPick(board.toList(), level)] = "O"
+        }
+    }
+    LaunchedEffect(round, over) {
+        if (over) when (winner) { "X" -> wins++; "O" -> losses++; else -> draws++ }
+    }
+
+    SectionCard {
+        Text("Against the robot", fontWeight = FontWeight.Bold)
+        Text("You are X. Nothing is saved and no coins are used.", style = MaterialTheme.typography.bodySmall)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf("Easy", "Medium", "Hard").forEachIndexed { i, name ->
+                FilterChip(level == i, { level = i }, label = { Text(name) })
+            }
+        }
+        Text("Wins $wins   Draws $draws   Losses $losses", style = MaterialTheme.typography.bodySmall)
+    }
+    Board(board, enabled = humanTurn) { board[it] = "X" }
+    Text(
+        when {
+            winner == "X" -> "You won!"
+            winner == "O" -> "The robot won."
+            over -> "Draw."
+            humanTurn -> "Your turn"
+            else -> "Robot is thinking…"
+        },
+        style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold
+    )
+    Button(
+        onClick = {
+            for (i in 0..8) board[i] = ""
+            humanStarts = !humanStarts
+            round++
+        },
+        modifier = Modifier.fillMaxWidth()
+    ) { Text(if (over) "Play again" else "Restart") }
+    OutlinedButton(onClick = onExit, modifier = Modifier.fillMaxWidth()) { Text("Back to lobby") }
 }
