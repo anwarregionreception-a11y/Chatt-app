@@ -43,6 +43,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -314,7 +315,7 @@ fun GroupStage(
         val swipe = if (inRoom && moving) {
             Modifier
                 .systemGestureExclusion()
-                .pointerInput(group.id, travelPx) {
+                .pointerInput(group.id, travelPx, true) {
                     var at = 0f
                     detectHorizontalDragGestures(
                         onDragStart = { at = (chosen ?: myPlace).coerceIn(0f, 1f) }
@@ -326,7 +327,7 @@ fun GroupStage(
                 }
         } else {
             val swiped by rememberUpdatedState(onSwipe)
-            Modifier.pointerInput(group.id, travelPx) {
+            Modifier.pointerInput(group.id, travelPx, false) {
                 var total = 0f
                 detectHorizontalDragGestures(
                     onDragStart = { total = 0f },
@@ -359,7 +360,22 @@ fun GroupStage(
             if (board != null) Box(Modifier.width(viewW).fillMaxHeight()) { board() }
         }
 
-        Box(modifier = (if (holders == null) Modifier.fillMaxSize() else Modifier.fillMaxSize()).then(swipe)) {
+        // Double tap on the stage: my avatar walks there. The next double tap works after 2 seconds.
+        var lastDoubleTap by remember { mutableLongStateOf(0L) }
+        val walkTo = if (inRoom && !moving && holders == null) {
+            Modifier.pointerInput(group.id, travelPx) {
+                detectTapGestures(onDoubleTap = { tap ->
+                    val nowMs = System.currentTimeMillis()
+                    if (nowMs - lastDoubleTap >= 2000L) {
+                        lastDoubleTap = nowMs
+                        val spot = (tap.x - AVATAR_WIDTH.toPx() / 2f) / travelPx
+                        StageRoom.moveTo(spot.coerceIn(0f, 1f))
+                    }
+                })
+            }
+        } else Modifier
+
+        Box(modifier = (if (holders == null) Modifier.fillMaxSize() else Modifier.fillMaxSize()).then(walkTo).then(swipe)) {
             val ghosts = scene.departures.filter { it.person.uid !in places }
             // The later arrival is drawn on top; my avatar is on top while I move it
             val everyone = (people + ghosts.map { it.person })
@@ -383,7 +399,6 @@ fun GroupStage(
                         label = "walk"
                     )
                     val badge = when {
-                        person.uid == group.ownerUid -> "\uD83D\uDC51" // crown
                         supervisors.any { it.uid == person.uid } -> "\u2B50" // star
                         else -> ""
                     }
