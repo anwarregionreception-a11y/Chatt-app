@@ -133,6 +133,8 @@ fun OwnerPanelScreen(
                 17 -> item { BonusAdmin() }
                 18 -> item { DailyAdmin() }
                 19 -> item { LeaderboardAdmin() }
+                20 -> item { ArcadeAdmin(Arcade.CLAW) }
+                21 -> item { ArcadeAdmin(Arcade.HOOP) }
                 9 -> item {
                 Card(modifier = Modifier.fillMaxWidth()) {
                     Column(
@@ -278,7 +280,9 @@ private val panelSections = listOf(
     PanelSection("Statistics", "\uD83D\uDCCA", "Totals of the app", Color(0xFF4DB6AC)),
     PanelSection("Bonus", "\uD83C\uDF89", "Coins for everyone", Color(0xFFFFA726)),
     PanelSection("Daily Check-in", "\uD83D\uDCC5", "Daily rewards", Color(0xFF66BB6A)),
-    PanelSection("Leaderboard", "\uD83C\uDFC6", "Weekly prizes", Color(0xFFFFCA28))
+    PanelSection("Leaderboard", "\uD83C\uDFC6", "Weekly prizes", Color(0xFFFFCA28)),
+    PanelSection("Claw Machine", "\uD83E\uDDF8", "Prices and gifts", Color(0xFFEC407A)),
+    PanelSection("Basketball", "\uD83C\uDFC0", "Prices and gifts", Color(0xFFFF7043))
 )
 
 @Composable

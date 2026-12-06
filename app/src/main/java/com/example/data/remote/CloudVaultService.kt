@@ -194,12 +194,13 @@ class CloudVaultService {
         diamondChance: Long,
         enabled: Boolean,
         prizes: List<VaultPrize>,
-        image: ByteArray?
+        image: ByteArray?,
+        maxPrizes: Int = VaultRules.MAX_PRIZES
     ): Result<Unit> = cloudCall {
         require(name.isNotBlank()) { "Enter the vault name" }
         require(priceCents >= 0L) { "Invalid price" }
         require(skeletonChance in 0L..100L && diamondChance in 0L..100L) { "Chance must be between 0 and 100" }
-        require(prizes.size <= VaultRules.MAX_PRIZES) { "At most ${VaultRules.MAX_PRIZES} prizes" }
+        require(prizes.size <= maxPrizes) { "At most $maxPrizes prizes" }
         require(!enabled || prizes.isNotEmpty()) { "Choose at least one prize to turn it on" }
         withTimeout(CLOUD_TIMEOUT_MS * 3) {
             val data = mutableMapOf<String, Any>(

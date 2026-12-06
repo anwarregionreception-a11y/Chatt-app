@@ -53,6 +53,10 @@ object Routes {
     const val GAME_SHOP = "game_shop"
     const val DAILY = "game_daily"
     const val TTT = "game_ttt"
+    const val CLAW = "game_claw"
+    const val HOOP = "game_hoop"
+    const val CLAW_MACHINE = "claw/{machineId}"
+    const val HOOP_MACHINE = "hoop/{machineId}"
     const val SUGGESTIONS = "suggestions"
     const val SUPPORT = "support"
     const val ACCOUNTS = "accounts"
@@ -544,8 +548,31 @@ private fun AuthenticatedNavHost(
                 onOpenGameShop = { open("shop", Routes.GAME_SHOP) },
                 onOpenDaily = { open("daily", Routes.DAILY) },
                 onOpenTtt = { open("ttt", Routes.TTT) },
+                onOpenClaw = { open("claw", Routes.CLAW) },
+                onOpenHoop = { open("hoop", Routes.HOOP) },
                 closed = config.closedGames
             )
+        }
+
+        composable(Routes.CLAW) {
+            ArcadeLobbyScreen(Arcade.CLAW, onBack = { navController.popBackStack() }) { id -> navController.navigate("claw/$id") }
+        }
+        composable(Routes.HOOP) {
+            ArcadeLobbyScreen(Arcade.HOOP, onBack = { navController.popBackStack() }) { id -> navController.navigate("hoop/$id") }
+        }
+        composable(
+            route = Routes.CLAW_MACHINE,
+            arguments = listOf(navArgument("machineId") { type = NavType.StringType })
+        ) { entry ->
+            val id = entry.arguments?.getString("machineId") ?: return@composable
+            ClawScreen(id, onBack = { navController.popBackStack() })
+        }
+        composable(
+            route = Routes.HOOP_MACHINE,
+            arguments = listOf(navArgument("machineId") { type = NavType.StringType })
+        ) { entry ->
+            val id = entry.arguments?.getString("machineId") ?: return@composable
+            HoopScreen(id, onBack = { navController.popBackStack() })
         }
 
         composable(Routes.TTT) {

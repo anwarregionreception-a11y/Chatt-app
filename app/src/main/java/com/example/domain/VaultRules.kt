@@ -12,6 +12,11 @@ object VaultRules {
     /** A vault holds up to this many prizes. */
     const val MAX_PRIZES = 5
 
+    /** Claw Machine and Basketball use the same vault records (claw01 ... , hoop01 ...) with up to this many entries. */
+    const val ARCADE_SLOTS = 5
+    const val ARCADE_PRIZES = 10
+    fun arcadeId(game: String, number: Int): String = game + number.toString().padStart(2, '0')
+
     const val COINS = "coins"
     const val SKELETON = "skeleton"
     const val DIAMOND = "diamond"

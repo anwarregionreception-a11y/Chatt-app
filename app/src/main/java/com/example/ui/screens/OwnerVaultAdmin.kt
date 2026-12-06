@@ -260,7 +260,7 @@ private fun VaultSlot(
 
 /** Choose what a vault prize is: a gift from the gift shop, authority, knife tokens or keys. */
 @Composable
-private fun PrizePicker(gifts: List<Gift>, onDismiss: () -> Unit, onPick: (VaultPrize) -> Unit) {
+internal fun PrizePicker(gifts: List<Gift>, onDismiss: () -> Unit, allowNone: Boolean = false, onPick: (VaultPrize) -> Unit) {
     var kind by remember { mutableStateOf(VaultRules.GIFT) }
     var amount by remember { mutableStateOf("1") }
     AlertDialog(
@@ -269,7 +269,7 @@ private fun PrizePicker(gifts: List<Gift>, onDismiss: () -> Unit, onPick: (Vault
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    KindChoices.forEach { (key, label) ->
+                    ((if (allowNone) listOf(VaultRules.NONE to "Nothing (plush toy)") else emptyList()) + KindChoices).forEach { (key, label) ->
                         FilterChip(selected = kind == key, onClick = { kind = key }, label = { Text(label) })
                     }
                 }
@@ -286,6 +286,8 @@ private fun PrizePicker(gifts: List<Gift>, onDismiss: () -> Unit, onPick: (Vault
                             }
                         }
                     }
+                } else if (kind == VaultRules.NONE) {
+                    Text("A plush toy in the machine. If the machine picks it, the player wins nothing.", style = MaterialTheme.typography.bodySmall)
                 } else {
                     OutlinedTextField(
                         value = amount, onValueChange = { amount = it.filter(Char::isDigit).take(4) },
@@ -298,7 +300,7 @@ private fun PrizePicker(gifts: List<Gift>, onDismiss: () -> Unit, onPick: (Vault
         confirmButton = {
             if (kind != VaultRules.GIFT) {
                 Button(
-                    onClick = { onPick(VaultPrize(kind, (amount.toLongOrNull() ?: 1L).coerceAtLeast(1L), "")) }
+                    onClick = { onPick(if (kind == VaultRules.NONE) VaultPrize(VaultRules.NONE, 0L, "") else VaultPrize(kind, (amount.toLongOrNull() ?: 1L).coerceAtLeast(1L), "")) }
                 ) { Text("OK") }
             }
         },

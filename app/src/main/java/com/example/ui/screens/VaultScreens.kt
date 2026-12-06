@@ -68,6 +68,7 @@ private fun emojiOf(kind: String): String = when (kind) {
     VaultRules.KNIFE -> "\uD83D\uDD2A"
     VaultRules.SKELETON -> "\uD83D\uDDDD\uFE0F"
     VaultRules.DIAMOND -> "\uD83D\uDC8E"
+    VaultRules.NONE -> "\uD83E\uDDF8"
     else -> "\uD83C\uDF81"
 }
 
@@ -77,7 +78,7 @@ fun prizeName(prize: VaultPrize, gifts: List<Gift>): String = when (prize.kind) 
     VaultRules.SKELETON -> "${prize.amount} Skeleton Key"
     VaultRules.DIAMOND -> "${prize.amount} Diamond Key"
     VaultRules.GIFT -> gifts.firstOrNull { it.id == prize.itemId }?.name ?: "Gift"
-    else -> "Nothing"
+    else -> "Nothing (plush toy)"
 }
 
 /** One prize as a small picture. Gifts are shrunk to this size automatically. */
@@ -120,7 +121,7 @@ fun VaultsScreen(onBack: () -> Unit, onOpen: (String) -> Unit) {
     val vaults = rememberLive("vaults") { viewModel.vaults.observeVaults() }
     val gifts = rememberLive("vault_gifts") { viewModel.gifts.observeShop() }.data.orEmpty()
     val keys = rememberLive(me) { viewModel.vaults.observeKeys(me) }.data ?: VaultKeys()
-    val shown = vaults.data.orEmpty().filter { it.enabled }
+    val shown = vaults.data.orEmpty().filter { it.enabled && Regex("v\\d+").matches(it.id) }
 
     ListPage(title = "Vaults", onBack = onBack) {
         item {
