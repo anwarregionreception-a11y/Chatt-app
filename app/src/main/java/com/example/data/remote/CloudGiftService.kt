@@ -16,7 +16,17 @@ class Gift(
     val name: String,
     val price: Long,
     val enabled: Boolean,
-    val image: ByteArray?
+    val image: ByteArray?,
+    /** "animated", "wedding", "couple" or "love"; blank gifts show under All only. */
+    val section: String = ""
+)
+
+/** The gift sections of the Shop: key and label. */
+val GiftSections = listOf(
+    "animated" to "Animated Gifts",
+    "wedding" to "Wedding Gifts",
+    "couple" to "Couple Gifts",
+    "love" to "Love Gifts"
 )
 
 /** One gift that a user holds. The same record follows the gift when it is given away. */
@@ -45,7 +55,8 @@ class CloudGiftService {
                     name = name,
                     price = doc.getLong("price") ?: 1L,
                     enabled = doc.getBoolean("enabled") ?: true,
-                    image = doc.getBlob("image")?.toBytes()
+                    image = doc.getBlob("image")?.toBytes(),
+                    section = doc.getString("section").orEmpty()
                 )
             }.sortedBy { it.name.lowercase() }
         }
@@ -141,7 +152,8 @@ class CloudGiftService {
         name: String,
         price: Long,
         enabled: Boolean,
-        image: ByteArray?
+        image: ByteArray?,
+        section: String? = null
     ): Result<Unit> = cloudCall {
         val cleanName = name.trim().take(40)
         require(cleanName.isNotBlank()) { "Enter the gift name" }
@@ -151,6 +163,7 @@ class CloudGiftService {
             val ref = if (id == null) shop.document() else shop.document(id)
             val data = mutableMapOf<String, Any>("name" to cleanName, "price" to price, "enabled" to enabled)
             if (image != null) data["image"] = Blob.fromBytes(image)
+            if (section != null) data["section"] = section
             ref.set(data, SetOptions.merge()).await()
             Unit
         }
@@ -166,7 +179,7 @@ class CloudGiftService {
             val saved = shop.get(Source.SERVER).await().documents.map { it.id }.toSet()
             val batch = db.batch()
             LiveGifts.all.filter { it.id !in saved }.forEach {
-                batch.set(shop.document(it.id), mapOf("name" to it.name, "price" to price, "enabled" to true))
+                batch.set(shop.document(it.id), mapOf("name" to it.name, "price" to price, "enabled" to true, "section" to "animated"))
             }
             batch.commit().await()
             Unit

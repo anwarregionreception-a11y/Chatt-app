@@ -129,7 +129,7 @@ fun OnlineGroupsTab(onOpenGroup: (String) -> Unit, modifier: Modifier = Modifier
         var name by remember { mutableStateOf("") }
         var description by remember { mutableStateOf("") }
         var isPublic by remember { mutableStateOf(true) }
-        var crownId by remember { mutableStateOf("") }
+        var crownId by remember { mutableStateOf(com.example.domain.Crowns.shop.random().id) }
         AlertDialog(
             onDismissRequest = { showCreate = false },
             title = { Text("New Group") },
@@ -149,7 +149,7 @@ fun OnlineGroupsTab(onOpenGroup: (String) -> Unit, modifier: Modifier = Modifier
                         modifier = Modifier.fillMaxWidth()
                     )
                     SwitchRow(if (isPublic) "Public group" else "Private group", isPublic) { isPublic = it }
-                    Text("Your free crown for life (tap one)", style = MaterialTheme.typography.titleSmall)
+                    Text("Your free crown for life (a random one is selected; tap to change)", style = MaterialTheme.typography.titleSmall)
                     Row(
                         modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -160,7 +160,7 @@ fun OnlineGroupsTab(onOpenGroup: (String) -> Unit, modifier: Modifier = Modifier
                                 modifier = Modifier
                                     .size(52.dp)
                                     .border(if (picked) 3.dp else 1.dp, if (picked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline, RoundedCornerShape(10.dp))
-                                    .clickable { crownId = if (picked) "" else crown.id }
+                                    .clickable { crownId = crown.id }
                             ) { com.example.ui.components.CrownPicture(crown, Modifier.fillMaxSize().padding(4.dp)) }
                         }
                     }
@@ -178,7 +178,7 @@ fun OnlineGroupsTab(onOpenGroup: (String) -> Unit, modifier: Modifier = Modifier
                         }
                         showCreate = false
                     },
-                    enabled = name.isNotBlank()
+                    enabled = name.isNotBlank() && crownId.isNotBlank()
                 ) { Text("Create") }
             },
             dismissButton = { TextButton(onClick = { showCreate = false }) { Text("Cancel") } }

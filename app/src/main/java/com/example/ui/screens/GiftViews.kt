@@ -23,6 +23,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.local.UserEntity
 import com.example.data.remote.Gift
+import com.example.data.remote.GiftSections
+import androidx.compose.foundation.horizontalScroll
 import com.example.data.remote.Live
 import com.example.data.remote.OwnedGift
 
@@ -36,6 +38,8 @@ fun LazyListScope.giftSection(
     coins: Long,
     busy: Boolean,
     onShowMine: (Boolean) -> Unit,
+    section: String,
+    onSection: (String) -> Unit,
     onBuy: (Gift) -> Unit,
     onGive: (OwnedGift) -> Unit,
     onDelete: (OwnedGift) -> Unit
@@ -51,7 +55,17 @@ fun LazyListScope.giftSection(
     }
     if (!showMine) {
         item { Text("Your coins: $coins", style = MaterialTheme.typography.bodySmall) }
-        val offers = shop.data.orEmpty().filter { it.enabled }
+        item {
+            Row(
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                (listOf("" to "All") + GiftSections).forEach { (key, label) ->
+                    FilterChip(selected = section == key, onClick = { onSection(key) }, label = { Text(label) })
+                }
+            }
+        }
+        val offers = shop.data.orEmpty().filter { it.enabled && (section.isEmpty() || it.section == section) }
         liveStatus(Live(shop.data?.let { offers }, shop.error), "No gifts in the shop yet")
         // Two large gifts in a row, so that the pictures can be seen well
         items(offers.chunked(2), key = { "shop_${it.first().id}" }) { row ->

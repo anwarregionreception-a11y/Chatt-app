@@ -61,6 +61,7 @@ fun AvatarScreen(currentUser: UserEntity, friends: List<UserEntity>, onBack: () 
 
     var chooseFree by remember { mutableStateOf<Int?>(null) }
     var confirm by remember { mutableStateOf<AvatarItem?>(null) }
+    var giftTab by remember { mutableStateOf("") }
     var costumeTab by remember { mutableStateOf(if (viewModel.mySettings.value?.gender == "female") "female" else "male") }
     var busy by remember { mutableStateOf(false) }
 
@@ -151,6 +152,8 @@ fun AvatarScreen(currentUser: UserEntity, friends: List<UserEntity>, onBack: () 
                 coins = currentUser.walletCoins.toLong(),
                 busy = busy,
                 onShowMine = { showMyGifts = it },
+                section = giftTab,
+                onSection = { giftTab = it },
                 onBuy = { buyGift = it },
                 onGive = { giveGift = it },
                 onDelete = { deleteGift = it }

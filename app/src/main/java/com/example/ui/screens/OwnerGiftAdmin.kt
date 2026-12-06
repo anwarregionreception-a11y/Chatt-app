@@ -11,6 +11,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.example.data.remote.Gift
+import com.example.data.remote.GiftSections
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import com.example.domain.LiveGifts
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -28,6 +31,7 @@ fun GiftAdmin() {
 
     var name by remember { mutableStateOf("") }
     var price by remember { mutableStateOf("1") }
+    var section by remember { mutableStateOf("love") }
     var collectionPrice by remember { mutableStateOf("2") }
     var picked by remember { mutableStateOf<Uri?>(null) }
     var saving by remember { mutableStateOf(false) }
@@ -91,6 +95,15 @@ fun GiftAdmin() {
                 singleLine = true, modifier = Modifier.fillMaxWidth()
             )
             DigitsField("Price (coins)", price, 9, Modifier.fillMaxWidth()) { price = it }
+            Text("Shop section", style = MaterialTheme.typography.labelMedium)
+            Row(
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                GiftSections.forEach { (key, label) ->
+                    FilterChip(selected = section == key, onClick = { section = key }, label = { Text(label) })
+                }
+            }
             Button(
                 onClick = {
                     val uri = picked ?: return@Button
@@ -105,7 +118,7 @@ fun GiftAdmin() {
                         }
                         processed.onSuccess { image ->
                             viewModel.runAction("Gift added to the shop") {
-                                viewModel.gifts.saveItem(null, name, price.toLongOrNull() ?: 0L, true, image)
+                                viewModel.gifts.saveItem(null, name, price.toLongOrNull() ?: 0L, true, image, section)
                                     .onSuccess {
                                         name = ""
                                         picked = null
@@ -135,7 +148,7 @@ fun GiftAdmin() {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(item.name, style = MaterialTheme.typography.titleSmall)
                         Text(
-                            "${item.price} Coin • Sales: ${salesByItem[item.id]?.size ?: 0}",
+                            "${item.price} Coin • ${GiftSections.firstOrNull { it.first == item.section }?.second ?: "No section"} • Sales: ${salesByItem[item.id]?.size ?: 0}",
                             style = MaterialTheme.typography.bodySmall
                         )
                     }
@@ -160,6 +173,7 @@ fun GiftAdmin() {
     editing?.let { item ->
         var newName by remember(item.id) { mutableStateOf(item.name) }
         var newPrice by remember(item.id) { mutableStateOf(item.price.toString()) }
+        var newSection by remember(item.id) { mutableStateOf(item.section) }
         AlertDialog(
             onDismissRequest = { editing = null },
             title = { Text("Edit gift") },
@@ -170,6 +184,14 @@ fun GiftAdmin() {
                         singleLine = true, modifier = Modifier.fillMaxWidth()
                     )
                     DigitsField("Price (coins)", newPrice, 9, Modifier.fillMaxWidth()) { newPrice = it }
+                    Row(
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        GiftSections.forEach { (key, label) ->
+                            FilterChip(selected = newSection == key, onClick = { newSection = key }, label = { Text(label) })
+                        }
+                    }
                 }
             },
             confirmButton = {
@@ -178,7 +200,7 @@ fun GiftAdmin() {
                     val b = newPrice.toLongOrNull() ?: 0L
                     editing = null
                     viewModel.runAction("Gift saved") {
-                        viewModel.gifts.saveItem(item.id, a, b, item.enabled, null)
+                        viewModel.gifts.saveItem(item.id, a, b, item.enabled, null, newSection)
                     }
                 }) { Text("Save") }
             },
