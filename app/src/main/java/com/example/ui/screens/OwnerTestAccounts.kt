@@ -32,6 +32,23 @@ fun TestAccountsAdmin() {
     var busy by remember { mutableStateOf(false) }
     val status = remember { mutableStateMapOf<String, String>() }
     val group = groups.firstOrNull { it.id == groupId }
+    val owner = viewModel.currentUserId.collectAsState().value.orEmpty()
+
+    // Saved here and online; whichever copy has accounts is kept, nothing is removed except by "Remove"
+    fun keep(list: List<TestLogin>) {
+        accounts = list
+        service.save(list)
+        if (owner.isNotEmpty()) scope.launch { service.cloudSave(owner, list) }
+    }
+    LaunchedEffect(owner) {
+        if (owner.isEmpty()) return@LaunchedEffect
+        service.cloudList(owner).onSuccess { online ->
+            val merged = (service.list() + online).distinctBy { it.login }
+            if (merged != service.list()) service.save(merged)
+            accounts = merged
+            if (merged.size != online.size) service.cloudSave(owner, merged)
+        }
+    }
 
     fun runAll(label: String, step: suspend (TestLogin) -> Result<String>) {
         if (busy) return
@@ -63,7 +80,7 @@ fun TestAccountsAdmin() {
             )
             Button(
                 onClick = {
-                    accounts = (accounts.filter { it.login != login } + TestLogin(login, password)).also { service.save(it) }
+                    keep(accounts.filter { it.login != login } + TestLogin(login, password))
                     login = ""; password = ""
                 },
                 enabled = login.isNotBlank() && password.isNotEmpty(),
@@ -77,7 +94,7 @@ fun TestAccountsAdmin() {
                         Text(a.login, style = MaterialTheme.typography.titleSmall)
                         status[a.login]?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
                     }
-                    TextButton(onClick = { accounts = accounts.filter { it.login != a.login }.also { service.save(it) } }) { Text("Remove") }
+                    TextButton(onClick = { keep(accounts.filter { it.login != a.login }) }) { Text("Remove") }
                 }
             }
         }

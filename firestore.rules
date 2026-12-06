@@ -2360,6 +2360,11 @@ service cloud.firestore {
       allow read, write: if isSelf(userId);
     }
 
+    // The Owner's saved test accounts (his own list, read and written only by him).
+    match /ownerTestAccounts/{userId} {
+      allow read, write: if isOwner() && isSelf(userId);
+    }
+
     // Everything else stays closed.
 
     // ---------- Daily check-in ----------

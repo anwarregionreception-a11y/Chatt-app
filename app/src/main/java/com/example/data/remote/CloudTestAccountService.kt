@@ -24,7 +24,28 @@ class CloudTestAccountService(private val context: Context) {
         .map { line -> line.split("\t", limit = 2).let { TestLogin(it[0], it[1]) } }
 
     fun save(accounts: List<TestLogin>) {
-        prefs.edit().putString("list", accounts.joinToString("\n") { it.login + "\t" + it.password }).apply()
+        prefs.edit().putString("list", accounts.joinToString("\n") { it.login + "\t" + it.password }).commit()
+    }
+
+    private fun cloud(ownerUid: String) =
+        FirebaseFirestore.getInstance().collection("ownerTestAccounts").document(ownerUid)
+
+    /** The copy kept online (only the Owner can read it), so the list also survives a reinstall. */
+    suspend fun cloudList(ownerUid: String): Result<List<TestLogin>> = cloudCall {
+        withTimeout(CLOUD_TIMEOUT_MS) {
+            (cloud(ownerUid).get().await().get("list") as? List<*>).orEmpty().mapNotNull { entry ->
+                val m = entry as? Map<*, *> ?: return@mapNotNull null
+                val l = m["login"] as? String ?: return@mapNotNull null
+                TestLogin(l, m["password"] as? String ?: "")
+            }
+        }
+    }
+
+    suspend fun cloudSave(ownerUid: String, accounts: List<TestLogin>): Result<Unit> = cloudCall {
+        withTimeout(CLOUD_TIMEOUT_MS) {
+            cloud(ownerUid).set(mapOf("list" to accounts.map { mapOf("login" to it.login, "password" to it.password) })).await()
+            Unit
+        }
     }
 
     private fun second(): FirebaseApp = try {

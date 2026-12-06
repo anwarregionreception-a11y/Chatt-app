@@ -142,7 +142,8 @@ fun VaultsScreen(onBack: () -> Unit, onOpen: (String) -> Unit) {
         item {
             SectionCard {
                 Text("Your keys", style = MaterialTheme.typography.titleSmall)
-                Text("\uD83D\uDDDD\uFE0F Skeleton Keys: ${keys.skeleton}     \uD83D\uDC8E Diamond Keys: ${keys.diamond}")
+                KeyCount("skeleton", "\uD83D\uDDDD\uFE0F", "Skeleton Keys", keys.skeleton)
+                KeyCount("diamond", "\uD83D\uDC8E", "Diamond Keys", keys.diamond)
                 Text(
                     "A vault opens with coins, a Skeleton Key or a Diamond Key.",
                     style = MaterialTheme.typography.bodySmall
@@ -357,6 +358,17 @@ fun VaultScreen(vaultId: String, onBack: () -> Unit) {
             },
             confirmButton = { Button(onClick = { result = null }) { Text("OK") } }
         )
+    }
+}
+
+@Composable
+private fun KeyCount(kind: String, emoji: String, label: String, count: Long) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        val picture = LocalShopImages.current[kind]
+        if (picture != null) GiftPicture("shop_$kind", picture, label, Modifier.size(36.dp))
+        else Text(emoji, fontSize = 26.sp)
+        Spacer(Modifier.width(10.dp))
+        Text("$label: $count", style = MaterialTheme.typography.titleMedium)
     }
 }
 
