@@ -17,6 +17,7 @@ import com.example.data.remote.CloudAuthService
 import com.example.data.remote.CloudChatService
 import com.example.data.remote.CloudCommunityService
 import com.example.data.remote.CloudGiftService
+import com.example.data.remote.CloudProfileMediaService
 import com.example.data.remote.CloudGroupService
 import com.example.data.remote.CloudStageService
 import com.example.data.remote.CloudStoreService
