@@ -121,6 +121,16 @@ class CloudAdsService(private val db: FirebaseFirestore = FirebaseFirestore.getI
         }
     }
 
+    /** Owner only: who invited the most accounts, as (referrer uid, accounts). Look for cheating here. */
+    suspend fun loadReferralCounts(): Result<List<Pair<String, Int>>> = cloudCall {
+        withTimeout(CLOUD_TIMEOUT_MS * 3) {
+            db.collection("referrals").limit(1000).get().await().documents
+                .mapNotNull { it.getString("referrer") }
+                .groupingBy { it }.eachCount()
+                .toList().sortedByDescending { it.second }.take(30)
+        }
+    }
+
     // ------------------------------------------------------------ Tasks
 
     fun observeTasks(): Flow<Live<List<AdTask>>> =

@@ -92,6 +92,32 @@ object AvatarImageProcessor {
     private const val FULL_MAX_BYTES = 150_000
     private const val THUMB_MAX_BYTES = 30_000
 
+    /** True for a GIF or an animated WebP. */
+    fun isAnimated(bytes: ByteArray): Boolean {
+        if (bytes.size < 12) return false
+        val head = String(bytes, 0, 4, Charsets.ISO_8859_1)
+        if (head == "GIF8") return true
+        if (head == "RIFF" && String(bytes, 8, 4, Charsets.ISO_8859_1) == "WEBP") {
+            val limit = minOf(bytes.size, 80)
+            return String(bytes, 0, limit, Charsets.ISO_8859_1).contains("ANIM")
+        }
+        return false
+    }
+
+    /**
+     * An animated picture (GIF or animated WebP) is kept as it is, so that it keeps moving. Returns
+     * it with a still preview of its first frame, or null when the file is not animated.
+     */
+    fun processAnimated(context: Context, uri: Uri): Pair<ByteArray, ByteArray>? {
+        val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: return null
+        if (!isAnimated(bytes)) return null
+        require(bytes.size <= 700_000) { "The animated costume must be under 700 KB" }
+        val first = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+            ?: error("Could not read the animated picture")
+        val still = runCatching { trim(first) }.getOrDefault(first)
+        return bytes to compress(fit(still, MAX_W, THUMB_H), THUMB_MAX_BYTES)
+    }
+
     /** Returns the full picture and the small preview. */
     fun process(context: Context, uri: Uri): Pair<ByteArray, ByteArray> {
         val source = decode(context, uri, MAX_H)
@@ -232,6 +258,22 @@ object PictureCache {
         return image
     }
 
+    private val animatedMemory = LruCache<String, ByteArray>(6)
+
+    /** The bytes of an animated uploaded avatar (GIF or animated WebP), or null. Android 9 and up. */
+    suspend fun animatedAvatar(context: Context, store: CloudStoreService, id: String): ByteArray? {
+        if (Build.VERSION.SDK_INT < 28) return null
+        animatedMemory.get(id)?.let { return it }
+        avatar(context, store, id) // makes sure the file is on the phone
+        val bytes = withContext(Dispatchers.IO) {
+            val file = File(context.cacheDir, "av_$id.webp")
+            if (file.exists()) file.readBytes() else null
+        } ?: return null
+        if (!AvatarImageProcessor.isAnimated(bytes)) return null
+        animatedMemory.put(id, bytes)
+        return bytes
+    }
+
     fun decode(bytes: ByteArray): ImageBitmap? =
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
 }
@@ -253,9 +295,16 @@ fun AvatarImage(id: String, uid: String, description: String, modifier: Modifier
     val viewModel = LocalAppViewModel.current
     val context = LocalContext.current
     var picture by remember(id) { mutableStateOf<ImageBitmap?>(null) }
-    LaunchedEffect(id) { picture = PictureCache.avatar(context, viewModel.store, id) }
+    var moving by remember(id) { mutableStateOf<ByteArray?>(null) }
+    LaunchedEffect(id) {
+        picture = PictureCache.avatar(context, viewModel.store, id)
+        moving = PictureCache.animatedAvatar(context, viewModel.store, id)
+    }
     val loaded = picture
-    if (loaded != null) {
+    val animated = moving
+    if (animated != null) {
+        AnimatedPicture(animated, modifier)
+    } else if (loaded != null) {
         Image(
             bitmap = loaded,
             contentDescription = description,

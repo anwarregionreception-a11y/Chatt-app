@@ -49,7 +49,8 @@ fun AvatarAdmin() {
             Text("New Avatar", style = MaterialTheme.typography.titleMedium)
             Text(
                 "Choose a transparent PNG or WebP picture of a full standing character. " +
-                    "The app trims empty space and shrinks it. It does not remove backgrounds.",
+                    "The app trims empty space and shrinks it. It does not remove backgrounds. " +
+                    "In the Level 16 section you may upload an animated GIF or animated WebP (under 700 KB): it moves on the stage.",
                 style = MaterialTheme.typography.bodySmall
             )
             OutlinedButton(onClick = { picker.launch("image/*") }) {
@@ -74,7 +75,11 @@ fun AvatarAdmin() {
                     saving = true
                     scope.launch {
                         val processed = runCatching {
-                            withContext(Dispatchers.Default) { AvatarImageProcessor.process(context, uri) }
+                            withContext(Dispatchers.Default) {
+                                // Level 16 costumes may be animated (GIF or animated WebP): kept as they are
+                                (if (section == "level16") AvatarImageProcessor.processAnimated(context, uri) else null)
+                                    ?: AvatarImageProcessor.process(context, uri)
+                            }
                         }
                         processed.onFailure {
                             saving = false

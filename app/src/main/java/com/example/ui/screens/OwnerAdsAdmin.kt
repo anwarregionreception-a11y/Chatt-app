@@ -5,6 +5,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.remote.AdsConfig
 
 /** Owner panel: publish the ad codes of AdMob and Unity, and the task ads. */
@@ -72,6 +73,7 @@ fun AdsAdmin() {
             modifier = Modifier.fillMaxWidth()
         ) { Text("Save ads") }
 
+        ReferralAdmin()
         Text("Task ads (1 coin each)", style = MaterialTheme.typography.titleMedium)
         OutlinedTextField(title, { title = it.take(60) }, label = { Text("Title") }, singleLine = true, modifier = Modifier.fillMaxWidth())
         OutlinedTextField(description, { description = it.take(200) }, label = { Text("What to do") }, modifier = Modifier.fillMaxWidth())
@@ -110,4 +112,34 @@ private fun AdField(label: String, value: String, onChange: (String) -> Unit) {
         value = value, onValueChange = { onChange(it.trim()) }, label = { Text(label) },
         singleLine = true, modifier = Modifier.fillMaxWidth()
     )
+}
+
+/** Owner panel: who invited many accounts. Unlimited accounts are allowed, cheating is not: ban here. */
+@Composable
+fun ReferralAdmin() {
+    val viewModel = LocalAppViewModel.current
+    var refresh by remember { mutableIntStateOf(0) }
+    val counts = rememberLoad("referralCounts", refresh) { viewModel.ads.loadReferralCounts() }.data.orEmpty()
+    val me by viewModel.currentUser.collectAsStateWithLifecycle()
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("Referrals (1 coin each)", style = MaterialTheme.typography.titleMedium)
+        Text(
+            "Anyone can invite any number of people. If somebody makes fake accounts to collect coins, " +
+                "ban them here.",
+            style = MaterialTheme.typography.bodySmall
+        )
+        OutlinedButton(onClick = { refresh++ }) { Text("Refresh") }
+        if (counts.isEmpty()) Text("No referrals yet", style = MaterialTheme.typography.bodySmall)
+        counts.forEach { (uid, count) ->
+            val shown by produceState(uid, uid) { value = viewModel.account.userIdOf(uid).ifBlank { uid } }
+            SectionCard {
+                Text("$shown: $count accounts", style = MaterialTheme.typography.titleSmall)
+                OutlinedButton(onClick = {
+                    viewModel.runAction("$shown is banned for 30 days") {
+                        viewModel.admin.ban(uid, me?.id.orEmpty(), 720L)
+                    }
+                }) { Text("Ban 30 days (cheating)") }
+            }
+        }
+    }
 }
