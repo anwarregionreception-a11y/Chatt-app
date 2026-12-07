@@ -18,6 +18,9 @@ android {
     targetSdk = 33
     versionCode = 1
     versionName = "1.0.${System.getenv("GITHUB_RUN_NUMBER") ?: "0"}"
+    // AdMob App ID: Google's test one until the Owner gives the real one (-PADMOB_APP_ID=...)
+    manifestPlaceholders["admobAppId"] = (project.findProperty("ADMOB_APP_ID") as String?)
+      ?: "ca-app-pub-3940256099942544~3347511713"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
@@ -83,6 +86,8 @@ googleServices { missingGoogleServicesStrategy = MissingGoogleServicesStrategy.W
 dependencies {
   implementation(platform(libs.androidx.compose.bom))
   implementation(platform(libs.firebase.bom))
+  implementation("com.google.android.gms:play-services-ads:23.6.0")
+  implementation("com.unity3d.ads:unity-ads:4.12.2")
   // implementation(libs.accompanist.permissions)
   implementation(libs.androidx.activity.compose)
   // implementation(libs.androidx.camera.camera2)

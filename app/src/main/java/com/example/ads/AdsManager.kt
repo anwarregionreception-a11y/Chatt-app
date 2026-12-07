@@ -1,0 +1,159 @@
+package com.example.ads
+
+import android.app.Activity
+import android.content.Context
+import android.view.ViewGroup
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.viewinterop.AndroidView
+import com.example.data.remote.AdsConfig
+import com.google.android.gms.ads.AdError
+import com.google.android.gms.ads.AdRequest
+import com.google.android.gms.ads.AdSize
+import com.google.android.gms.ads.AdView
+import com.google.android.gms.ads.FullScreenContentCallback
+import com.google.android.gms.ads.LoadAdError
+import com.google.android.gms.ads.MobileAds
+import com.google.android.gms.ads.interstitial.InterstitialAd
+import com.google.android.gms.ads.interstitial.InterstitialAdLoadCallback
+import com.google.android.gms.ads.rewarded.RewardedAd
+import com.google.android.gms.ads.rewarded.RewardedAdLoadCallback
+import com.unity3d.ads.IUnityAdsInitializationListener
+import com.unity3d.ads.IUnityAdsLoadListener
+import com.unity3d.ads.IUnityAdsShowListener
+import com.unity3d.ads.UnityAds
+import com.unity3d.ads.UnityAdsShowOptions
+
+/**
+ * All ads of the app live here and are shown only on the Ads screen. The Owner publishes the ad
+ * codes in the Owner panel (adsConfig/main). AdMob is tried first, Unity Ads when AdMob has no ad
+ * (or the other way round if the Owner chose Unity).
+ */
+object AdsManager {
+    // Google's own test ad units: used while the Owner has not published real codes yet
+    private const val TEST_INTERSTITIAL = "ca-app-pub-3940256099942544/1033173712"
+    private const val TEST_REWARDED = "ca-app-pub-3940256099942544/5224354917"
+    private const val TEST_BANNER = "ca-app-pub-3940256099942544/6300978111"
+
+    private var admobStarted = false
+    private var unityStarted = false
+
+    fun start(context: Context, config: AdsConfig) {
+        if (!config.enabled) return
+        val app = context.applicationContext
+        if (config.useAdmob && !admobStarted) {
+            admobStarted = true
+            runCatching { MobileAds.initialize(app) {} }
+        }
+        if (config.useUnity && !unityStarted && config.unityGameId.isNotBlank()) {
+            unityStarted = true
+            runCatching {
+                UnityAds.initialize(app, config.unityGameId, config.testMode, object : IUnityAdsInitializationListener {
+                    override fun onInitializationComplete() {}
+                    override fun onInitializationFailed(error: UnityAds.UnityAdsInitializationError?, message: String?) {
+                        unityStarted = false
+                    }
+                })
+            }
+        }
+    }
+
+    private fun admobUnit(config: AdsConfig, own: String, test: String): String =
+        if (config.testMode || own.isBlank()) test else own
+
+    /** Shows a full screen ad. [done] is called when it is closed, or when there was none. */
+    fun interstitial(activity: Activity, config: AdsConfig, done: () -> Unit) {
+        if (!config.enabled) return done()
+        var finished = false
+        val finish = { if (!finished) { finished = true; done() } }
+        fun unity() {
+            if (!config.useUnity || config.unityInterstitial.isBlank()) return finish()
+            showUnity(activity, config.unityInterstitial, { finish() }, finish)
+        }
+        if (!config.useAdmob) return unity()
+        runCatching {
+            InterstitialAd.load(
+                activity, admobUnit(config, config.admobInterstitial, TEST_INTERSTITIAL),
+                AdRequest.Builder().build(),
+                object : InterstitialAdLoadCallback() {
+                    override fun onAdLoaded(ad: InterstitialAd) {
+                        ad.fullScreenContentCallback = object : FullScreenContentCallback() {
+                            override fun onAdDismissedFullScreenContent() = finish()
+                            override fun onAdFailedToShowFullScreenContent(error: AdError) = unity()
+                        }
+                        ad.show(activity)
+                    }
+
+                    override fun onAdFailedToLoad(error: LoadAdError) = unity()
+                }
+            )
+        }.onFailure { unity() }
+    }
+
+    /** Shows a video ad. [result] is true only when the video was watched to the end. */
+    fun rewarded(activity: Activity, config: AdsConfig, result: (Boolean) -> Unit) {
+        if (!config.enabled) return result(false)
+        var finished = false
+        val finish = { ok: Boolean -> if (!finished) { finished = true; result(ok) } }
+        fun unity() {
+            if (!config.useUnity || config.unityRewarded.isBlank()) return finish(false)
+            showUnity(activity, config.unityRewarded, { finish(true) }, { finish(false) })
+        }
+        if (!config.useAdmob) return unity()
+        runCatching {
+            RewardedAd.load(
+                activity, admobUnit(config, config.admobRewarded, TEST_REWARDED),
+                AdRequest.Builder().build(),
+                object : RewardedAdLoadCallback() {
+                    override fun onAdLoaded(ad: RewardedAd) {
+                        var earned = false
+                        ad.fullScreenContentCallback = object : FullScreenContentCallback() {
+                            override fun onAdDismissedFullScreenContent() = finish(earned)
+                            override fun onAdFailedToShowFullScreenContent(error: AdError) = unity()
+                        }
+                        ad.show(activity) { earned = true }
+                    }
+
+                    override fun onAdFailedToLoad(error: LoadAdError) = unity()
+                }
+            )
+        }.onFailure { unity() }
+    }
+
+    private fun showUnity(activity: Activity, placement: String, completed: () -> Unit, failed: () -> Unit) {
+        runCatching {
+            UnityAds.load(placement, object : IUnityAdsLoadListener {
+                override fun onUnityAdsAdLoaded(placementId: String?) {
+                    UnityAds.show(activity, placement, UnityAdsShowOptions(), object : IUnityAdsShowListener {
+                        override fun onUnityAdsShowFailure(p: String?, error: UnityAds.UnityAdsShowError?, message: String?) = failed()
+                        override fun onUnityAdsShowStart(p: String?) {}
+                        override fun onUnityAdsShowClick(p: String?) {}
+                        override fun onUnityAdsShowComplete(p: String?, state: UnityAds.UnityAdsShowCompletionState?) {
+                            if (state == UnityAds.UnityAdsShowCompletionState.COMPLETED) completed() else failed()
+                        }
+                    })
+                }
+
+                override fun onUnityAdsFailedToLoad(p: String?, error: UnityAds.UnityAdsLoadError?, message: String?) = failed()
+            })
+        }.onFailure { failed() }
+    }
+
+    /** The banner. It is used on the Ads screen only. */
+    @Composable
+    fun Banner(config: AdsConfig, modifier: Modifier = Modifier) {
+        if (!config.enabled || !config.useAdmob) return
+        AndroidView(
+            modifier = modifier.fillMaxWidth(),
+            factory = { context ->
+                AdView(context).apply {
+                    setAdSize(AdSize.BANNER)
+                    adUnitId = admobUnit(config, config.admobBanner, TEST_BANNER)
+                    layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+                    runCatching { loadAd(AdRequest.Builder().build()) }
+                }
+            }
+        )
+    }
+}

@@ -121,20 +121,34 @@ fun RatingTab(
 @Composable
 fun AdsTab(
     currentUser: UserEntity,
-    onAdCompleted: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    var isWatchingAd by remember { mutableStateOf(false) }
-    var countdown by remember { mutableIntStateOf(5) }
+    val viewModel = LocalAppViewModel.current
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val activity = remember(context) {
+        var c = context
+        while (c is android.content.ContextWrapper && c !is android.app.Activity) c = c.baseContext
+        c as? android.app.Activity
+    }
+    val configLive = rememberLive("adsConfig") { viewModel.ads.observeConfig() }
+    val config = configLive.data ?: com.example.data.remote.AdsConfig()
+    val stats = rememberLive(currentUser.id) { viewModel.ads.observeStats(currentUser.id) }.data
+        ?: com.example.data.remote.AdStats()
+    val tasks = rememberLive("adTasks") { viewModel.ads.observeTasks() }
+    val done = rememberLive(currentUser.id) { viewModel.ads.observeDone(currentUser.id) }.data.orEmpty()
+    var busy by remember { mutableStateOf(false) }
 
-    LaunchedEffect(isWatchingAd) {
-        if (isWatchingAd) {
-            for (sec in 5 downTo 1) {
-                countdown = sec
-                delay(1000L)
+    // Ads are started here only, and one full screen ad opens when this section opens
+    var shownInterstitial by remember { mutableStateOf(false) }
+    LaunchedEffect(configLive.data, activity) {
+        val a = activity
+        if (a != null && configLive.data != null) {
+            com.example.ads.AdsManager.start(a, config)
+            viewModel.ads.ensureStats(currentUser.id)
+            if (!shownInterstitial) {
+                shownInterstitial = true
+                com.example.ads.AdsManager.interstitial(a, config) {}
             }
-            isWatchingAd = false
-            onAdCompleted()
         }
     }
 
@@ -147,7 +161,7 @@ fun AdsTab(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(200.dp)
+                    .height(160.dp)
                     .clip(RoundedCornerShape(22.dp))
             ) {
                 Image(
@@ -162,8 +176,8 @@ fun AdsTab(
                         .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xCC080808))))
                 )
                 Column(modifier = Modifier.align(Alignment.BottomStart).padding(16.dp)) {
-                    Text("1 Ad = 1 Coin", style = MaterialTheme.typography.headlineSmall, color = Color.White, fontWeight = FontWeight.Bold)
-                    Text("1 Coin = 50 PKR Value • 1 reward every hour", style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.88f))
+                    Text("3 Video Ads = 1 Coin", style = MaterialTheme.typography.headlineSmall, color = Color.White, fontWeight = FontWeight.Bold)
+                    Text("Every task = 1 Coin", style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.88f))
                 }
             }
         }
@@ -179,33 +193,99 @@ fun AdsTab(
                         Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.primaryContainer) {
                             Row(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 Icon(Icons.Filled.MonetizationOn, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                                Text("${currentUser.adsWatchedCount} Ads Watched", style = MaterialTheme.typography.labelLarge)
+                                Text("${stats.videos} Videos", style = MaterialTheme.typography.labelLarge)
                             }
                         }
                     }
-
-                    if (isWatchingAd) {
-                        LinearProgressIndicator(
-                            progress = { (6 - countdown) / 5f },
-                            modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp))
-                        )
-                        Text(
-                            text = "Sponsored Video Playing... Rewarding +1 Coin in ${countdown}s",
-                            style = MaterialTheme.typography.titleSmall,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                    } else {
-                        Button(
-                            onClick = { isWatchingAd = true },
-                            modifier = Modifier.fillMaxWidth().height(52.dp).testTag("watch_ad_button")
-                        ) {
-                            Icon(Icons.Filled.PlayArrow, contentDescription = null)
-                            Spacer(Modifier.width(8.dp))
-                            Text("Watch Ad & Earn +1 Coin")
-                        }
+                    val into = (stats.videos % com.example.data.remote.CloudAdsService.VIDEOS_PER_COIN).toInt()
+                    LinearProgressIndicator(
+                        progress = { into / com.example.data.remote.CloudAdsService.VIDEOS_PER_COIN.toFloat() },
+                        modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp))
+                    )
+                    Text(
+                        "$into of ${com.example.data.remote.CloudAdsService.VIDEOS_PER_COIN} videos watched for the next coin",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    Button(
+                        onClick = {
+                            val a = activity ?: return@Button
+                            busy = true
+                            com.example.ads.AdsManager.rewarded(a, config) { watched ->
+                                if (!watched) {
+                                    busy = false
+                                    viewModel.showMessage("No video ad is available right now. Try again later.")
+                                } else {
+                                    viewModel.runAction(null) { me ->
+                                        viewModel.ads.videoWatched(me).also { r ->
+                                            busy = false
+                                            r.onSuccess { coin ->
+                                                viewModel.showMessage(if (coin) "+1 Coin earned!" else "Video counted")
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        },
+                        enabled = !busy && config.enabled,
+                        modifier = Modifier.fillMaxWidth().height(52.dp).testTag("watch_ad_button")
+                    ) {
+                        Icon(Icons.Filled.PlayArrow, contentDescription = null)
+                        Spacer(Modifier.width(8.dp))
+                        Text(if (busy) "Please wait..." else "Watch Video Ad")
                     }
                 }
             }
+        }
+
+        item { com.example.ads.AdsManager.Banner(config) }
+
+        item { Text("Tasks (1 coin each)", style = MaterialTheme.typography.titleLarge) }
+        val offered = tasks.data.orEmpty().filter { it.enabled }
+        if (tasks.data != null && offered.isEmpty()) item { Text("No tasks right now", style = MaterialTheme.typography.bodyMedium) }
+        items(offered, key = { it.id }) { task ->
+            AdTaskCard(task, task.id in done, busy) { taskId ->
+                busy = true
+                viewModel.runAction("+1 Coin for the task!") { me ->
+                    viewModel.ads.completeTask(me, taskId).also { busy = false }
+                }
+            }
+        }
+    }
+}
+
+/** One task: open the link, wait 15 seconds, then complete it. */
+@Composable
+private fun AdTaskCard(task: com.example.data.remote.AdTask, finished: Boolean, busy: Boolean, onComplete: (String) -> Unit) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var openedAt by remember(task.id) { mutableLongStateOf(0L) }
+    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(openedAt) {
+        while (openedAt > 0L && System.currentTimeMillis() - openedAt < 15_000L) {
+            now = System.currentTimeMillis()
+            delay(500L)
+        }
+        now = System.currentTimeMillis()
+    }
+    val left = if (openedAt == 0L) 15 else ((15_000L - (now - openedAt)) / 1000L + 1).toInt().coerceAtLeast(0)
+    SectionCard {
+        Text(task.title, style = MaterialTheme.typography.titleMedium)
+        if (task.description.isNotBlank()) Text(task.description, style = MaterialTheme.typography.bodySmall)
+        when {
+            finished -> Text("\u2705 Done", color = MaterialTheme.colorScheme.primary)
+            openedAt == 0L -> Button(onClick = {
+                openedAt = System.currentTimeMillis()
+                runCatching {
+                    context.startActivity(
+                        android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(task.url))
+                            .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                    )
+                }
+            }, modifier = Modifier.fillMaxWidth()) { Text("Open the task") }
+            else -> Button(
+                onClick = { onComplete(task.id) },
+                enabled = left == 0 && !busy,
+                modifier = Modifier.fillMaxWidth()
+            ) { Text(if (left == 0) "Complete (+1 coin)" else "Complete in ${left}s") }
         }
     }
 }

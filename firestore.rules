@@ -223,7 +223,7 @@ service cloud.firestore {
                 || (request.resource.data.get('lastPurchase', '') == 'daily' && dailyCoins(userId))
                 || spending() || cannonCollected(userId) || adReward() || vaultCoinsPaid(userId)
                 || vaultAuthorityWon(userId) || lotteryTicketPaid(userId) || lotteryPrizePaid(userId) || knifeTokenPaid(userId) || knifeCollected(userId)
-                || spinReward(userId)))
+                || spinReward(userId) || adsPaid(userId)))
         || referralPaid(userId);
     }
 
@@ -236,6 +236,55 @@ service cloud.firestore {
         && !exists(/databases/$(database)/documents/referrals/$(request.auth.uid))
         && existsAfter(/databases/$(database)/documents/referrals/$(request.auth.uid))
         && getAfter(/databases/$(database)/documents/referrals/$(request.auth.uid)).data.referrer == userId;
+    }
+
+    // 1 coin for every 3rd watched video and for every task. The counters of adStats move by
+    // exactly one in the same write, and a task needs its own "done" record.
+    function adsPaid(userId) {
+      let before = get(/databases/$(database)/documents/adStats/$(userId)).data;
+      let after = getAfter(/databases/$(database)/documents/adStats/$(userId)).data;
+      return request.resource.data.get('lastPurchase', '') == 'ads'
+        && request.resource.data.coins == resource.data.coins + 1
+        && request.resource.data.authority == resource.data.authority
+        && centsUnchanged()
+        && ((after.videos == before.videos + 1 && after.tasks == before.tasks && after.videos % 3 == 0)
+            || (after.tasks == before.tasks + 1 && after.videos == before.videos
+                && !exists(/databases/$(database)/documents/adStats/$(userId)/done/$(after.lastTask))
+                && existsAfter(/databases/$(database)/documents/adStats/$(userId)/done/$(after.lastTask))));
+    }
+
+    match /adsConfig/{id} {
+      allow read: if signedIn();
+      allow write: if isOwner();
+    }
+
+    match /adTasks/{taskId} {
+      allow read: if signedIn();
+      allow write: if isOwner();
+    }
+
+    match /adStats/{userId} {
+      allow read: if isSelf(userId) || isOwner();
+      allow create: if isSelf(userId)
+        && request.resource.data.keys().hasOnly(['videos', 'tasks', 'lastAt'])
+        && request.resource.data.videos == 0
+        && request.resource.data.tasks == 0
+        && request.resource.data.lastAt == request.time;
+      allow update: if isSelf(userId)
+        && request.resource.data.keys().hasOnly(['videos', 'tasks', 'lastAt', 'lastTask'])
+        && request.resource.data.lastAt == request.time
+        && request.time >= resource.data.lastAt + duration.value(20, 's')
+        && ((request.resource.data.videos == resource.data.videos + 1
+             && request.resource.data.tasks == resource.data.tasks)
+            || (request.resource.data.tasks == resource.data.tasks + 1
+                && request.resource.data.videos == resource.data.videos));
+      match /done/{taskId} {
+        allow read: if isSelf(userId) || isOwner();
+        allow create: if isSelf(userId)
+          && request.resource.data.keys().hasOnly(['at'])
+          && request.resource.data.at == request.time
+          && get(/databases/$(database)/documents/adTasks/$(taskId)).data.enabled == true;
+      }
     }
 
     match /referrals/{newUid} {

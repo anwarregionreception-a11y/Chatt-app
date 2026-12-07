@@ -425,14 +425,7 @@ private fun AuthenticatedNavHost(
                                 )
                             }
                         )
-                        HomeTab.ADS -> AdsTab(
-                            currentUser = user,
-                            onAdCompleted = {
-                                viewModel.runAction("+1 Coin earned from Ad!") { uid ->
-                                    viewModel.account.claimAdReward(uid)
-                                }
-                            }
-                        )
+                        HomeTab.ADS -> AdsTab(currentUser = user)
                     }
                 }
             }
