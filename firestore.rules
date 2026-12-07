@@ -300,6 +300,12 @@ service cloud.firestore {
                == get(/databases/$(database)/documents/wallets/$(request.auth.uid)).data.coins - resource.data.fine);
     }
 
+    // Gift Shop sections added by the Owner with "+".
+    match /giftSections/{id} {
+      allow read: if signedIn();
+      allow write: if isOwner();
+    }
+
     match /referrals/{newUid} {
       allow read: if isSelf(newUid) || isOwner() || resource.data.referrer == request.auth.uid;
       allow create: if isSelf(newUid)

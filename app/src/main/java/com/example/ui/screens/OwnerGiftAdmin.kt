@@ -32,6 +32,9 @@ fun GiftAdmin() {
     var name by remember { mutableStateOf("") }
     var price by remember { mutableStateOf("1") }
     var section by remember { mutableStateOf("love") }
+    val sections = rememberLive("gift_sections_admin") { viewModel.gifts.observeSections() }.data ?: GiftSections
+    var addingSection by remember { mutableStateOf(false) }
+    if (addingSection) NewGiftSectionDialog { addingSection = false }
     var collectionPrice by remember { mutableStateOf("2") }
     var picked by remember { mutableStateOf<Uri?>(null) }
     var saving by remember { mutableStateOf(false) }
@@ -100,9 +103,10 @@ fun GiftAdmin() {
                 modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                GiftSections.forEach { (key, label) ->
+                sections.forEach { (key, label) ->
                     FilterChip(selected = section == key, onClick = { section = key }, label = { Text(label) })
                 }
+                FilterChip(selected = false, onClick = { addingSection = true }, label = { Text("+") })
             }
             Button(
                 onClick = {
@@ -148,7 +152,7 @@ fun GiftAdmin() {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(item.name, style = MaterialTheme.typography.titleSmall)
                         Text(
-                            "${item.price} Coin • ${GiftSections.firstOrNull { it.first == item.section }?.second ?: "No section"} • Sales: ${salesByItem[item.id]?.size ?: 0}",
+                            "${item.price} Coin • ${sections.firstOrNull { it.first == item.section }?.second ?: "No section"} • Sales: ${salesByItem[item.id]?.size ?: 0}",
                             style = MaterialTheme.typography.bodySmall
                         )
                     }
@@ -188,7 +192,7 @@ fun GiftAdmin() {
                         modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        GiftSections.forEach { (key, label) ->
+                        sections.forEach { (key, label) ->
                             FilterChip(selected = newSection == key, onClick = { newSection = key }, label = { Text(label) })
                         }
                     }

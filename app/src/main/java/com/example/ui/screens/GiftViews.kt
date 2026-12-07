@@ -40,6 +40,9 @@ fun LazyListScope.giftSection(
     onShowMine: (Boolean) -> Unit,
     section: String,
     onSection: (String) -> Unit,
+    sections: List<Pair<String, String>>,
+    isOwner: Boolean,
+    onAddSection: () -> Unit,
     onBuy: (Gift) -> Unit,
     onGive: (OwnedGift) -> Unit,
     onDelete: (OwnedGift) -> Unit
@@ -60,8 +63,11 @@ fun LazyListScope.giftSection(
                 modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                (listOf("" to "All") + GiftSections).forEach { (key, label) ->
+                (listOf("" to "All") + sections).forEach { (key, label) ->
                     FilterChip(selected = section == key, onClick = { onSection(key) }, label = { Text(label) })
+                }
+                if (isOwner) {
+                    FilterChip(selected = false, onClick = onAddSection, label = { Text("+") })
                 }
             }
         }

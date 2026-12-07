@@ -23,6 +23,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.local.UserEntity
 import com.example.data.remote.AvatarItem
+import com.example.data.remote.GiftSections
 import com.example.data.remote.CloudStoreService
 import com.example.domain.AvatarLooks
 import com.example.domain.CrownStyle
@@ -62,6 +63,9 @@ fun AvatarScreen(currentUser: UserEntity, friends: List<UserEntity>, onBack: () 
     var chooseFree by remember { mutableStateOf<Int?>(null) }
     var confirm by remember { mutableStateOf<AvatarItem?>(null) }
     var giftTab by remember { mutableStateOf("") }
+    var addingSection by remember { mutableStateOf(false) }
+    if (addingSection) NewGiftSectionDialog { addingSection = false }
+    val giftSections = rememberLive("gift_sections") { viewModel.gifts.observeSections() }.data ?: GiftSections
     var costumeTab by remember { mutableStateOf(if (viewModel.mySettings.value?.gender == "female") "female" else "male") }
     var busy by remember { mutableStateOf(false) }
 
@@ -154,6 +158,9 @@ fun AvatarScreen(currentUser: UserEntity, friends: List<UserEntity>, onBack: () 
                 onShowMine = { showMyGifts = it },
                 section = giftTab,
                 onSection = { giftTab = it },
+                sections = giftSections,
+                isOwner = currentUser.id == com.example.data.local.AppConstants.OWNER_UID,
+                onAddSection = { addingSection = true },
                 onBuy = { buyGift = it },
                 onGive = { giveGift = it },
                 onDelete = { deleteGift = it }
@@ -444,4 +451,30 @@ fun AvatarThumb(bytes: ByteArray?, description: String, modifier: Modifier = Mod
             )
         }
     }
+}
+
+
+/** The Owner names a new section of the Gift Shop. */
+@Composable
+fun NewGiftSectionDialog(onDone: () -> Unit) {
+    val viewModel = LocalAppViewModel.current
+    var name by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onDone,
+        title = { Text("New gift section") },
+        text = {
+            OutlinedTextField(
+                value = name, onValueChange = { name = it.take(30) }, label = { Text("Section name") },
+                singleLine = true, modifier = Modifier.fillMaxWidth()
+            )
+        },
+        confirmButton = {
+            Button(onClick = {
+                val label = name
+                onDone()
+                viewModel.runAction("Section added") { viewModel.gifts.addSection(label) }
+            }, enabled = name.isNotBlank()) { Text("Add") }
+        },
+        dismissButton = { TextButton(onClick = onDone) { Text("Cancel") } }
+    )
 }

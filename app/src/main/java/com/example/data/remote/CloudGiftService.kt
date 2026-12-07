@@ -46,6 +46,47 @@ class CloudGiftService {
     private val owned = db.collection("ownedGifts")
     private val sales = db.collection("giftSales")
 
+    /** The built-in sections and the ones the Owner added with "+" (giftSections/main). */
+    fun observeSections(): Flow<Live<List<Pair<String, String>>>> =
+        db.collection("giftSections").document("main").live { d ->
+            val custom = (d.get("items") as? List<*>).orEmpty().mapNotNull { entry ->
+                val map = entry as? Map<*, *> ?: return@mapNotNull null
+                val key = map["key"] as? String ?: return@mapNotNull null
+                val label = map["label"] as? String ?: return@mapNotNull null
+                key to label
+            }
+            GiftSections + custom
+        }
+
+    /** Owner only: a new section of the Gift Shop with the name the Owner gives. */
+    suspend fun addSection(label: String): Result<Unit> = cloudCall {
+        val clean = label.trim().take(30)
+        require(clean.isNotBlank()) { "Enter the section name" }
+        withTimeout(CLOUD_TIMEOUT_MS) {
+            val ref = db.collection("giftSections").document("main")
+            val items = (ref.get().await().get("items") as? List<*>).orEmpty()
+                .filterIsInstance<Map<*, *>>().map { mapOf("key" to it["key"], "label" to it["label"]) }
+            check(items.size < 30) { "At most 30 added sections" }
+            check(items.none { (it["label"] as? String).equals(clean, true) } &&
+                GiftSections.none { it.second.equals(clean, true) }) { "This section already exists" }
+            val key = "c" + System.currentTimeMillis().toString(36)
+            ref.set(mapOf("items" to items + mapOf("key" to key, "label" to clean))).await()
+            Unit
+        }
+    }
+
+    /** Owner only: removes an added section. Its gifts stay in the shop, under All. */
+    suspend fun removeSection(key: String): Result<Unit> = cloudCall {
+        withTimeout(CLOUD_TIMEOUT_MS) {
+            val ref = db.collection("giftSections").document("main")
+            val items = (ref.get().await().get("items") as? List<*>).orEmpty()
+                .filterIsInstance<Map<*, *>>().filter { it["key"] != key }
+                .map { mapOf("key" to it["key"], "label" to it["label"]) }
+            ref.set(mapOf("items" to items)).await()
+            Unit
+        }
+    }
+
     fun observeShop(): Flow<Live<List<Gift>>> =
         shop.live { snapshot ->
             snapshot.documents.mapNotNull { doc ->
