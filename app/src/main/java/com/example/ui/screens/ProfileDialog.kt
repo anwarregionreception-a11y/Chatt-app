@@ -250,6 +250,7 @@ fun ProfileDialog(
                                     }
                                     if (amOwner) {
                                         SectionCard(accent = InfoGold) { OwnerWalletTools(uid, card.name) }
+                                        SectionCard(accent = Color(0xFFE53935)) { OwnerBlockTools(uid, card.name) }
                                         SectionCard(accent = Color(0xFF1DA1F2)) {
                                             val isVerified = rememberVerified(uid)
                                             SwitchRow(
@@ -423,6 +424,7 @@ private fun ProfileHeader(
 
         if (uid.isNotBlank()) {
             ProfilePicture(uid, 72.dp, Modifier.padding(top = 8.dp)) {}
+            BlockedNotice(uid)
         }
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -675,5 +677,69 @@ private fun OwnerWalletTools(uid: String, name: String) {
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Button(onClick = { apply(1L) }, modifier = Modifier.weight(1f)) { Text("Add") }
         OutlinedButton(onClick = { apply(-1L) }, modifier = Modifier.weight(1f)) { Text("Remove") }
+    }
+}
+
+
+/** Owner: block this ID for good, or with a fine that another ID can pay to unblock it. */
+@Composable
+private fun OwnerBlockTools(uid: String, name: String) {
+    val viewModel = LocalAppViewModel.current
+    val block = rememberLive(uid) { viewModel.blocks.observe(uid) }.data
+    var permanent by remember { mutableStateOf(false) }
+    var fine by remember { mutableStateOf("50") }
+    var reason by remember { mutableStateOf("") }
+    Text("Block this ID", style = MaterialTheme.typography.labelLarge)
+    if (block != null) {
+        Text(
+            if (block.permanent) "Blocked for good" else "Blocked: ${block.fine} coins to unblock",
+            color = MaterialTheme.colorScheme.error
+        )
+        OutlinedButton(
+            onClick = { viewModel.runAction("$name is unblocked") { viewModel.blocks.unblock(uid) } },
+            modifier = Modifier.fillMaxWidth()
+        ) { Text("Unblock") }
+    } else {
+        SwitchRow(if (permanent) "Permanent block" else "Block with a fine (coins)", permanent) { permanent = it }
+        if (!permanent) {
+            OutlinedTextField(
+                value = fine, onValueChange = { fine = it.filter(Char::isDigit).take(7) },
+                label = { Text("Coins to unblock") }, singleLine = true, modifier = Modifier.fillMaxWidth()
+            )
+        }
+        OutlinedTextField(
+            value = reason, onValueChange = { reason = it.take(200) },
+            label = { Text("Reason (the person sees it)") }, modifier = Modifier.fillMaxWidth()
+        )
+        Button(
+            onClick = {
+                val p = permanent; val f = fine.toLongOrNull() ?: 0L; val r = reason
+                viewModel.runAction("$name is blocked") { viewModel.blocks.block(uid, p, f, r) }
+            },
+            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+            modifier = Modifier.fillMaxWidth()
+        ) { Text("Block") }
+    }
+}
+
+/** Everybody: a blocked ID with a fine shows how many coins unblock it. */
+@Composable
+fun BlockedNotice(uid: String) {
+    val viewModel = LocalAppViewModel.current
+    val me by viewModel.currentUser.collectAsStateWithLifecycle()
+    val block = rememberLive(uid) { viewModel.blocks.observe(uid) }.data ?: return
+    if (me?.id == uid) return
+    Text(
+        if (block.permanent) "\uD83D\uDEAB This ID is blocked for good" else "\uD83D\uDEAB This ID is blocked",
+        color = MaterialTheme.colorScheme.error,
+        modifier = Modifier.padding(top = 6.dp)
+    )
+    if (!block.permanent) {
+        Button(
+            onClick = {
+                viewModel.runAction("ID unblocked") { payer -> viewModel.blocks.payFine(payer, uid) }
+            },
+            modifier = Modifier.padding(horizontal = 16.dp)
+        ) { Text("Pay ${block.fine} coins and unblock") }
     }
 }

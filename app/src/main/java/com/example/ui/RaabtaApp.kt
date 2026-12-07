@@ -176,7 +176,37 @@ fun RaabtaAppRoot(viewModel: RaabtaViewModel) {
             }
         }
         Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+            val myBlock by produceState<com.example.data.remote.AccountBlock?>(null, currentUser?.id) {
+                val id = currentUser?.id
+                if (id == null) value = null
+                else viewModel.blocks.observe(id).collect { live -> value = live.data }
+            }
             when {
+                currentUser != null && !isOwner && myBlock != null -> {
+                    val block = myBlock!!
+                    Column(
+                        modifier = Modifier.fillMaxSize().padding(32.dp),
+                        verticalArrangement = Arrangement.Center,
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Text("\uD83D\uDEAB", style = MaterialTheme.typography.displayMedium)
+                        Spacer(Modifier.height(12.dp))
+                        Text("This ID is blocked", style = MaterialTheme.typography.titleLarge)
+                        Spacer(Modifier.height(8.dp))
+                        if (block.reason.isNotBlank()) {
+                            Text(block.reason, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                            Spacer(Modifier.height(8.dp))
+                        }
+                        Text(
+                            if (block.permanent) "This block is permanent."
+                            else "To unblock it, another ID has to pay ${block.fine} coins. " +
+                                "They open your profile (Info) and press Unblock.",
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                        )
+                        Spacer(Modifier.height(16.dp))
+                        OutlinedButton(onClick = viewModel::logout) { Text("Log out") }
+                    }
+                }
                 currentUser != null && !isOwner && appConfig.maintenance -> {
                     Column(
                         modifier = Modifier.fillMaxSize().padding(32.dp),

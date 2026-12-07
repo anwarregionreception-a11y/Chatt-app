@@ -287,6 +287,19 @@ service cloud.firestore {
       }
     }
 
+    // A blocked ID. Only the Owner blocks. A fined ID is unblocked by another person who pays the
+    // fine from their own wallet in the same write.
+    match /blocks/{userId} {
+      allow read: if signedIn();
+      allow create, update: if isOwner();
+      allow delete: if isOwner()
+        || (signedIn() && request.auth.uid != userId
+            && resource.data.permanent == false
+            && resource.data.fine >= 1
+            && getAfter(/databases/$(database)/documents/wallets/$(request.auth.uid)).data.coins
+               == get(/databases/$(database)/documents/wallets/$(request.auth.uid)).data.coins - resource.data.fine);
+    }
+
     match /referrals/{newUid} {
       allow read: if isSelf(newUid) || isOwner() || resource.data.referrer == request.auth.uid;
       allow create: if isSelf(newUid)
