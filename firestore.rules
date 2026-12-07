@@ -223,7 +223,30 @@ service cloud.firestore {
                 || (request.resource.data.get('lastPurchase', '') == 'daily' && dailyCoins(userId))
                 || spending() || cannonCollected(userId) || adReward() || vaultCoinsPaid(userId)
                 || vaultAuthorityWon(userId) || lotteryTicketPaid(userId) || lotteryPrizePaid(userId) || knifeTokenPaid(userId) || knifeCollected(userId)
-                || spinReward(userId)));
+                || spinReward(userId)))
+        || referralPaid(userId);
+    }
+
+    // The person who invited a new account gets exactly 1 coin, once: the new account writes
+    // its own referrals record in the same batch (it can only be created once).
+    function referralPaid(userId) {
+      return signedIn() && request.auth.uid != userId
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['coins'])
+        && request.resource.data.coins == resource.data.coins + 1
+        && !exists(/databases/$(database)/documents/referrals/$(request.auth.uid))
+        && existsAfter(/databases/$(database)/documents/referrals/$(request.auth.uid))
+        && getAfter(/databases/$(database)/documents/referrals/$(request.auth.uid)).data.referrer == userId;
+    }
+
+    match /referrals/{newUid} {
+      allow read: if isSelf(newUid) || isOwner() || resource.data.referrer == request.auth.uid;
+      allow create: if isSelf(newUid)
+        && request.resource.data.keys().hasOnly(['referrer', 'at'])
+        && request.resource.data.referrer is string
+        && request.resource.data.referrer != newUid
+        && request.resource.data.at == request.time
+        && getAfter(/databases/$(database)/documents/wallets/$(request.resource.data.referrer)).data.coins
+           == get(/databases/$(database)/documents/wallets/$(request.resource.data.referrer)).data.coins + 1;
     }
 
     // Coins and authority out of a broken Cannon barrel: exactly what the cannon record of the
@@ -1784,6 +1807,33 @@ service cloud.firestore {
       allow write: if isOwner();
     }
 
+    // Info pictures (up to 5): read by everyone signed in, written by their person.
+    match /profilePics/{userId} {
+      allow read: if signedIn();
+      allow create, update: if isSelf(userId)
+        && request.resource.data.keys().hasOnly(['p0', 'p1', 'p2', 'p3', 'p4', 'fav']);
+      allow delete: if isSelf(userId) || isOwner();
+    }
+
+    // The Verified badge: only the Owner gives it.
+    match /verified/{userId} {
+      allow read: if signedIn();
+      allow write: if isOwner();
+    }
+
+    // Applications for the Verified badge go to the Owner only.
+    match /verifyRequests/{userId} {
+      allow read: if isSelf(userId) || isOwner();
+      allow create, update: if isSelf(userId)
+        && request.resource.data.keys().hasOnly(['heading', 'name', 'userId', 'note', 'createdAt'])
+        && request.resource.data.heading == 'Verification'
+        && request.resource.data.name is string && request.resource.data.name.size() <= 50
+        && request.resource.data.userId is string && request.resource.data.userId.size() <= 20
+        && request.resource.data.note is string && request.resource.data.note.size() <= 500
+        && request.resource.data.createdAt == request.time;
+      allow delete: if isSelf(userId) || isOwner();
+    }
+
     match /staffApplications/{userId} {
       allow read: if isSelf(userId) || isOwner();
       allow create, update: if isSelf(userId)
@@ -2061,6 +2111,26 @@ service cloud.firestore {
 
     // App Control: maintenance, forced update, banner, game switches. Everybody reads it (even
     // before login); only the Owner writes it.
+    // How many accounts there are (shown on the login screen). Everybody reads it; a new account
+    // adds exactly 1, in the same write that creates its own statsCounted record.
+    match /stats/users {
+      allow read: if true;
+      allow create, update: if isOwner()
+        || (signedIn()
+            && request.resource.data.keys().hasOnly(['count'])
+            && request.resource.data.count == (resource == null ? 1 : resource.data.get('count', 0) + 1)
+            && !exists(/databases/$(database)/documents/statsCounted/$(request.auth.uid))
+            && existsAfter(/databases/$(database)/documents/statsCounted/$(request.auth.uid)));
+    }
+
+    // One record per account that has been counted.
+    match /statsCounted/{userId} {
+      allow read: if isSelf(userId) || isOwner();
+      allow create: if isSelf(userId)
+        && request.resource.data.keys().hasOnly(['at'])
+        && request.resource.data.at == request.time;
+    }
+
     match /appConfig/{id} {
       allow read: if true;
       allow write: if isOwner();

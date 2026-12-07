@@ -148,6 +148,10 @@ fun AppControlAdmin() {
                 Text("Back to normal size")
             }
         }
+        OutlinedButton(
+            onClick = { viewModel.runAction("Registered users counted") { viewModel.account.recountUsers() } },
+            modifier = Modifier.fillMaxWidth()
+        ) { Text("Recount registered users (login screen)") }
         Button(
             modifier = Modifier.fillMaxWidth(),
             onClick = {

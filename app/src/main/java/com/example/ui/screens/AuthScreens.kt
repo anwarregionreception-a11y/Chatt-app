@@ -39,7 +39,7 @@ import com.example.domain.UserNames
 fun LoginScreen(
     authState: AuthUiState,
     onLogin: (String, String) -> Unit,
-    onRegister: (String, String, String, String, Boolean, Int, String) -> Unit,
+    onRegister: (String, String, String, String, Boolean, Int, String, String) -> Unit,
     savedAccounts: List<SavedAccount>,
     onSelectAccount: (String) -> Unit,
     onForgotPassword: (String) -> Unit,
@@ -235,6 +235,16 @@ fun LoginScreen(
                         .testTag("password_input")
                 )
 
+                val countModel = LocalAppViewModel.current
+                val registered = rememberLive("userCount") { countModel.account.observeUserCount() }.data
+                if (registered != null && registered > 0L) {
+                    Text(
+                        "\uD83D\uDC65 $registered registered users",
+                        style = MaterialTheme.typography.labelLarge,
+                        modifier = Modifier.fillMaxWidth(),
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                    )
+                }
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -345,6 +355,7 @@ fun LoginScreen(
         var another by remember { mutableIntStateOf(0) }
         var costume by remember { mutableIntStateOf(0) }
         var gender by remember { mutableStateOf("") }
+        var referral by remember { mutableStateOf("") }
         val viewModel = LocalAppViewModel.current
         val base = UserIds.suggestionBase(email, name)
 
@@ -423,6 +434,14 @@ fun LoginScreen(
                         },
                         enabled = base.isNotEmpty()
                     ) { Text("Suggest another User ID") }
+                    OutlinedTextField(
+                        value = referral,
+                        onValueChange = { referral = it.filter { c -> c.code < 128 && !c.isWhitespace() }.take(20) },
+                        label = { Text("Referral User ID (optional)") },
+                        supportingText = { Text("The User ID of the person who invited you. They get 1 coin.") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
                     Text("Gender", style = MaterialTheme.typography.titleSmall)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         listOf("male" to "Male", "female" to "Female").forEach { (key, label) ->
@@ -469,7 +488,7 @@ fun LoginScreen(
             confirmButton = {
                 Button(
                     onClick = {
-                        onRegister(name, userId, email, regPass, idLogin, costume, gender)
+                        onRegister(name, userId, email, regPass, idLogin, costume, gender, referral)
                         showRegisterDialog = false
                     },
                     enabled = userIdFree && UserNames.problem(name) == null && regPass.isNotEmpty() && gender.isNotEmpty(),

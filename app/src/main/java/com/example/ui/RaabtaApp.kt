@@ -226,7 +226,7 @@ fun RaabtaAppRoot(viewModel: RaabtaViewModel) {
                     LoginScreen(
                         authState = authState,
                         onLogin = viewModel::login,
-                        onRegister = { n, i, e, p, l, a, g -> viewModel.register(n, i, e, p, l, a, g) },
+                        onRegister = { n, i, e, p, l, a, g, r -> viewModel.register(n, i, e, p, l, a, g, r) },
                         savedAccounts = savedAccounts,
                         onSelectAccount = viewModel::switchAccount,
                         onForgotPassword = viewModel::requestForgotPassword,

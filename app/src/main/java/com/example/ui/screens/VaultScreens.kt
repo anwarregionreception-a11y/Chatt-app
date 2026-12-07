@@ -96,6 +96,14 @@ fun prizeName(prize: VaultPrize, gifts: List<Gift>): String = when (prize.kind) 
 
 /** One prize as a small picture. Gifts are shrunk to this size automatically. */
 @Composable
+fun PrizeChipWithChance(prize: VaultPrize, gifts: List<Gift>, size: androidx.compose.ui.unit.Dp) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        PrizeChip(prize, gifts, size)
+        if (prize.chance > 0) Text("${prize.chance}%", style = MaterialTheme.typography.labelSmall, color = VaultGold)
+    }
+}
+
+@Composable
 fun PrizeChip(prize: VaultPrize, gifts: List<Gift>, size: androidx.compose.ui.unit.Dp = 44.dp) {
     Box(
         modifier = Modifier
@@ -178,7 +186,7 @@ fun VaultsScreen(onBack: () -> Unit, onOpen: (String) -> Unit) {
                             Text("${priceText(vault.priceCents)} coin", color = VaultGold)
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            vault.prizes.forEach { PrizeChip(it, gifts, 38.dp) }
+                            vault.prizes.forEach { PrizeChipWithChance(it, gifts, 38.dp) }
                         }
                     }
                 }
@@ -265,7 +273,7 @@ fun VaultScreen(vaultId: String, onBack: () -> Unit) {
             SectionCard {
                 Text("Prizes in this vault", style = MaterialTheme.typography.titleSmall)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    vault.prizes.forEach { PrizeChip(it, gifts, 52.dp) }
+                    vault.prizes.forEach { PrizeChipWithChance(it, gifts, 52.dp) }
                 }
                 Text("Each time you open it you win one of these prizes.", style = MaterialTheme.typography.bodySmall)
             }

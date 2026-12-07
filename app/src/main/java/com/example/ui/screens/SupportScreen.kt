@@ -32,6 +32,7 @@ fun SupportScreen(onBack: () -> Unit, onOpenChat: (String) -> Unit) {
     val staff = rememberLive(myUid) { viewModel.community.observeStaff() }
     var selected by remember { mutableStateOf<StaffRole?>(null) }
     var applying by remember { mutableStateOf<StaffRole?>(null) }
+    var verifying by remember { mutableStateOf(false) }
 
     val role = selected
     ListPage(
@@ -41,6 +42,26 @@ fun SupportScreen(onBack: () -> Unit, onOpenChat: (String) -> Unit) {
         myRole?.let { item { Text("You are this app's ${it.title}.", color = MaterialTheme.colorScheme.primary) } }
         if (role == null) {
             if (myUid != com.example.data.local.AppConstants.OWNER_UID) item { SuggestionCard() }
+            if (myUid != com.example.data.local.AppConstants.OWNER_UID) item {
+                val verified = rememberVerified(myUid.orEmpty())
+                SectionCard(accent = Color(0xFF1DA1F2)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        VerifiedBadge(24.dp)
+                        Text("Verification", style = MaterialTheme.typography.titleLarge)
+                    }
+                    if (verified) {
+                        Text("You are verified.", color = MaterialTheme.colorScheme.primary)
+                    } else {
+                        Text(
+                            "Apply for the Verified badge. The Owner decides, and may ask you for a live video call on WhatsApp.",
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                        Button(onClick = { verifying = true }, modifier = Modifier.fillMaxWidth()) {
+                            Text("Apply for Verification")
+                        }
+                    }
+                }
+            }
             item {
                 ShopBlocks(
                     StaffRole.entries.map { entry ->
@@ -85,6 +106,36 @@ fun SupportScreen(onBack: () -> Unit, onOpenChat: (String) -> Unit) {
                 }
             }
         }
+    }
+
+    if (verifying) {
+        var note by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { verifying = false },
+            title = { Text("Verification") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Verification", style = MaterialTheme.typography.titleMedium)
+                    OutlinedTextField(
+                        value = note,
+                        onValueChange = { note = it.take(500) },
+                        label = { Text("Write your message (WhatsApp number, why you need it)") },
+                        minLines = 3,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                Button(onClick = {
+                    val text = note
+                    verifying = false
+                    viewModel.runAction("Verification request sent to the Owner") { me ->
+                        viewModel.media.requestVerification(me, settings?.name.orEmpty(), userId.orEmpty(), text)
+                    }
+                }, enabled = note.isNotBlank()) { Text("Send") }
+            },
+            dismissButton = { TextButton(onClick = { verifying = false }) { Text("Cancel") } }
+        )
     }
 
     applying?.let { wanted ->

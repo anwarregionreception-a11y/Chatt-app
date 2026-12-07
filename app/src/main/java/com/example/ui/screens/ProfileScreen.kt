@@ -55,7 +55,9 @@ fun ProfileScreen(currentUser: UserEntity, onBack: () -> Unit) {
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        UserAvatar(current.name, currentUser.profileImageUri, size = 60.dp)
+                        ProfilePicture(currentUser.id, 60.dp) {
+                            UserAvatar(current.name, currentUser.profileImageUri, size = 60.dp)
+                        }
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 "${current.name} ${Countries.flag(current.country)}",
@@ -68,13 +70,9 @@ fun ProfileScreen(currentUser: UserEntity, onBack: () -> Unit) {
                             )
                         }
                     }
-                    TextButton(onClick = {
-                        photoPicker.launch(
-                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                        )
-                    }) { Text("Change photo (this phone only)") }
                 }
             }
+            item { MyPicturesSection(currentUser.id) }
             item { UserIdSection(currentId) }
             item {
                 SettingsSection(current) { changed ->

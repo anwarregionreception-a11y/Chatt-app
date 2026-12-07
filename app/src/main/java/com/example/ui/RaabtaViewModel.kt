@@ -79,6 +79,7 @@ class RaabtaViewModel(application: Application) : AndroidViewModel(application) 
     val stage = CloudStageService()
     val cannonRoom = com.example.data.remote.CloudCannonRoomService()
     val gifts = CloudGiftService()
+    val media = CloudProfileMediaService()
     val vaults = CloudVaultService()
     val gameShop = com.example.data.remote.CloudGameShopService()
     val appConfig = com.example.data.remote.CloudAppConfigService()
@@ -507,7 +508,7 @@ class RaabtaViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    fun register(name: String, userId: String, email: String, password: String, idLogin: Boolean, avatar: Int = 0, gender: String = "") {
+    fun register(name: String, userId: String, email: String, password: String, idLogin: Boolean, avatar: Int = 0, gender: String = "", referral: String = "") {
         val cleanName = name.trim().take(50)
         val id = UserIds.normalise(userId)
         val mail = email.trim()
@@ -538,6 +539,7 @@ class RaabtaViewModel(application: Application) : AndroidViewModel(application) 
                     rememberAccount(user, password, if (claim.isSuccess) id else null)
                     openSession(user)
                     if (gender == "male" || gender == "female") account.setGender(user.uid, gender)
+                    if (referral.isNotBlank()) account.claimReferral(user.uid, referral)
                     if (avatar in 1..com.example.domain.AvatarLooks.COUNT) store.chooseFreeAvatar(user.uid, avatar)
                     _toastMessage.value = claim.exceptionOrNull()?.let {
                         "Account created, but the User ID was not saved: ${it.message}"

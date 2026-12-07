@@ -192,11 +192,28 @@ private fun VaultSlot(
                 )
             }
             Text("Prizes (at most 5)", style = MaterialTheme.typography.labelLarge)
+            Text(
+                "Chance %: how likely each prize is. They must add up to 100 (now ${prizes.sumOf { it.chance }}). " +
+                    "Give big prizes a small %. Leave all empty for equal chances.",
+                style = MaterialTheme.typography.bodySmall
+            )
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 for (index in 0 until VaultRules.MAX_PRIZES) {
                     val prize = prizes.getOrNull(index)
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         if (prize != null) PrizeChip(prize, gifts, 52.dp)
+                        if (prize != null) {
+                            OutlinedTextField(
+                                value = if (prize.chance == 0) "" else prize.chance.toString(),
+                                onValueChange = { text ->
+                                    val value = text.filter { it.isDigit() }.take(3).toIntOrNull() ?: 0
+                                    prizes = prizes.mapIndexed { i, old -> if (i == index) old.copy(chance = value.coerceAtMost(100)) else old }
+                                },
+                                label = { Text("%") },
+                                singleLine = true,
+                                modifier = Modifier.width(76.dp)
+                            )
+                        }
                         else OutlinedButton(onClick = { picking = index }, modifier = Modifier.size(52.dp), contentPadding = PaddingValues(0.dp)) {
                             Text("+")
                         }
@@ -233,7 +250,7 @@ private fun VaultSlot(
                                 viewModel.vaults.saveVault(
                                     id, name, cents,
                                     skeleton.toLongOrNull() ?: 0L, diamond.toLongOrNull() ?: 0L,
-                                    enabled, prizes, image.getOrNull()
+                                    enabled, prizes, image.getOrNull(), VaultRules.MAX_PRIZES, true
                                 ).onSuccess { picked = null }.also { saving = false }
                             }
                         }
@@ -255,7 +272,7 @@ private fun VaultSlot(
             gifts = gifts,
             onDismiss = { picking = null },
             onPick = { prize ->
-                prizes = if (index < prizes.size) prizes.mapIndexed { i, old -> if (i == index) prize else old }
+                prizes = if (index < prizes.size) prizes.mapIndexed { i, old -> if (i == index) prize.copy(chance = old.chance) else old }
                 else (prizes + prize).take(VaultRules.MAX_PRIZES)
                 picking = null
             }

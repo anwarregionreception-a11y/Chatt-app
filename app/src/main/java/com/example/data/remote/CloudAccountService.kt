@@ -99,7 +99,32 @@ class CloudAccountService {
                 batch.set(target, record)
                 batch.set(db.collection("owned").document(uid), mapOf("userId" to id))
             }.await()
+            // The public counter on the login screen. It must never stop a registration.
+            runCatching {
+                db.runBatch { batch ->
+                    batch.set(db.collection("statsCounted").document(uid), mapOf("at" to FieldValue.serverTimestamp()))
+                    batch.set(
+                        db.collection("stats").document("users"),
+                        mapOf("count" to FieldValue.increment(1L)),
+                        com.google.firebase.firestore.SetOptions.merge()
+                    )
+                }.await()
+            }
             Unit
+        }
+    }
+
+    /** The number of registered users, shown on the login screen. */
+    fun observeUserCount(): Flow<Live<Long>> =
+        db.collection("stats").document("users").live { it.getLong("count") ?: 0L }
+
+    /** Owner only: counts the accounts again and fixes the public counter. */
+    suspend fun recountUsers(): Result<Long> = cloudCall {
+        withTimeout(CLOUD_TIMEOUT_MS * 3) {
+            val total = db.collection("owned").count()
+                .get(com.google.firebase.firestore.AggregateSource.SERVER).await().count
+            db.collection("stats").document("users").set(mapOf("count" to total)).await()
+            total
         }
     }
 
@@ -183,6 +208,27 @@ class CloudAccountService {
     suspend fun saveSettings(uid: String, settings: PrivateSettings): Result<Unit> = cloudCall {
         withTimeout(CLOUD_TIMEOUT_MS) {
             db.collection("private").document(uid).set(settings.toMap()).await()
+            Unit
+        }
+    }
+
+    /**
+     * The person who invited a new user gets 1 coin, once per new account (referrals/{newUid} can
+     * only be created once; firestore.rules checks the coin in the same write). Wrong ids are ignored.
+     */
+    suspend fun claimReferral(uid: String, referrerUserId: String): Result<Unit> = cloudCall {
+        withTimeout(CLOUD_TIMEOUT_MS * 2) {
+            val key = referrerUserId.trim().lowercase()
+            val referrer = db.collection("userids").document(key).get().await().getString("uid")
+                ?: error("Referral User ID not found")
+            check(referrer != uid) { "You cannot refer yourself" }
+            db.runBatch { batch ->
+                batch.set(
+                    db.collection("referrals").document(uid),
+                    mapOf("referrer" to referrer, "at" to FieldValue.serverTimestamp())
+                )
+                batch.update(wallet(referrer), "coins", FieldValue.increment(1L))
+            }.await()
             Unit
         }
     }

@@ -42,6 +42,22 @@ object VaultRules {
         else -> false
     }
 
+    /** The 60 places the prize is taken from: each prize gets places in proportion to its percentage. */
+    fun placesFor(prizes: List<com.example.data.remote.VaultPrize>): List<com.example.data.remote.VaultPrize> {
+        val counts = prizes.map { it.chance * 60 / 100 }.toMutableList()
+        val rest = prizes.indices.sortedByDescending { (prizes[it].chance * 60) % 100 }
+        var left = 60 - counts.sum()
+        for (i in rest) { if (left == 0) break; counts[i]++; left-- }
+        // A prize that has a chance always has at least one place (taken from the biggest one)
+        for (i in prizes.indices) {
+            if (prizes[i].chance > 0 && counts[i] == 0) {
+                counts[counts.indices.maxByOrNull { counts[it] }!!]--
+                counts[i]++
+            }
+        }
+        return prizes.flatMapIndexed { i, prize -> List(counts[i]) { prize.copy(chance = 0) } }
+    }
+
     /** Which of the vault's prizes is won (the same arithmetic as in firestore.rules). */
     fun prizeIndex(atMillis: Long, prizeCount: Int): Int = ((atMillis % 60L) % prizeCount.toLong()).toInt()
 }

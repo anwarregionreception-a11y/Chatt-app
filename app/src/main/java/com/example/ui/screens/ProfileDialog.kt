@@ -250,6 +250,17 @@ fun ProfileDialog(
                                     }
                                     if (amOwner) {
                                         SectionCard(accent = InfoGold) { OwnerWalletTools(uid, card.name) }
+                                        SectionCard(accent = Color(0xFF1DA1F2)) {
+                                            val isVerified = rememberVerified(uid)
+                                            SwitchRow(
+                                                if (isVerified) "Verified badge: ON" else "Verified badge: OFF",
+                                                isVerified
+                                            ) { on ->
+                                                viewModel.runAction(if (on) "${card.name} is verified" else "Badge removed") {
+                                                    viewModel.media.setVerified(uid, on)
+                                                }
+                                            }
+                                        }
                                         SectionCard(accent = Color(0xFF22C9A8)) {
                                             Text("Appoint staff:", style = MaterialTheme.typography.labelLarge)
                                             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -410,13 +421,23 @@ private fun ProfileHeader(
             }
         }
 
-        Text(
-            "$name ${Countries.flag(card?.country.orEmpty())}".trim(),
-            fontSize = 28.sp,
-            lineHeight = 34.sp,
-            textAlign = TextAlign.Center,
+        if (uid.isNotBlank()) {
+            ProfilePicture(uid, 72.dp, Modifier.padding(top = 8.dp)) {}
+        }
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
             modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp)
-        )
+        ) {
+            Text(
+                "$name ${Countries.flag(card?.country.orEmpty())}".trim(),
+                fontSize = 28.sp,
+                lineHeight = 34.sp,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.weight(1f, fill = false)
+            )
+            if (uid.isNotBlank() && rememberVerified(uid)) VerifiedBadge(22.dp)
+        }
         Row(
             modifier = Modifier.padding(top = 4.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),

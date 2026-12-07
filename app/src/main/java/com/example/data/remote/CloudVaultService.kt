@@ -11,7 +11,8 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.withTimeout
 
 /** One prize of a vault: [kind] is authority, knife, skeleton, diamond or gift ([itemId] names the gift). */
-data class VaultPrize(val kind: String, val amount: Long, val itemId: String = "")
+/** [chance] is the percentage the Owner set (0 = not set: the prizes are equally likely). */
+data class VaultPrize(val kind: String, val amount: Long, val itemId: String = "", val chance: Int = 0)
 
 /** A vault that the Owner set up. [priceCents] is the price in hundredths of a coin. */
 class VaultInfo(
@@ -22,7 +23,9 @@ class VaultInfo(
     val diamondChance: Long,
     val enabled: Boolean,
     val prizes: List<VaultPrize>,
-    val image: ByteArray?
+    val image: ByteArray?,
+    /** The 60 places a prize is taken from (the same arithmetic as firestore.rules): chances become places. */
+    val slots: List<VaultPrize> = prizes
 )
 
 data class VaultKeys(val skeleton: Long = 0L, val diamond: Long = 0L)
@@ -117,8 +120,8 @@ class CloudVaultService {
             val atMillis = stamp.seconds * 1000L + stamp.nanoseconds / 1_000_000L
 
             val won = VaultRules.opened(method, atMillis, vault.skeletonChance, vault.diamondChance) &&
-                vault.prizes.isNotEmpty()
-            val prize = if (won) vault.prizes[VaultRules.prizeIndex(atMillis, vault.prizes.size)] else null
+                vault.slots.isNotEmpty()
+            val prize = if (won) vault.slots[VaultRules.prizeIndex(atMillis, vault.slots.size)] else null
             val kind = prize?.kind ?: VaultRules.NONE
             val amount = prize?.amount ?: 0L
             val itemId = prize?.itemId.orEmpty()
@@ -224,7 +227,8 @@ class CloudVaultService {
         enabled: Boolean,
         prizes: List<VaultPrize>,
         image: ByteArray?,
-        maxPrizes: Int = VaultRules.MAX_PRIZES
+        maxPrizes: Int = VaultRules.MAX_PRIZES,
+        weighted: Boolean = false
     ): Result<Unit> = cloudCall {
         require(name.isNotBlank()) { "Enter the vault name" }
         require(priceCents >= 0L) { "Invalid price" }
@@ -232,13 +236,19 @@ class CloudVaultService {
         require(prizes.size <= maxPrizes) { "At most $maxPrizes prizes" }
         require(!enabled || prizes.isNotEmpty()) { "Choose at least one prize to turn it on" }
         withTimeout(CLOUD_TIMEOUT_MS * 3) {
+            val useChances = weighted && prizes.any { it.chance > 0 }
+            if (useChances) require(prizes.sumOf { it.chance } == 100) { "The prize chances must add up to 100 percent" }
+            val places = if (useChances) VaultRules.placesFor(prizes) else prizes
             val data = mutableMapOf<String, Any>(
                 "name" to name.trim().take(30),
                 "price" to priceCents,
                 "skeletonChance" to skeletonChance,
                 "diamondChance" to diamondChance,
                 "enabled" to enabled,
-                "rewards" to prizes.map { mapOf("kind" to it.kind, "amount" to it.amount, "itemId" to it.itemId) }
+                "rewards" to places.map { mapOf("kind" to it.kind, "amount" to it.amount, "itemId" to it.itemId) },
+                "prizeChances" to if (useChances) {
+                    prizes.map { mapOf("kind" to it.kind, "amount" to it.amount, "itemId" to it.itemId, "chance" to it.chance) }
+                } else emptyList<Map<String, Any>>()
             )
             if (image != null) data["image"] = Blob.fromBytes(image)
             db.collection("vaults").document(id).set(data, SetOptions.merge()).await()
@@ -275,6 +285,14 @@ class CloudVaultService {
             val kind = map["kind"] as? String ?: return@mapNotNull null
             VaultPrize(kind, (map["amount"] as? Number)?.toLong() ?: 1L, map["itemId"] as? String ?: "")
         }
+        val shown = (get("prizeChances") as? List<*>).orEmpty().mapNotNull { entry ->
+            val map = entry as? Map<*, *> ?: return@mapNotNull null
+            val kind = map["kind"] as? String ?: return@mapNotNull null
+            VaultPrize(
+                kind, (map["amount"] as? Number)?.toLong() ?: 1L, map["itemId"] as? String ?: "",
+                (map["chance"] as? Number)?.toInt() ?: 0
+            )
+        }
         return VaultInfo(
             id = id,
             name = name,
@@ -282,8 +300,9 @@ class CloudVaultService {
             skeletonChance = getLong("skeletonChance") ?: 0L,
             diamondChance = getLong("diamondChance") ?: 0L,
             enabled = getBoolean("enabled") ?: false,
-            prizes = prizes,
-            image = getBlob("image")?.toBytes()
+            prizes = shown.ifEmpty { prizes },
+            image = getBlob("image")?.toBytes(),
+            slots = prizes
         )
     }
 
