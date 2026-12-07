@@ -71,7 +71,8 @@ fun VerifiedBadge(size: Dp = 18.dp) {
 fun rememberVerified(uid: String): Boolean {
     val viewModel = LocalAppViewModel.current
     val live = rememberLive(uid) { viewModel.media.observeVerified(uid) }
-    return live.data == true
+    // The Owner always has the badge
+    return uid == com.example.data.local.AppConstants.OWNER_UID || live.data == true
 }
 
 /** The profile picture of a person (null until they have one), with the Verified badge. */
@@ -125,6 +126,18 @@ fun MyPicturesSection(uid: String) {
             "Tap a picture to make it your profile picture. The Verified badge is given by the Owner.",
             style = MaterialTheme.typography.bodySmall
         )
+        Text("Who can see my pictures", style = MaterialTheme.typography.labelLarge)
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            listOf("me" to "Only me", "friends" to "Friends only", "public" to "Public").forEach { (key, label) ->
+                FilterChip(
+                    selected = (pics?.privacy ?: "public") == key,
+                    onClick = {
+                        viewModel.runAction("Saved: $label") { me -> viewModel.media.setPrivacy(me, key) }
+                    },
+                    label = { Text(label) }
+                )
+            }
+        }
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
             for (index in 0 until CloudProfileMediaService.SLOTS) {
                 val bytes = pics?.pics?.getOrNull(index)
@@ -212,5 +225,39 @@ fun VerificationAdmin() {
                 }
             }
         }
+    }
+}
+
+
+/** The pictures of another person, as far as their privacy setting lets this person see them. */
+@Composable
+fun PicturesRow(uid: String) {
+    val viewModel = LocalAppViewModel.current
+    val live = rememberLive(uid) { viewModel.media.observePics(uid) }
+    val pics = live.data?.pics.orEmpty().filterNotNull()
+    var big by remember { mutableStateOf<ByteArray?>(null) }
+    if (pics.isEmpty()) return
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+        modifier = Modifier.fillMaxWidth().padding(top = 8.dp)
+    ) {
+        pics.forEach { bytes ->
+            val bitmap = remember(bytes) { BitmapFactory.decodeByteArray(bytes, 0, bytes.size) } ?: return@forEach
+            Image(
+                bitmap.asImageBitmap(), null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.size(54.dp).clip(RoundedCornerShape(10.dp)).clickable { big = bytes }
+            )
+        }
+    }
+    big?.let { bytes ->
+        val bitmap = remember(bytes) { BitmapFactory.decodeByteArray(bytes, 0, bytes.size) }
+        AlertDialog(
+            onDismissRequest = { big = null },
+            confirmButton = { TextButton(onClick = { big = null }) { Text("Close") } },
+            text = {
+                if (bitmap != null) Image(bitmap.asImageBitmap(), null, modifier = Modifier.fillMaxWidth())
+            }
+        )
     }
 }

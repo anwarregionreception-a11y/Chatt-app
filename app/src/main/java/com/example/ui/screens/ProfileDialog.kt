@@ -425,6 +425,7 @@ private fun ProfileHeader(
         if (uid.isNotBlank()) {
             ProfilePicture(uid, 72.dp, Modifier.padding(top = 8.dp)) {}
             BlockedNotice(uid)
+            PicturesRow(uid)
         }
         Row(
             verticalAlignment = Alignment.CenterVertically,

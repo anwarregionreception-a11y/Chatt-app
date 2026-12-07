@@ -9,7 +9,7 @@ import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withTimeout
 
 /** Up to [SLOTS] pictures of a person, and which one is the profile picture. */
-class ProfilePics(val pics: List<ByteArray?>, val favourite: Int) {
+class ProfilePics(val pics: List<ByteArray?>, val favourite: Int, val privacy: String = "public") {
     val profile: ByteArray? get() = pics.getOrNull(favourite) ?: pics.firstOrNull { it != null }
 }
 
@@ -29,7 +29,8 @@ class CloudProfileMediaService(private val db: FirebaseFirestore = FirebaseFires
     fun observePics(uid: String): Flow<Live<ProfilePics>> = pics(uid).live { d ->
         ProfilePics(
             List(SLOTS) { d.getBlob("p$it")?.toBytes() },
-            (d.getLong("fav") ?: 0L).toInt().coerceIn(0, SLOTS - 1)
+            (d.getLong("fav") ?: 0L).toInt().coerceIn(0, SLOTS - 1),
+            d.getString("privacy") ?: "public"
         )
     }
 
@@ -44,6 +45,15 @@ class CloudProfileMediaService(private val db: FirebaseFirestore = FirebaseFires
                 Unit
             }
         }
+
+    /** Who sees the pictures: "me", "friends" or "public". */
+    suspend fun setPrivacy(uid: String, privacy: String): Result<Unit> = cloudCall {
+        require(privacy in listOf("me", "friends", "public")) { "Choose who can see" }
+        withTimeout(CLOUD_TIMEOUT_MS) {
+            pics(uid).set(mapOf("privacy" to privacy), SetOptions.merge()).await()
+            Unit
+        }
+    }
 
     suspend fun removePic(uid: String, slot: Int): Result<Unit> = cloudCall {
         withTimeout(CLOUD_TIMEOUT_MS) {

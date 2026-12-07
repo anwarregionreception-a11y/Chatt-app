@@ -1869,11 +1869,23 @@ service cloud.firestore {
       allow write: if isOwner();
     }
 
+    // Accepted friends of [userId] (the friendship record id is the two ids in either order).
+    function isFriendOf(userId) {
+      let a = /databases/$(database)/documents/friendships/$(request.auth.uid + '_' + userId);
+      let b = /databases/$(database)/documents/friendships/$(userId + '_' + request.auth.uid);
+      return (exists(a) && get(a).data.status == 'ACCEPTED')
+        || (exists(b) && get(b).data.status == 'ACCEPTED');
+    }
+
     // Info pictures (up to 5): read by everyone signed in, written by their person.
     match /profilePics/{userId} {
-      allow read: if signedIn();
+      // "privacy": me (only the person), friends (accepted friends) or public (the default)
+      allow read: if isSelf(userId) || isOwner()
+        || (signedIn() && resource.data.get('privacy', 'public') == 'public')
+        || (signedIn() && resource.data.get('privacy', 'public') == 'friends' && isFriendOf(userId));
       allow create, update: if isSelf(userId)
-        && request.resource.data.keys().hasOnly(['p0', 'p1', 'p2', 'p3', 'p4', 'fav']);
+        && request.resource.data.keys().hasOnly(['p0', 'p1', 'p2', 'p3', 'p4', 'fav', 'privacy'])
+        && request.resource.data.get('privacy', 'public') in ['me', 'friends', 'public'];
       allow delete: if isSelf(userId) || isOwner();
     }
 
