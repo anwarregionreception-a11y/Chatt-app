@@ -1518,7 +1518,7 @@ service cloud.firestore {
           && !chatMuted(groupId)
           && !shutOut(groupId);
         allow delete: if signedIn()
-          && (isOwner() || hasStaffRole('MODERATOR') || managesGroup(groupId));
+          && (isOwner() || hasStaffRole('MODERATOR') || hasStaffRole('COP'));
       }
 
       // Moderator kick: at most two hours.

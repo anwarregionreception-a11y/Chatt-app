@@ -288,7 +288,7 @@ fun OnlineGroupScreen(
                     group = group,
                     memberName = member?.name,
                     isStaff = isAppOwner || isModerator,
-                    canDelete = manages || isModerator,
+                    canDelete = isAppOwner || isModerator || myRole == StaffRole.COP,
                     supervisors = supervisors,
                     roomView = roomView,
                     scene = scene,
@@ -682,6 +682,24 @@ private fun GroupMessages(
                                     )
                                 } else {
                                     Text(mentionText(message.text, knownNames), color = MaterialTheme.colorScheme.onSurface)
+                                }
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    if (canDelete && !mine) {
+                                        IconButton(
+                                            onClick = {
+                                                viewModel.runAction("Message deleted") {
+                                                    viewModel.groups.deleteMessage(group.id, message.id)
+                                                }
+                                            },
+                                            modifier = Modifier.size(28.dp)
+                                        ) {
+                                            Icon(
+                                                Icons.Filled.Delete,
+                                                contentDescription = "Delete",
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }
