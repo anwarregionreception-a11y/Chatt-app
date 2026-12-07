@@ -8,7 +8,11 @@ import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -30,10 +34,33 @@ fun ChatAvatar(uid: String, name: String, modifier: Modifier = Modifier) {
     val now = remember { System.currentTimeMillis() }
     val look = worn?.look(uid, now) ?: AvatarLooks.builtin(AvatarLooks.defaultNumber(uid))
     val top = AuthorityEngine.coinsToBadges(card?.authority ?: 0L).firstOrNull()?.badge
+    // Where the head of this costume is, so that the circle shows the face of any costume,
+    // also wide ones with an aura (built-in ones are measured, uploaded ones are looked up)
+    val number = AvatarLooks.numberOf(look)
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var spot by remember(look) {
+        mutableStateOf(builtInHeads[((number ?: AvatarLooks.defaultNumber(uid)) - 1).coerceIn(0, builtInHeads.lastIndex)])
+    }
+    if (number == null) {
+        LaunchedEffect(look) {
+            PictureCache.avatar(context, viewModel.store, look)?.let { spot = headOf(it) }
+        }
+    }
+    val circle = 44f
+    // The face is about a quarter of the figure's height; it fills the circle
+    val k = circle / (0.26f * spot.height)
+    val boxSize = k * maxOf(spot.width, spot.height)
+    val drawnW = spot.width * k
+    val drawnH = spot.height * k
+    val headX = (boxSize - drawnW) / 2f + spot.centre * drawnW
+    val faceY = (boxSize - drawnH) + (spot.top + 0.14f * spot.height) * k
     Box(modifier = modifier.size(44.dp)) {
         Box(modifier = Modifier.matchParentSize().clip(CircleShape).background(Color(0x33FFFFFF))) {
-            // The figure is drawn much larger than the circle, so that only the head shows
-            AvatarImage(look, uid, name, Modifier.requiredSize(138.dp).align(Alignment.TopCenter).offset(y = 3.dp))
+            AvatarImage(
+                look, uid, name,
+                Modifier.requiredSize(boxSize.dp).align(Alignment.TopStart)
+                    .offset(x = (circle / 2f - headX).dp, y = (circle / 2f - faceY).dp)
+            )
         }
         if (top != null) {
             GemPicture(top, Modifier.align(Alignment.BottomEnd).offset(x = 3.dp, y = 3.dp).size(20.dp))

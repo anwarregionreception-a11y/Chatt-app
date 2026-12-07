@@ -30,10 +30,10 @@ import com.example.ui.components.drawCrown
 private val CrownGold = Color(0xFFFFD76A)
 
 /** Where the head of a picture is: its size, the head's centre (0 to 1) and its top row. */
-private class HeadSpot(val width: Int, val height: Int, val centre: Float, val top: Int = 0)
+internal class HeadSpot(val width: Int, val height: Int, val centre: Float, val top: Int = 0)
 
 /** The built-in avatars, measured from their pictures. */
-private val builtInHeads = listOf(
+internal val builtInHeads = listOf(
     HeadSpot(277, 640, 0.54f),
     HeadSpot(268, 640, 0.49f),
     HeadSpot(200, 640, 0.48f),
@@ -43,7 +43,7 @@ private val builtInHeads = listOf(
 )
 
 /** Finds the head of an uploaded avatar: the middle of what is drawn in its topmost rows. */
-private fun headOf(picture: ImageBitmap): HeadSpot {
+internal fun headOf(picture: ImageBitmap): HeadSpot {
     val bitmap = picture.asAndroidBitmap()
     val row = IntArray(bitmap.width)
     val rows = (bitmap.height / 12).coerceAtLeast(1)
