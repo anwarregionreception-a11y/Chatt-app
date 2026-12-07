@@ -306,6 +306,17 @@ service cloud.firestore {
       allow write: if isOwner();
     }
 
+    // The look of the whole app: themes made by the Owner, and which one is on (read by everybody,
+    // also before login, so that the login screen has the same look).
+    match /themes/{themeId} {
+      allow read: if true;
+      allow write: if isOwner();
+    }
+    match /themeState/{id} {
+      allow read: if true;
+      allow write: if isOwner();
+    }
+
     match /referrals/{newUid} {
       allow read: if isSelf(newUid) || isOwner() || resource.data.referrer == request.auth.uid;
       allow create: if isSelf(newUid)

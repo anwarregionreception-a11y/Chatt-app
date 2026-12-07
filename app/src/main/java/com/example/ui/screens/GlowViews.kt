@@ -90,7 +90,7 @@ fun GlowButton(text: String, accent: Color, enabled: Boolean, tag: String, onCli
 }
 
 /** The usual colour of a card, and the colours that list rows take turns with. */
-val BlockAccent = Color(0xFF5C7CFF)
+val BlockAccent: Color get() = com.example.ui.theme.AppPalette.secondary ?: Color(0xFF5C7CFF)
 
 private val accents = listOf(
     Color(0xFF3AA8FF), Color(0xFF22C9A8), Color(0xFFFF4F9A), Color(0xFFA24BFF),

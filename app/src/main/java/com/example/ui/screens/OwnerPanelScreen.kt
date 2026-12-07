@@ -138,6 +138,7 @@ fun OwnerPanelScreen(
                 22 -> item { TestAccountsAdmin() }
                 23 -> item { VerificationAdmin() }
                 24 -> item { AdsAdmin() }
+                25 -> item { ThemesAdmin() }
                 9 -> item {
                 Card(modifier = Modifier.fillMaxWidth()) {
                     Column(
@@ -288,7 +289,8 @@ private val panelSections = listOf(
     PanelSection("Basketball", "\uD83C\uDFC0", "Prices and gifts", Color(0xFFFF7043)),
     PanelSection("Test accounts", "\uD83E\uDDEA", "IDs for testing in groups", Color(0xFF26A69A)),
     PanelSection("Verification", "\u2714\uFE0F", "Applications and the Verified badge", Color(0xFF1DA1F2)),
-    PanelSection("Ads", "\uD83D\uDCFA", "AdMob, Unity and task ads", Color(0xFFFFB300))
+    PanelSection("Ads", "\uD83D\uDCFA", "AdMob, Unity and task ads", Color(0xFFFFB300)),
+    PanelSection("Themes", "\uD83C\uDFA8", "Look of the whole app", Color(0xFF713BFF))
 )
 
 @Composable
