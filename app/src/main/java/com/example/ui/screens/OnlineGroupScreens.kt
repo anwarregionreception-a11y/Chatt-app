@@ -294,6 +294,7 @@ fun OnlineGroupScreen(
                     scene = scene,
                     panel = panel,
                     onShowMembers = { showMembers = true },
+                    onOpenMenu = onBack,
                     onOpenProfile = { uid, name ->
                         viewModel.rememberPerson(uid, name)
                         selected = uid to name
@@ -467,7 +468,8 @@ private fun GroupMessages(
     scene: StageScene,
     panel: (@Composable () -> Unit)?,
     onShowMembers: () -> Unit,
-    onOpenProfile: (String, String) -> Unit
+    onOpenProfile: (String, String) -> Unit,
+    onOpenMenu: () -> Unit = {}
 ) {
     val viewModel = LocalAppViewModel.current
     val myUid by viewModel.currentUserId.collectAsStateWithLifecycle()
@@ -600,11 +602,22 @@ private fun GroupMessages(
             .sortedByDescending { it.time }
     }
     val newest = timeline.firstOrNull()
+    var chatHidden by remember(group.id) { mutableStateOf(false) }
+    var hiddenAt by remember(group.id) { mutableIntStateOf(0) }
+    var showInbox by remember { mutableStateOf(false) }
+    // A message tagged to me makes the notification sound
+    val openedAt = remember(group.id) { System.currentTimeMillis() - 5_000L }
+    LaunchedEffect(newest?.id) {
+        val m = newest?.message ?: return@LaunchedEffect
+        if (m.senderId != me && m.toId.isNotBlank() && m.toId == me && m.sentAt >= openedAt) {
+            com.example.notify.Notifier.beep(context)
+        }
+    }
     // The keyboard needs the room, so the stage hides while typing
     val typing = showEmoji || WindowInsets.ime.getBottom(LocalDensity.current) > 0
 
     Column(modifier = Modifier.fillMaxSize().imePadding()) {
-        Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+        Box(modifier = if (chatHidden) Modifier.height(0.dp) else Modifier.weight(1f).fillMaxWidth()) {
             LazyColumn(
                 state = listState,
                 modifier = Modifier.fillMaxSize(),
@@ -851,6 +864,21 @@ private fun GroupMessages(
                         }
                     }
                 }
+                GroupDock(
+                    chatHidden = chatHidden,
+                    unread = (timeline.size - hiddenAt).coerceAtLeast(0),
+                    onActions = {
+                        val chosen = others.firstOrNull { it.uid == picked }
+                        if (chosen == null) viewModel.showMessage("Choose a person on the stage first")
+                        else actionFor = chosen to others.filter { it.uid != chosen.uid }
+                    },
+                    onInbox = { showInbox = true },
+                    onMenu = onOpenMenu,
+                    onToggleChat = {
+                        chatHidden = !chatHidden
+                        if (chatHidden) hiddenAt = timeline.size
+                    }
+                )
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(8.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -889,6 +917,8 @@ private fun GroupMessages(
             }
         }
     }
+
+    if (showInbox) InboxSheet { showInbox = false }
 
     actionFor?.let { (person, nearby) ->
         AvatarActions(

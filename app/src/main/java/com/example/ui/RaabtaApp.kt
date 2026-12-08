@@ -59,6 +59,8 @@ object Routes {
     const val HOOP = "game_hoop"
     const val CLAW_MACHINE = "claw/{machineId}"
     const val HOOP_MACHINE = "hoop/{machineId}"
+    const val WHEEL = "game_wheel"
+    const val WHEEL_MACHINE = "wheel/{machineId}"
     const val SUGGESTIONS = "suggestions"
     const val SUPPORT = "support"
     const val ACCOUNTS = "accounts"
@@ -580,7 +582,7 @@ private fun AuthenticatedNavHost(
         }
 
         composable(Routes.SPIN) {
-            SpinScreen(currentUser = user, onBack = { navController.popBackStack() })
+            SpinScreen(currentUser = user, onBack = { navController.popBackStack() }, onOpenPremium = { navController.navigate(Routes.WHEEL) })
         }
 
         composable(Routes.GAMES) {
@@ -608,6 +610,16 @@ private fun AuthenticatedNavHost(
 
         composable(Routes.CLAW) {
             ArcadeLobbyScreen(Arcade.CLAW, onBack = { navController.popBackStack() }) { id -> navController.navigate("claw/$id") }
+        }
+        composable(Routes.WHEEL) {
+            ArcadeLobbyScreen(Arcade.WHEEL, onBack = { navController.popBackStack() }) { id -> navController.navigate("wheel/$id") }
+        }
+        composable(
+            route = Routes.WHEEL_MACHINE,
+            arguments = listOf(navArgument("machineId") { type = NavType.StringType })
+        ) { entry ->
+            val id = entry.arguments?.getString("machineId") ?: return@composable
+            WheelScreen(id, onBack = { navController.popBackStack() })
         }
         composable(Routes.HOOP) {
             ArcadeLobbyScreen(Arcade.HOOP, onBack = { navController.popBackStack() }) { id -> navController.navigate("hoop/$id") }

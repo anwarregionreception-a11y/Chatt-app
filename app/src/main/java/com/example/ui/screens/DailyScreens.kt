@@ -30,6 +30,17 @@ fun DailyCheckInScreen(onBack: () -> Unit) {
     val last = rememberLive(me) { viewModel.daily.observeLastDay(me) }
     val catalog = rememberLive("dailyCatalog") { viewModel.gameShop.observeCatalog() }
     val scope = rememberCoroutineScope()
+    val adsConfig = rememberLive("adsConfig") { viewModel.ads.observeConfig() }.data
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val activity = remember(context) {
+        var c = context
+        while (c is android.content.ContextWrapper && c !is android.app.Activity) c = c.baseContext
+        c as? android.app.Activity
+    }
+    LaunchedEffect(adsConfig, activity) {
+        val a = activity
+        if (a != null && adsConfig != null) com.example.ads.AdsManager.start(a, adsConfig)
+    }
     var busy by remember { mutableStateOf(false) }
     var won by remember { mutableStateOf<List<DailyWon>?>(null) }
     val today = CloudDailyService.dayKey()
@@ -57,18 +68,28 @@ fun DailyCheckInScreen(onBack: () -> Unit) {
             Button(
                 onClick = {
                     busy = true
-                    scope.launch {
-                        viewModel.daily.collect(me)
-                            .onSuccess { won = it }
-                            .onFailure { viewModel.showMessage(it.message ?: "Could not collect") }
-                        busy = false
+                    fun collectNow() {
+                        scope.launch {
+                            viewModel.daily.collect(me)
+                                .onSuccess { won = it }
+                                .onFailure { viewModel.showMessage(it.message ?: "Could not collect") }
+                            busy = false
+                        }
+                    }
+                    val a = activity
+                    if (a == null || adsConfig == null || !adsConfig.enabled) collectNow()
+                    else com.example.ads.AdsManager.rewarded(a, adsConfig, checkin = true) { watched ->
+                        if (watched) collectNow() else {
+                            busy = false
+                            viewModel.showMessage("Video ad is not available right now. Try again in a moment.")
+                        }
                     }
                 },
                 enabled = !busy && !done && max.isNotEmpty() && me.isNotEmpty(),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 if (busy) LoadingSpinner(Modifier.size(20.dp), MaterialTheme.colorScheme.onPrimary)
-                else Text(if (done) "Collected today. Come back tomorrow." else "Collect today's reward")
+                else Text(if (done) "Collected today. Come back tomorrow." else "\u25B6 Watch video & collect")
             }
         }
     }

@@ -2,6 +2,7 @@
 
 package com.example.ui.screens
 
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -387,7 +388,16 @@ private fun ProfileHeader(
                         .background(Brush.radialGradient(listOf(lerp(accent, Color.White, 0.25f), lerp(InfoPage, accent, 0.5f))))
                         .border(3.dp, accent, CircleShape)
                 ) {
-                    CrownedAvatar(
+                    // A profile picture takes the ring; the costume shows only without one
+                    val ringBytes = if (uid.isNotBlank()) rememberLive(uid) { viewModel.media.observePics(uid) }.data?.profile else null
+                    val ringBitmap = remember(ringBytes) { ringBytes?.let { android.graphics.BitmapFactory.decodeByteArray(it, 0, it.size) } }
+                    if (ringBitmap != null) {
+                        androidx.compose.foundation.Image(
+                            ringBitmap.asImageBitmap(), "$name picture",
+                            contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    } else CrownedAvatar(
                         look, uid, avatar?.let { Crowns.of(it.crown) }, "$name avatar",
                         Modifier.fillMaxSize().padding(top = 24.dp, bottom = 6.dp)
                     )
@@ -423,7 +433,6 @@ private fun ProfileHeader(
         }
 
         if (uid.isNotBlank()) {
-            ProfilePicture(uid, 72.dp, Modifier.padding(top = 8.dp)) {}
             BlockedNotice(uid)
             PicturesRow(uid)
         }

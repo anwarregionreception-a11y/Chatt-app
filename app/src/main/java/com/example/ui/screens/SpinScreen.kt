@@ -23,7 +23,7 @@ import kotlinx.coroutines.launch
 
 /** One spin per account every 24 hours. The wheel turns and stops on the reward. */
 @Composable
-fun SpinScreen(currentUser: UserEntity, onBack: () -> Unit) {
+fun SpinScreen(currentUser: UserEntity, onBack: () -> Unit, onOpenPremium: () -> Unit = {}) {
     val viewModel = LocalAppViewModel.current
     val myUid by viewModel.currentUserId.collectAsStateWithLifecycle()
     val uid = myUid.orEmpty()
@@ -103,6 +103,22 @@ fun SpinScreen(currentUser: UserEntity, onBack: () -> Unit) {
                     }
                     Text("Spin tokens: $tokens (a token gives a spin without waiting)", color = Color.White.copy(alpha = 0.8f), style = MaterialTheme.typography.bodySmall)
                     Text("One free spin every 24 hours", color = Color.White.copy(alpha = 0.6f), style = MaterialTheme.typography.bodySmall)
+                }
+            }
+        }
+        item {
+            GlowCard(Color(0xFFFFD76A)) {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text("\uD83D\uDC51 Premium Wheel of Fortune", color = Color(0xFFFFD76A), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleLarge)
+                    Text(
+                        "A luxury wheel with rare gifts. Pay the price, spin, and win what the pointer shows.",
+                        color = Color.White.copy(alpha = 0.85f), textAlign = TextAlign.Center, style = MaterialTheme.typography.bodySmall
+                    )
+                    GlowButton("Open Premium Wheel", Color(0xFFB8860B), true, "premium_wheel_button") { onOpenPremium() }
                 }
             }
         }

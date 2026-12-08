@@ -24,6 +24,8 @@ fun AdsAdmin() {
     var uGame by remember { mutableStateOf("") }
     var uInter by remember { mutableStateOf("") }
     var uReward by remember { mutableStateOf("") }
+    var aCheck by remember { mutableStateOf("") }
+    var uCheck by remember { mutableStateOf("") }
     LaunchedEffect(live.data) {
         val c = live.data
         if (c != null && !loaded) {
@@ -31,6 +33,7 @@ fun AdsAdmin() {
             enabled = c.enabled; network = c.network; test = c.testMode
             aInter = c.admobInterstitial; aReward = c.admobRewarded; aBanner = c.admobBanner
             uGame = c.unityGameId; uInter = c.unityInterstitial; uReward = c.unityRewarded
+            aCheck = c.admobCheckin; uCheck = c.unityCheckin
         }
     }
     var title by remember { mutableStateOf("") }
@@ -55,10 +58,12 @@ fun AdsAdmin() {
         AdField("Interstitial", aInter) { aInter = it }
         AdField("Rewarded video", aReward) { aReward = it }
         AdField("Banner", aBanner) { aBanner = it }
+        AdField("Daily Check-in / Premium wheel video", aCheck) { aCheck = it }
         Text("Unity Ads", style = MaterialTheme.typography.labelLarge)
         AdField("Game ID", uGame) { uGame = it }
         AdField("Interstitial placement", uInter) { uInter = it }
         AdField("Rewarded placement", uReward) { uReward = it }
+        AdField("Check-in / Premium wheel placement", uCheck) { uCheck = it }
         Text(
             "The AdMob App ID of the app itself is set when the APK is built. Until you send it, " +
                 "Google's test App ID is used.",
@@ -67,7 +72,7 @@ fun AdsAdmin() {
         Button(
             onClick = {
                 viewModel.runAction("Ads saved") {
-                    viewModel.ads.saveConfig(AdsConfig(enabled, network, test, aInter, aReward, aBanner, uGame, uInter, uReward))
+                    viewModel.ads.saveConfig(AdsConfig(enabled, network, test, aInter, aReward, aBanner, uGame, uInter, uReward, aCheck, uCheck))
                 }
             },
             modifier = Modifier.fillMaxWidth()

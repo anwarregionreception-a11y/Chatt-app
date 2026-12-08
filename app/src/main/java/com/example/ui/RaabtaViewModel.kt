@@ -232,10 +232,42 @@ class RaabtaViewModel(application: Application) : AndroidViewModel(application) 
                     .catch { _toastMessage.value = readableCloudError(it) }
                     .collect { messages ->
                         if (messages.isNotEmpty()) {
+                            val app = getApplication<Application>()
+                            val shown = messages.maxOf { it.sentAt }
+                            if (shown > notices.getLong("inbox_$uid", 0L)) {
+                                notices.edit().putLong("inbox_$uid", shown).apply()
+                                val first = messages.maxByOrNull { it.sentAt }!!
+                                Notifier.show(
+                                    app, 7002, if (messages.size > 1) "${messages.size} new messages" else "New message",
+                                    first.text.take(120)
+                                )
+                            }
                             messages.forEach { repository.saveMessage(uid, it) }
                             chat.removeDelivered(uid, messages.map { it.id })
                         }
                     }
+            }
+            launch {
+                community.observeSpin(uid).collect { live ->
+                    val st = live.data?.value ?: return@collect
+                    com.example.notify.Reminders.scheduleSpin(
+                        getApplication<Application>(), st.lastSpin + com.example.domain.SpinReward.COOLDOWN_MS
+                    )
+                }
+            }
+            launch {
+                ads.observeTasks().collect { live ->
+                    val tasks = live.data?.filter { it.enabled } ?: return@collect
+                    val key = "tasks_$uid"
+                    val seen = notices.getStringSet(key, null)
+                    val ids = tasks.map { it.id }.toSet()
+                    if (seen != null) {
+                        tasks.firstOrNull { it.id !in seen }?.let {
+                            Notifier.show(getApplication<Application>(), 7003, "New reward ad \uD83C\uDF81", "${it.title} - open Ads and earn 1 coin.")
+                        }
+                    }
+                    notices.edit().putStringSet(key, ids).apply()
+                }
             }
             launch { community.observeOwnRole(uid).collect { _myRole.value = it.data?.value } }
             launch { community.observeBan(uid).collect { _myBan.value = it.data } }

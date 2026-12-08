@@ -21,6 +21,14 @@ object Notifier {
         }
     }
 
+    /** The phone's notification sound, for a tag or a message while the app is open. */
+    fun beep(context: Context) {
+        runCatching {
+            val uri = android.media.RingtoneManager.getDefaultUri(android.media.RingtoneManager.TYPE_NOTIFICATION)
+            android.media.RingtoneManager.getRingtone(context, uri)?.play()
+        }
+    }
+
     fun show(context: Context, id: Int, title: String, text: String) {
         createChannel(context)
         val open = PendingIntent.getActivity(

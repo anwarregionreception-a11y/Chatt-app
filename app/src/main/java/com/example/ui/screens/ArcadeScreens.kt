@@ -3,6 +3,7 @@
 package com.example.ui.screens
 
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.RepeatMode
@@ -44,7 +45,9 @@ import com.example.data.remote.VaultInfo
 import com.example.data.remote.VaultPlay
 import com.example.data.remote.VaultPrize
 import com.example.domain.VaultRules
+import com.example.ui.Sfx
 import kotlin.math.roundToLong
+import kotlin.random.Random
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
@@ -61,8 +64,9 @@ import kotlinx.coroutines.launch
 object Arcade {
     const val CLAW = "claw"
     const val HOOP = "hoop"
-    fun title(game: String) = if (game == CLAW) "Claw Machine" else "Basketball"
-    fun emoji(game: String) = if (game == CLAW) "🧸" else "🏀"
+    const val WHEEL = "wheel"
+    fun title(game: String) = when (game) { CLAW -> "Claw Machine"; WHEEL -> "Premium Wheel of Fortune"; else -> "Basketball" }
+    fun emoji(game: String) = when (game) { CLAW -> "🧸"; WHEEL -> "🎡"; else -> "🏀" }
 }
 
 private fun mix(a: Float, b: Float, t: Float) = a + (b - a) * t
@@ -127,6 +131,26 @@ private fun Confetti(progress: Float, modifier: Modifier) {
             val x = size.width / 2 + cos(angle).toFloat() * speed * progress
             val y = size.height * 0.4f + sin(angle).toFloat() * speed * progress * 0.8f + 380f * density * progress * progress
             drawCircle(colors[i % 5].copy(alpha = 1f - progress), (2.5f + (i % 3) * 1.5f).dp.toPx(), Offset(x, y))
+        }
+    }
+}
+
+/** Cheering crowd along the bottom while [progress] runs from 0 to 1. */
+@Composable
+private fun Audience(progress: Float, modifier: Modifier) {
+    if (progress <= 0f || progress >= 1f) return
+    val faces = listOf("\uD83D\uDE4C", "\uD83D\uDC4F", "\uD83E\uDD73", "\uD83D\uDE0D", "\uD83D\uDC4F", "\uD83D\uDE4C", "\uD83E\uDD29")
+    Box(modifier) {
+        Text(
+            "\uD83D\uDC4F Wah! Congratulations! \uD83D\uDC4F",
+            color = Color(0xFFFFD76A), fontSize = 18.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+            modifier = Modifier.align(Alignment.Center)
+        )
+        Row(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(bottom = 14.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
+            faces.forEachIndexed { i, f ->
+                val hop = abs(sin(progress * 38f + i * 0.9f))
+                Text(f, fontSize = 26.sp, modifier = Modifier.offset(y = (-18f * hop).dp))
+            }
         }
     }
 }
@@ -197,6 +221,16 @@ private fun ArcadeResult(won: VaultPlay, gifts: List<Gift>, onDismiss: () -> Uni
         },
         confirmButton = { Button(onClick = onDismiss) { Text("OK") } }
     )
+}
+
+/** Lets the crowd cheer for a moment before the result box covers the machine. */
+@Composable
+private fun DelayedResult(won: VaultPlay, gifts: List<Gift>, onDismiss: () -> Unit) {
+    var show by remember(won) { mutableStateOf(won.kind == VaultRules.NONE) }
+    LaunchedEffect(won) {
+        if (!show) { kotlinx.coroutines.delay(2000); show = true }
+    }
+    if (show) ArcadeResult(won, gifts, onDismiss)
 }
 
 /** Price, coins and the buttons that every machine shares. */
@@ -277,9 +311,10 @@ fun ClawScreen(id: String, onBack: () -> Unit) {
     LaunchedEffect(result) {
         val r = result
         if (r != null && r.kind != VaultRules.NONE) {
+            Sfx.win(); Sfx.clap()
             confetti.snapTo(0f)
-            confetti.animateTo(1f, tween(1500, easing = LinearEasing))
-        }
+            confetti.animateTo(1f, tween(2400, easing = LinearEasing))
+        } else if (r != null) Sfx.lose()
     }
 
     val ready = play != null && !play.claimed && play.vaultId == id
@@ -309,6 +344,7 @@ fun ClawScreen(id: String, onBack: () -> Unit) {
             clawX.animateTo(((itemCx(idx, n, widthDp)) / widthDp).coerceIn(0.1f, 0.98f), tween(700))
             clawY.animateTo(itemCenterY(idx, n) - PRONG, tween(650))
             grab.animateTo(1f, tween(350))
+            Sfx.grab()
             carried = idx
             if (won.kind != VaultRules.NONE) {
                 clawY.animateTo(CLAW_HOME, tween(800))
@@ -342,8 +378,8 @@ fun ClawScreen(id: String, onBack: () -> Unit) {
                 Modifier
                     .fillMaxWidth().height(CAB_H.dp)
                     .clip(RoundedCornerShape(20.dp))
-                    .background(Brush.verticalGradient(listOf(Color(0xFF55307F), Color(0xFF2A1646), Color(0xFF120A22))))
-                    .border(2.dp, Color(0xFFEC407A), RoundedCornerShape(20.dp))
+                    .background(Brush.verticalGradient(listOf(Color(0xFFFF6FD8), Color(0xFF7B2FF7), Color(0xFF2B1B8F), Color(0xFF0FA3B1))))
+                    .border(3.dp, Brush.horizontalGradient(listOf(Color(0xFFFFD76A), Color(0xFFEC407A), Color(0xFF4FC3F7), Color(0xFF66BB6A))), RoundedCornerShape(20.dp))
                     .pointerInput(steer) {
                         if (steer) detectTapGestures { pos ->
                             val x = (pos.x / size.width).coerceIn(0.2f, 0.97f)
@@ -415,6 +451,7 @@ fun ClawScreen(id: String, onBack: () -> Unit) {
                 )
                 CabinetLights(Modifier.fillMaxSize(), Color(0xFFFFD76A), Color(0xFFEC407A))
                 Confetti(confetti.value, Modifier.fillMaxSize())
+                Audience(confetti.value, Modifier.fillMaxSize())
             }
         }
         item {
@@ -454,7 +491,7 @@ fun ClawScreen(id: String, onBack: () -> Unit) {
     }
 
     result?.let { won ->
-        ArcadeResult(won, gifts) {
+        DelayedResult(won, gifts) {
             result = null
             gone = -1
             busy = false
@@ -496,9 +533,10 @@ fun HoopScreen(id: String, onBack: () -> Unit) {
     LaunchedEffect(result) {
         val r = result
         if (r != null && r.kind != VaultRules.NONE) {
+            Sfx.swish(); Sfx.clap()
             confetti.snapTo(0f)
-            confetti.animateTo(1f, tween(1500, easing = LinearEasing))
-        }
+            confetti.animateTo(1f, tween(2400, easing = LinearEasing))
+        } else if (r != null) { Sfx.thud(); Sfx.lose() }
     }
 
     val ready = play != null && !play.claimed && play.vaultId == id
@@ -507,6 +545,7 @@ fun HoopScreen(id: String, onBack: () -> Unit) {
     fun shoot(dx: Float) {
         if (!ready || busy) return
         busy = true
+        Sfx.click()
         scope.launch {
             val pending = async { viewModel.vaults.claim(me) }
             val hx = widthDp / 2f
@@ -573,8 +612,8 @@ fun HoopScreen(id: String, onBack: () -> Unit) {
                 Modifier
                     .fillMaxWidth().height(HOOP_H.dp)
                     .clip(RoundedCornerShape(20.dp))
-                    .background(Brush.verticalGradient(listOf(Color(0xFF3B2A7A), Color(0xFF1C2B4A), Color(0xFF0E1526))))
-                    .border(2.dp, Color(0xFFFF7043), RoundedCornerShape(20.dp))
+                    .background(Brush.verticalGradient(listOf(Color(0xFF4FC3F7), Color(0xFF7E57C2), Color(0xFFEC407A), Color(0xFF3B1C5A))))
+                    .border(3.dp, Brush.horizontalGradient(listOf(Color(0xFFFFD76A), Color(0xFFFF7043), Color(0xFFEC407A), Color(0xFF4FC3F7))), RoundedCornerShape(20.dp))
                     .pointerInput(steer) {
                         if (steer) {
                             var total = Offset.Zero
@@ -594,7 +633,7 @@ fun HoopScreen(id: String, onBack: () -> Unit) {
                     val cx = hx.dp.toPx()
                     val floorTop = size.height - 44.dp.toPx()
                     drawRect(
-                        Brush.verticalGradient(listOf(Color(0xFFC98443), Color(0xFF7A4A24)), floorTop, size.height),
+                        Brush.verticalGradient(listOf(Color(0xFFFFB74D), Color(0xFFE65100)), floorTop, size.height),
                         Offset(0f, floorTop), Size(size.width, 44.dp.toPx())
                     )
                     drawLine(Color(0x88FFFFFF), Offset(0f, floorTop), Offset(size.width, floorTop), 2.dp.toPx())
@@ -643,6 +682,7 @@ fun HoopScreen(id: String, onBack: () -> Unit) {
                 }
                 CabinetLights(Modifier.fillMaxSize(), Color(0xFFFFD76A), Color(0xFFFF7043))
                 Confetti(confetti.value, Modifier.fillMaxSize())
+                Audience(confetti.value, Modifier.fillMaxSize())
                 if (!flying) {
                     Text(
                         if (ready) "\u2B06 Swipe up to shoot" else "Press Play first",
@@ -689,9 +729,205 @@ fun HoopScreen(id: String, onBack: () -> Unit) {
     }
 
     result?.let { won ->
-        ArcadeResult(won, gifts) {
+        DelayedResult(won, gifts) {
             result = null
             flying = false
+            busy = false
+        }
+    }
+}
+
+
+// ------------------------------------------------------------------------------------ Premium wheel
+
+private val WHEEL_COLORS = listOf(
+    Color(0xFF5A0F2E), Color(0xFFC9A227), Color(0xFF0B3D2E), Color(0xFFE8D48B),
+    Color(0xFF2B0A4A), Color(0xFFB8860B), Color(0xFF12122A), Color(0xFFF5E6A8)
+)
+
+/** The Premium Wheel of Fortune. Price and prizes come from the Owner's records (wheel01...). */
+@Composable
+fun WheelScreen(id: String, onBack: () -> Unit) {
+    val viewModel = LocalAppViewModel.current
+    val me = viewModel.currentUserId.collectAsStateWithLifecycle().value.orEmpty()
+    val vaults = rememberLive("arcade_machines") { viewModel.vaults.observeVaults() }
+    val machine = vaults.data.orEmpty().firstOrNull { it.id == id }
+    val gifts = rememberLive("arcade_gifts") { viewModel.gifts.observeShop() }.data.orEmpty()
+    val play = rememberLive(me) { viewModel.vaults.observePlay(me) }.data
+    val wallet = rememberLive(me) { viewModel.account.observeWallet(me) }.data
+    val scope = rememberCoroutineScope()
+
+    var busy by remember { mutableStateOf(false) }
+    var result by remember { mutableStateOf<VaultPlay?>(null) }
+    val rotation = remember { Animatable(0f) }
+    val confetti = remember { Animatable(0f) }
+    val glow by rememberInfiniteTransition(label = "glow").animateFloat(
+        0f, (2 * PI).toFloat(), infiniteRepeatable(tween(2200, easing = LinearEasing)), label = "g"
+    )
+    LaunchedEffect(result) {
+        val r = result
+        if (r != null && r.kind != VaultRules.NONE) {
+            Sfx.win(); Sfx.clap()
+            confetti.snapTo(0f)
+            confetti.animateTo(1f, tween(2400, easing = LinearEasing))
+        } else if (r != null) Sfx.lose()
+    }
+    val ready = play != null && !play.claimed && play.vaultId == id
+    val otherPending = play != null && !play.claimed && play.vaultId != id
+
+    fun spin() {
+        val m = machine ?: return
+        if (!ready || busy || m.prizes.isEmpty()) return
+        busy = true
+        Sfx.click()
+        scope.launch {
+            val pending = async { viewModel.vaults.claim(me) }
+            rotation.animateTo(rotation.value + 360f, tween(700, easing = LinearEasing))
+            val res = pending.await()
+            if (res.isFailure) {
+                busy = false
+                viewModel.showMessage(res.exceptionOrNull()?.message ?: "Could not collect the prize")
+                return@launch
+            }
+            val won = res.getOrThrow()
+            val n = m.prizes.size
+            var idx = VaultRules.prizeIndex(won.atMillis, n)
+            val shown = m.prizes.getOrNull(idx)
+            if (shown == null || shown.kind != won.kind || shown.itemId != won.itemId) {
+                idx = m.prizes.indexOfFirst { it.kind == won.kind && it.itemId == won.itemId }.takeIf { it >= 0 } ?: idx.coerceIn(0, n - 1)
+            }
+            val slice = 360f / n
+            val wobble = (Random.nextFloat() - 0.5f) * slice * 0.6f
+            val target = kotlin.math.ceil(rotation.value / 360f) * 360f + 6 * 360f - (idx + 0.5f) * slice + wobble
+            rotation.animateTo(target, tween(5200, easing = FastOutSlowInEasing))
+            result = won
+        }
+    }
+
+    ListPage(title = machine?.name ?: Arcade.title(Arcade.WHEEL), onBack = onBack) {
+        if (vaults.error != null) item { Text(vaults.error, color = MaterialTheme.colorScheme.error) }
+        if (vaults.data != null && (machine == null || !machine.enabled)) item { Text("This wheel is closed for now.") }
+        if (machine == null) return@ListPage
+        item {
+            BoxWithConstraints(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(24.dp))
+                    .background(Brush.verticalGradient(listOf(Color(0xFF1A0B2E), Color(0xFF0A0614), Color(0xFF2B1240))))
+                    .border(3.dp, Brush.horizontalGradient(listOf(Color(0xFFFFE08A), Color(0xFFB8860B), Color(0xFFFFE08A))), RoundedCornerShape(24.dp))
+                    .padding(vertical = 18.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Twinkles(Modifier.matchParentSize(), 40)
+                val side = (maxWidth - 36.dp).coerceAtMost(340.dp)
+                val n = machine.prizes.size.coerceAtLeast(1)
+                Box(Modifier.size(side + 22.dp), contentAlignment = Alignment.TopCenter) {
+                    Box(Modifier.size(side).align(Alignment.BottomCenter).graphicsLayer { rotationZ = rotation.value }) {
+                        Canvas(Modifier.fillMaxSize()) {
+                            val r = size.minDimension / 2
+                            val c = Offset(r, r)
+                            val slice = 360f / n
+                            for (i in 0 until n) {
+                                drawArc(
+                                    WHEEL_COLORS[i % WHEEL_COLORS.size], -90f + i * slice, slice, true,
+                                    Offset(c.x - r * 0.93f, c.y - r * 0.93f), Size(r * 1.86f, r * 1.86f)
+                                )
+                                val a = (-90f + i * slice) * (PI / 180.0)
+                                drawLine(
+                                    Color(0xFFFFE08A), c,
+                                    Offset(c.x + cos(a).toFloat() * r * 0.93f, c.y + sin(a).toFloat() * r * 0.93f), 2.dp.toPx()
+                                )
+                            }
+                            // Gold rim with studs
+                            drawCircle(Brush.sweepGradient(listOf(Color(0xFFFFE08A), Color(0xFFB8860B), Color(0xFFFFE08A), Color(0xFFB8860B), Color(0xFFFFE08A))), r, c, style = androidx.compose.ui.graphics.drawscope.Stroke(r * 0.14f))
+                            val studs = 24
+                            for (k in 0 until studs) {
+                                val a = k * 2 * PI / studs
+                                val lit = (k + (glow * 3).toInt()) % 2 == 0
+                                drawCircle(
+                                    if (lit) Color.White else Color(0xFFFFD76A),
+                                    r * 0.028f,
+                                    Offset(c.x + cos(a).toFloat() * r * 0.93f, c.y + sin(a).toFloat() * r * 0.93f)
+                                )
+                            }
+                        }
+                        // Prizes on their slices
+                        machine.prizes.forEachIndexed { i, prize ->
+                            val a = ((i + 0.5f) * 360f / n - 90f) * (PI / 180.0)
+                            val rr = side.value / 2f
+                            val chip = (rr * 0.36f).coerceAtMost(54f)
+                            val dist = rr * 0.62f
+                            Box(
+                                Modifier
+                                    .offset {
+                                        IntOffset(
+                                            (rr + cos(a).toFloat() * dist - chip / 2).dp.roundToPx(),
+                                            (rr + sin(a).toFloat() * dist - chip / 2).dp.roundToPx()
+                                        )
+                                    }
+                                    .size(chip.dp)
+                                    .graphicsLayer { rotationZ = (i + 0.5f) * 360f / n }
+                            ) { PrizeChip(prize, gifts, chip.dp) }
+                        }
+                        // Jewel hub
+                        Box(
+                            Modifier.align(Alignment.Center).size(side * 0.17f)
+                                .background(Brush.radialGradient(listOf(Color(0xFFFFF3C4), Color(0xFFB8860B))), androidx.compose.foundation.shape.CircleShape)
+                                .border(3.dp, Color(0xFF5A3A00), androidx.compose.foundation.shape.CircleShape),
+                            contentAlignment = Alignment.Center
+                        ) { Text("\uD83D\uDC8E", fontSize = 18.sp) }
+                    }
+                    // Pointer
+                    Canvas(Modifier.size(34.dp, 40.dp).align(Alignment.TopCenter)) {
+                        val path = androidx.compose.ui.graphics.Path().apply {
+                            moveTo(size.width / 2, size.height); lineTo(0f, 0f); lineTo(size.width, 0f); close()
+                        }
+                        drawPath(path, Brush.verticalGradient(listOf(Color(0xFFFFE08A), Color(0xFFD32F2F))))
+                    }
+                }
+                Confetti(confetti.value, Modifier.matchParentSize())
+                Audience(confetti.value, Modifier.matchParentSize())
+            }
+        }
+        item {
+            Text(
+                "Pay the price, then spin. Whatever the pointer stops on is yours.",
+                style = MaterialTheme.typography.bodySmall
+            )
+        }
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                PlayBar(
+                    machine = machine,
+                    coinsText = wallet?.let { "${it.coins}.${"%02d".format(it.cents)}" },
+                    ready = ready, busy = busy, otherPending = otherPending,
+                    actionLabel = "SPIN the wheel",
+                    onPlay = {
+                        busy = true
+                        scope.launch {
+                            viewModel.vaults.open(me, machine, VaultRules.COINS)
+                                .onFailure { viewModel.showMessage(it.message ?: "Could not start") }
+                            busy = false
+                        }
+                    },
+                    onAction = { spin() },
+                    onCollectOther = {
+                        busy = true
+                        scope.launch {
+                            viewModel.vaults.claim(me)
+                                .onSuccess { result = it }
+                                .onFailure { viewModel.showMessage(it.message ?: "Could not collect") }
+                            if (result == null) busy = false
+                        }
+                    }
+                )
+            }
+        }
+    }
+
+    result?.let { won ->
+        DelayedResult(won, gifts) {
+            result = null
             busy = false
         }
     }

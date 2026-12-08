@@ -17,7 +17,10 @@ data class AdsConfig(
     val admobBanner: String = "",
     val unityGameId: String = "",
     val unityInterstitial: String = "",
-    val unityRewarded: String = ""
+    val unityRewarded: String = "",
+    /** Video ads for the Daily Check-in and the Premium wheel (own ad unit, else the rewarded one). */
+    val admobCheckin: String = "",
+    val unityCheckin: String = ""
 ) {
     val useAdmob: Boolean get() = network == "admob" || network == "both"
     val useUnity: Boolean get() = network == "unity" || network == "both"
@@ -52,7 +55,9 @@ class CloudAdsService(private val db: FirebaseFirestore = FirebaseFirestore.getI
             admobBanner = d.getString("admobBanner").orEmpty(),
             unityGameId = d.getString("unityGameId").orEmpty(),
             unityInterstitial = d.getString("unityInterstitial").orEmpty(),
-            unityRewarded = d.getString("unityRewarded").orEmpty()
+            unityRewarded = d.getString("unityRewarded").orEmpty(),
+            admobCheckin = d.getString("admobCheckin").orEmpty(),
+            unityCheckin = d.getString("unityCheckin").orEmpty()
         )
     }
 
@@ -67,7 +72,9 @@ class CloudAdsService(private val db: FirebaseFirestore = FirebaseFirestore.getI
                     "admobBanner" to c.admobBanner.trim().take(80),
                     "unityGameId" to c.unityGameId.trim().take(40),
                     "unityInterstitial" to c.unityInterstitial.trim().take(60),
-                    "unityRewarded" to c.unityRewarded.trim().take(60)
+                    "unityRewarded" to c.unityRewarded.trim().take(60),
+                    "admobCheckin" to c.admobCheckin.trim().take(80),
+                    "unityCheckin" to c.unityCheckin.trim().take(60)
                 )
             ).await()
             Unit

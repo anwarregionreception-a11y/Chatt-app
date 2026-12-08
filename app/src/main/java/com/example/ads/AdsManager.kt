@@ -92,18 +92,20 @@ object AdsManager {
     }
 
     /** Shows a video ad. [result] is true only when the video was watched to the end. */
-    fun rewarded(activity: Activity, config: AdsConfig, result: (Boolean) -> Unit) {
+    fun rewarded(activity: Activity, config: AdsConfig, checkin: Boolean = false, result: (Boolean) -> Unit) {
+        val admobId = if (checkin && config.admobCheckin.isNotBlank()) config.admobCheckin else config.admobRewarded
+        val unityId = if (checkin && config.unityCheckin.isNotBlank()) config.unityCheckin else config.unityRewarded
         if (!config.enabled) return result(false)
         var finished = false
         val finish = { ok: Boolean -> if (!finished) { finished = true; result(ok) } }
         fun unity() {
-            if (!config.useUnity || config.unityRewarded.isBlank()) return finish(false)
-            showUnity(activity, config.unityRewarded, { finish(true) }, { finish(false) })
+            if (!config.useUnity || unityId.isBlank()) return finish(false)
+            showUnity(activity, unityId, { finish(true) }, { finish(false) })
         }
         if (!config.useAdmob) return unity()
         runCatching {
             RewardedAd.load(
-                activity, admobUnit(config, config.admobRewarded, TEST_REWARDED),
+                activity, admobUnit(config, admobId, TEST_REWARDED),
                 AdRequest.Builder().build(),
                 object : RewardedAdLoadCallback() {
                     override fun onAdLoaded(ad: RewardedAd) {

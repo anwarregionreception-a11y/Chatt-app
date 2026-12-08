@@ -37,6 +37,7 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <receiver android:name="com.example.notify.ReminderReceiver" android:exported="false" />
         <service
             android:name="com.example.room.RoomService"
             android:exported="false"
