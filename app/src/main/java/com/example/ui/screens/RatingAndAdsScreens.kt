@@ -186,14 +186,14 @@ fun AdsTab(
             Box(modifier = Modifier.fillMaxWidth().glow(Color(0xFFA24BFF), 0.28f)) {
                 Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Column {
+                        Column(Modifier.weight(1f).padding(end = 8.dp)) {
                             Text("Your Wallet Balance", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Text("${coinText(currentUser.walletCoins)} Coins", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.secondary)
+                            Text("${coinText(currentUser.walletCoins)} Coins", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.secondary, maxLines = 2)
                         }
                         Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.primaryContainer) {
                             Row(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 Icon(Icons.Filled.MonetizationOn, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                                Text("${stats.videos} Videos", style = MaterialTheme.typography.labelLarge)
+                                Text("${stats.videos} Videos", style = MaterialTheme.typography.labelLarge, maxLines = 1, softWrap = false)
                             }
                         }
                     }
