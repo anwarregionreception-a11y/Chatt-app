@@ -477,11 +477,17 @@ class CloudCommunityService {
     fun observeSpinTokens(uid: String): Flow<Live<Long>> =
         db.collection("spinTokens").document(uid).live { it.getLong("count") ?: 0L }
 
-    suspend fun spin(uid: String, useToken: Boolean = false): Result<Int> = timed {
+    suspend fun spin(uid: String, useToken: Boolean = false, viaAd: Boolean = false): Result<Int> = timed {
         val document = db.collection("spins").document(uid)
         var current = document.get(Source.SERVER).await()
         val unfinished = current.exists() && current.getBoolean("claimed") == false
-        if (!unfinished && useToken) {
+        if (!unfinished && viaAd) {
+            db.runBatch { batch ->
+                batch.set(document, mapOf("lastSpin" to FieldValue.serverTimestamp(), "claimed" to false))
+                batch.set(db.collection("spinAds").document(uid), mapOf("at" to FieldValue.serverTimestamp()))
+            }.await()
+            current = document.get(Source.SERVER).await()
+        } else if (!unfinished && useToken) {
             val tokens = db.collection("spinTokens").document(uid)
             check((tokens.get(Source.SERVER).await().getLong("count") ?: 0L) >= 1L) { "You have no spin token" }
             db.runBatch { batch ->

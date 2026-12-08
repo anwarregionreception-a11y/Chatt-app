@@ -244,6 +244,7 @@ private fun PlayBar(
     actionLabel: String,
     onPlay: () -> Unit,
     onAction: () -> Unit,
+    onPlayFree: (() -> Unit)? = null,
     onCollectOther: () -> Unit
 ) {
     if (otherPending) {
@@ -258,6 +259,12 @@ private fun PlayBar(
             onClick = onPlay, enabled = !busy, modifier = Modifier.fillMaxWidth().height(54.dp),
             shape = RoundedCornerShape(16.dp)
         ) { Text("Play - ${priceText(machine.priceCents)} coin", style = MaterialTheme.typography.titleMedium) }
+        if (onPlayFree != null && !otherPending) {
+            OutlinedButton(
+                onClick = onPlayFree, enabled = !busy, modifier = Modifier.fillMaxWidth().height(48.dp),
+                shape = RoundedCornerShape(16.dp)
+            ) { Text("\u25B6 Watch a video - play free (once an hour)") }
+        }
     } else {
         Button(
             onClick = onAction, enabled = !busy, modifier = Modifier.fillMaxWidth().height(54.dp),
@@ -756,6 +763,7 @@ fun WheelScreen(id: String, onBack: () -> Unit) {
     val play = rememberLive(me) { viewModel.vaults.observePlay(me) }.data
     val wallet = rememberLive(me) { viewModel.account.observeWallet(me) }.data
     val scope = rememberCoroutineScope()
+    val adGate = rememberAdGate()
 
     var busy by remember { mutableStateOf(false) }
     var result by remember { mutableStateOf<VaultPlay?>(null) }
@@ -911,6 +919,19 @@ fun WheelScreen(id: String, onBack: () -> Unit) {
                         }
                     },
                     onAction = { spin() },
+                    onPlayFree = {
+                        busy = true
+                        adGate({
+                            scope.launch {
+                                viewModel.vaults.open(me, machine, "ad")
+                                    .onFailure { viewModel.showMessage(it.message ?: "Could not start") }
+                                busy = false
+                            }
+                        }) {
+                            busy = false
+                            viewModel.showMessage("No video ad could be shown.")
+                        }
+                    },
                     onCollectOther = {
                         busy = true
                         scope.launch {

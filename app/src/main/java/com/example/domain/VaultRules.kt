@@ -36,7 +36,7 @@ object VaultRules {
 
     /** True when the opening worked. Coins always open a vault. */
     fun opened(method: String, atMillis: Long, skeletonChance: Long, diamondChance: Long): Boolean = when (method) {
-        COINS -> true
+        COINS, "ad" -> true
         SKELETON -> atMillis % 100L < skeletonChance
         DIAMOND -> atMillis % 100L < diamondChance
         else -> false

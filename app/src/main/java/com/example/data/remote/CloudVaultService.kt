@@ -68,7 +68,7 @@ class CloudVaultService {
     /** Opens a vault with [method] (coins, skeleton or diamond). The prize is taken by [claim]. */
     suspend fun open(uid: String, vault: VaultInfo, method: String): Result<Unit> = cloudCall {
         withTimeout(CLOUD_TIMEOUT_MS * 3) {
-            if (method != VaultRules.COINS) ensureKeys(uid)
+            if (method != VaultRules.COINS && method != "ad") ensureKeys(uid)
             val wallet = db.collection("wallets").document(uid)
             db.runTransaction { transaction ->
                 val last = transaction.get(play(uid))
@@ -85,6 +85,13 @@ class CloudVaultService {
                         val have = doc.getLong(method) ?: 0L
                         check(have >= 1L) { "You do not have this key" }
                         transaction.update(keys(uid), method, have - 1L)
+                    }
+                    "ad" -> {
+                        check(vault.id.startsWith("wheel")) { "A video ad can only be used on the Premium wheel" }
+                        transaction.set(
+                            db.collection("spinAds").document(uid + "_w"),
+                            mapOf("at" to FieldValue.serverTimestamp())
+                        )
                     }
                     else -> error("Invalid method")
                 }

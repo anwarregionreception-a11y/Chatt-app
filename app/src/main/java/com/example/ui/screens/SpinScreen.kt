@@ -32,6 +32,7 @@ fun SpinScreen(currentUser: UserEntity, onBack: () -> Unit, onOpenPremium: () ->
     val knife = rememberLive(uid) { viewModel.knife.observe(uid) }.data ?: KnifeState()
     val tokens = rememberLive(uid) { viewModel.community.observeSpinTokens(uid) }.data ?: 0L
     val scope = rememberCoroutineScope()
+    val adGate = rememberAdGate()
 
     var spinning by remember { mutableStateOf(false) }
     val rotation = remember { Animatable(0f) }
@@ -48,6 +49,25 @@ fun SpinScreen(currentUser: UserEntity, onBack: () -> Unit, onOpenPremium: () ->
     val unfinished = status != null && !status.claimed
     val useToken = waitMs > 0 && !unfinished && tokens > 0
     val canSpin = live.data != null && (waitMs <= 0 || unfinished || tokens > 0) && !spinning
+
+    fun doSpin(viaToken: Boolean, viaAd: Boolean) {
+        spinning = true
+        result = null
+        scope.launch {
+            viewModel.community.spin(uid, viaToken, viaAd)
+                .onSuccess { slot ->
+                    val reward = SpinReward.WHEEL[slot]
+                    val wobble = Random.nextInt(-20, 21)
+                    val target = ceil(rotation.value / 360f) * 360f + 5 * 360f - slot * 60f + wobble
+                    rotation.animateTo(target, tween(durationMillis = 4500, easing = FastOutSlowInEasing))
+                    result = if (reward == SpinReward.TRY_LATER) reward.label
+                    else "Congratulations! You got ${reward.label}"
+                    if (reward == SpinReward.TRY_LATER) com.example.ui.Sfx.lose() else { com.example.ui.Sfx.win(); com.example.ui.Sfx.clap() }
+                }
+                .onFailure { result = it.message }
+            spinning = false
+        }
+    }
 
     ListPage(title = "Spin Game", onBack = onBack) {
         item {
@@ -78,27 +98,14 @@ fun SpinScreen(currentUser: UserEntity, onBack: () -> Unit, onOpenPremium: () ->
                             "Next spin in %02d:%02d:%02d".format(seconds / 3600, seconds % 3600 / 60, seconds % 60)
                         else -> "SPIN"
                     }
-                    GlowButton(label, Color(0xFFFF4F9A), canSpin, "spin_button") {
-                        spinning = true
-                        result = null
-                        scope.launch {
-                            viewModel.community.spin(uid, useToken)
-                                .onSuccess { slot ->
-                                    val reward = SpinReward.WHEEL[slot]
-                                    // Slice `slot` sits slot x 60 degrees clockwise from the top,
-                                    // so the wheel must end turned back by that much.
-                                    val wobble = Random.nextInt(-20, 21)
-                                    val target = ceil(rotation.value / 360f) * 360f +
-                                        5 * 360f - slot * 60f + wobble
-                                    rotation.animateTo(
-                                        target,
-                                        tween(durationMillis = 4500, easing = FastOutSlowInEasing)
-                                    )
-                                    result = if (reward == SpinReward.TRY_LATER) reward.label
-                                    else "Congratulations! You got ${reward.label}"
-                                }
-                                .onFailure { result = it.message }
-                            spinning = false
+                    GlowButton(label, Color(0xFFFF4F9A), canSpin, "spin_button") { doSpin(useToken, false) }
+                    if (waitMs > 0 && !unfinished && !useToken) {
+                        GlowButton("\u25B6 Watch a video for a free spin", Color(0xFF00B8D4), !spinning, "spin_ad_button") {
+                            spinning = true
+                            adGate({ doSpin(false, true) }) {
+                                spinning = false
+                                viewModel.showMessage("No video ad could be shown, or a video spin was already used this hour.")
+                            }
                         }
                     }
                     Text("Spin tokens: $tokens (a token gives a spin without waiting)", color = Color.White.copy(alpha = 0.8f), style = MaterialTheme.typography.bodySmall)

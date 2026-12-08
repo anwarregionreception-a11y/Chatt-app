@@ -469,7 +469,25 @@ service cloud.firestore {
                 && request.resource.data.lastSpin == request.time
                 && request.resource.data.claimed == false
                 && getAfter(/databases/$(database)/documents/spinTokens/$(userId)).data.count
-                   == get(/databases/$(database)/documents/spinTokens/$(userId)).data.count - 1));
+                   == get(/databases/$(database)/documents/spinTokens/$(userId)).data.count - 1)
+            // A video ad watched: a spin without waiting (the marker allows one an hour)
+            || (resource.data.claimed == true
+                && request.resource.data.lastSpin == request.time
+                && request.resource.data.claimed == false
+                && getAfter(/databases/$(database)/documents/spinAds/$(userId)).data.at == request.time));
+    }
+
+    // Marker of a spin or Premium wheel play bought with a video ad: one an hour per wheel.
+    match /spinAds/{docId} {
+      allow read: if isSelf(docId.split('_')[0]);
+      allow create: if isSelf(docId.split('_')[0])
+        && (docId.split('_').size() == 1 || docId.split('_')[1] == 'w')
+        && request.resource.data.keys().hasOnly(['at'])
+        && request.resource.data.at == request.time;
+      allow update: if isSelf(docId.split('_')[0])
+        && request.resource.data.keys().hasOnly(['at'])
+        && request.resource.data.at == request.time
+        && request.time >= resource.data.at + duration.value(1, 'h');
     }
 
     // Spin tokens: a spin without waiting 24 hours. Won as a vault / Claw / Basketball prize,
@@ -2290,7 +2308,7 @@ service cloud.firestore {
       return request.resource.data.keys()
              .hasOnly(['vaultId', 'method', 'at', 'claimed', 'kind', 'amount', 'itemId', 'doc'])
         && request.resource.data.vaultId is string
-        && request.resource.data.method in ['coins', 'skeleton', 'diamond']
+        && request.resource.data.method in ['coins', 'skeleton', 'diamond', 'ad']
         && request.resource.data.at == request.time
         && request.resource.data.claimed == false
         && request.resource.data.kind == ''
@@ -2303,7 +2321,10 @@ service cloud.firestore {
 
     // The payment that goes with an opening: the price in coins, or one key.
     function vaultPaymentSeen(userId) {
-      return (request.resource.data.method == 'coins'
+      return (request.resource.data.method == 'ad'
+              && request.resource.data.vaultId.matches('wheel.*')
+              && getAfter(/databases/$(database)/documents/spinAds/$(userId + '_w')).data.at == request.time)
+        || (request.resource.data.method == 'coins'
               && walletTotal(getAfter(/databases/$(database)/documents/wallets/$(userId)).data)
                  == walletTotal(get(/databases/$(database)/documents/wallets/$(userId)).data)
                     - get(/databases/$(database)/documents/vaults/$(request.resource.data.vaultId)).data.price
@@ -2371,6 +2392,7 @@ service cloud.firestore {
     // True when this opening succeeded: coins always do; a key does with the owner's chance.
     function vaultOpened() {
       return resource.data.method == 'coins'
+        || resource.data.method == 'ad'
         || (resource.data.method == 'skeleton'
             && resource.data.at.toMillis() % 100
                < get(/databases/$(database)/documents/vaults/$(resource.data.vaultId)).data.skeletonChance)
