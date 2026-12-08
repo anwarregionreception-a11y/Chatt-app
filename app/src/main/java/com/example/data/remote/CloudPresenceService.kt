@@ -1,5 +1,6 @@
 package com.example.data.remote
 
+import kotlinx.coroutines.flow.Flow
 import com.google.firebase.Timestamp
 import com.google.firebase.firestore.AggregateSource
 import com.google.firebase.firestore.DocumentSnapshot
