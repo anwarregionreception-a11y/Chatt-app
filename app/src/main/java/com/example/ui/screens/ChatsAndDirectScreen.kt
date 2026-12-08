@@ -158,13 +158,15 @@ fun ChatsTab(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
-                                UserAvatar(
-                                    sender.name,
-                                    sender.profileImageUri,
-                                    size = 40.dp,
-                                    authorityCoins = sender.authorityCoins
-                                )
-                                Column(modifier = Modifier.weight(1f)) {
+                                Box(Modifier.clickable { selectedProfileUser = sender }) {
+                                    UserAvatar(
+                                        sender.name,
+                                        sender.profileImageUri,
+                                        size = 40.dp,
+                                        authorityCoins = sender.authorityCoins
+                                    )
+                                }
+                                Column(modifier = Modifier.weight(1f).clickable { selectedProfileUser = sender }) {
                                     Text(sender.name, style = MaterialTheme.typography.titleSmall)
                                     LevelPill(AuthorityEngine.getLevel(sender.authorityCoins))
                                 }

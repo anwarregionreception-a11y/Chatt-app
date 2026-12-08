@@ -171,7 +171,8 @@ fun ProfileDialog(
                                     OnlineGroup(
                                         activity.groupId,
                                         activity.groupName,
-                                        onOpenGroup?.let { go -> { go(activity.groupId) } }
+                                        onOpenGroup?.let { go -> { onDismiss(); go(activity.groupId) } }
+                                            ?: { goTo(Routes.groupChat(activity.groupId)) }
                                     )
                                 }
 
@@ -501,19 +502,37 @@ private fun HeaderCount(value: String, label: String, modifier: Modifier) {
 @Composable
 private fun OnlineGroup(groupId: String, groupName: String, onOpen: (() -> Unit)?) {
     val viewModel = LocalAppViewModel.current
-    val members = rememberLive(groupId) { viewModel.groups.observeGroup(groupId) }.data?.value?.memberCount
+    val group = rememberLive(groupId) { viewModel.groups.observeGroup(groupId) }.data?.value
+    val members = group?.memberCount
+    val me = viewModel.currentUserId.collectAsStateWithLifecycle().value.orEmpty()
+    val myMembership = rememberLive(groupId, me) { viewModel.groups.observeMembership(groupId, me) }.data?.value
+    var cannotEnter by remember { mutableStateOf(false) }
+    if (cannotEnter) {
+        AlertDialog(
+            onDismissRequest = { cannotEnter = false },
+            confirmButton = { TextButton(onClick = { cannotEnter = false }) { Text("OK") } },
+            title = { Text("Private group") },
+            text = { Text("You can't enter into a private group.") }
+        )
+    }
+    val open: (() -> Unit)? = onOpen?.let { go ->
+        {
+            val blocked = group != null && !group.isPublic && myMembership == null && me != AppConstants.OWNER_UID
+            if (blocked) cannotEnter = true else go()
+        }
+    }
     Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
         Text(
             "\uD83D\uDFE2 Online in $groupName" +
                 (if (members != null) "  \uD83D\uDC65 $members" else "") +
-                (if (onOpen != null) "  \u203A" else ""),
+                (if (open != null) "  \u203A" else ""),
             color = Color(0xFFD8FF7A),
             fontWeight = FontWeight.Bold,
             textAlign = TextAlign.Center,
             modifier = Modifier
                 .clip(RoundedCornerShape(50))
                 .background(Color.White.copy(alpha = 0.12f))
-                .then(if (onOpen != null) Modifier.clickable(onClick = onOpen) else Modifier)
+                .then(if (open != null) Modifier.clickable(onClick = open) else Modifier)
                 .padding(horizontal = 16.dp, vertical = 8.dp)
         )
     }

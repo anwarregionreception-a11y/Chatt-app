@@ -20,7 +20,7 @@ android {
     versionName = "1.0.${System.getenv("GITHUB_RUN_NUMBER") ?: "0"}"
     // AdMob App ID: Google's test one until the Owner gives the real one (-PADMOB_APP_ID=...)
     manifestPlaceholders["admobAppId"] = (project.findProperty("ADMOB_APP_ID") as String?)
-      ?: "ca-app-pub-3940256099942544~3347511713"
+      ?: "ca-app-pub-7831188627251300~4552043855"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
