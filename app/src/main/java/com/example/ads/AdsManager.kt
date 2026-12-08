@@ -93,7 +93,7 @@ object AdsManager {
                     }
 
                     override fun onAdFailedToLoad(error: LoadAdError) {
-                        lastError = "AdMob code ${error.code}: ${error.message}"
+                        lastError = "AdMob code ${error.code}: ${error.message.substringBefore(" <")} [${if (config.testMode) "test mode" else "unit " + admobId.takeLast(10)}]"
                         unity()
                     }
                 }
