@@ -929,7 +929,7 @@ fun WheelScreen(id: String, onBack: () -> Unit) {
                             }
                         }) {
                             busy = false
-                            viewModel.showMessage("No video ad could be shown.")
+                            viewModel.showMessage("No video ad could be shown. ${com.example.ads.AdsManager.lastError}")
                         }
                     },
                     onCollectOther = {

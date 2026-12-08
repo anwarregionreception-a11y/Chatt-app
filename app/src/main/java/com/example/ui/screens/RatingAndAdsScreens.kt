@@ -213,7 +213,7 @@ fun AdsTab(
                             com.example.ads.AdsManager.rewarded(a, config) { watched ->
                                 if (!watched) {
                                     busy = false
-                                    viewModel.showMessage("No video ad is available right now. Try again later.")
+                                    viewModel.showMessage("No video ad is available right now. Try again later. ${com.example.ads.AdsManager.lastError}")
                                 } else {
                                     viewModel.runAction(null) { me ->
                                         viewModel.ads.videoWatched(me).also { r ->

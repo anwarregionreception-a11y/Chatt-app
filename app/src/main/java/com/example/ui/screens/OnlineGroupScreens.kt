@@ -3,6 +3,7 @@
 package com.example.ui.screens
 
 import androidx.compose.foundation.clickable
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.border
@@ -60,7 +61,7 @@ import kotlinx.coroutines.delay
 
 /** All public and private groups: the Owner's first, then the biggest. */
 @Composable
-fun OnlineGroupsTab(onOpenGroup: (String) -> Unit, modifier: Modifier = Modifier) {
+fun OnlineGroupsTab(onOpenGroup: (String) -> Unit, modifier: Modifier = Modifier, onOpenInfo: (String) -> Unit = {}) {
     val viewModel = LocalAppViewModel.current
     val myUid by viewModel.currentUserId.collectAsStateWithLifecycle()
     val live = rememberLive(myUid) { viewModel.groups.observeGroups() }
@@ -92,7 +93,9 @@ fun OnlineGroupsTab(onOpenGroup: (String) -> Unit, modifier: Modifier = Modifier
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    BlockBadge(if (group.isPublic) "\uD83E\uDE90" else "\uD83D\uDD12", accent, 56.dp)
+                    Box(Modifier.clip(androidx.compose.foundation.shape.CircleShape).clickable { onOpenInfo(group.id) }) {
+                        BlockBadge(if (group.isPublic) "\uD83E\uDE90" else "\uD83D\uDD12", accent, 56.dp)
+                    }
                     Column(modifier = Modifier.weight(1f)) {
                         Text(group.name, style = MaterialTheme.typography.titleMedium)
                         if (group.description.isNotBlank()) {

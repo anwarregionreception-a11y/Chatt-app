@@ -104,7 +104,7 @@ fun SpinScreen(currentUser: UserEntity, onBack: () -> Unit, onOpenPremium: () ->
                             spinning = true
                             adGate({ doSpin(false, true) }) {
                                 spinning = false
-                                viewModel.showMessage("No video ad could be shown, or a video spin was already used this hour.")
+                                viewModel.showMessage("No video ad could be shown, or a video spin was already used this hour. ${com.example.ads.AdsManager.lastError}")
                             }
                         }
                     }

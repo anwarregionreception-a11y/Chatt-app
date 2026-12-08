@@ -28,7 +28,9 @@ data class CloudGroup(
     /** Coins donated to the group, spent only on its backgrounds. */
     val fund: Long = 0L,
     /** Whether everyone may see who donated. */
-    val fundPublic: Boolean = false
+    val fundPublic: Boolean = false,
+    /** Who sees the list of members online: "public", "supervisor" or "off". */
+    val onlineView: String = "public"
 )
 
 data class GroupPerson(val uid: String, val name: String, val time: Long)
@@ -339,6 +341,7 @@ class CloudGroupService(private val db: FirebaseFirestore = FirebaseFirestore.ge
             memberCount = getLong("memberCount") ?: 0L,
             favoriteCount = getLong("favoriteCount") ?: 0L,
             weather = getString("weather") ?: "simple",
+            onlineView = getString("onlineView") ?: "public",
             bgId = getString("bgId").orEmpty(),
             bgPid = getString("bgPid").orEmpty(),
             bgUntil = timeOf("bgUntil"),

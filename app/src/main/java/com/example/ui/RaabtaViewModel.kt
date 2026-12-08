@@ -98,7 +98,7 @@ class RaabtaViewModel(application: Application) : AndroidViewModel(application) 
     private var syncJob: Job? = null
     private val refreshedPeers = mutableSetOf<String>()
 
-    private val presence = CloudPresenceService()
+    val presence = CloudPresenceService()
     private var lastHeartbeat: Pair<String, Long>? = null
     private val floodGuards = mutableMapOf<String, FloodGuard>()
 

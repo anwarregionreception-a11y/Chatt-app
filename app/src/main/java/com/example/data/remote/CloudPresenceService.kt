@@ -41,6 +41,10 @@ class CloudPresenceService {
             }
         }
 
+    /** Live last-seen time of one user (readable by the Owner, the user and friends). */
+    fun observeLastSeen(uid: String): Flow<Live<Long>> =
+        presence.document(uid).live { it.getTimestamp("lastSeen")?.toDate()?.time ?: 0L }
+
     /** Owner only. Loads totals and the most recently active [limit] users. */
     suspend fun loadDirectory(limit: Long): Result<UserDirectory> = cloudCall {
         withTimeout(CLOUD_TIMEOUT_MS) {

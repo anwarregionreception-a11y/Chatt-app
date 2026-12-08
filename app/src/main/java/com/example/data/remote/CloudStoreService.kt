@@ -205,6 +205,22 @@ class CloudStoreService {
         }
     }
 
+    /** The users who opened the group in the last few minutes (ids only). */
+    suspend fun onlineUserIds(groupId: String): Result<List<String>> = cloudCall {
+        withTimeout(CLOUD_TIMEOUT_MS) {
+            val cutoff = System.currentTimeMillis() - CloudAccountService.ACTIVITY_WINDOW_MS
+            db.collection("activity").whereEqualTo("groupId", groupId).limit(300)
+                .get().await().documents.filter { it.timeOf("at") > cutoff }.map { it.id }
+        }
+    }
+
+    suspend fun setOnlineView(groupId: String, view: String): Result<Unit> = cloudCall {
+        withTimeout(CLOUD_TIMEOUT_MS) {
+            group(groupId).update("onlineView", view).await()
+            Unit
+        }
+    }
+
     // ------------------------------------------------------------ Group settings
 
     suspend fun setWeather(groupId: String, weather: String): Result<Unit> = cloudCall {

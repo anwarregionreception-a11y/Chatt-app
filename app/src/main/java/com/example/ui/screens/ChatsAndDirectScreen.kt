@@ -3,6 +3,8 @@ package com.example.ui.screens
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -65,6 +67,7 @@ fun ChatsTab(
     }
     var search by remember { mutableStateOf("") }
     var showAddFriendDialog by remember { mutableStateOf(false) }
+    var showFriendList by remember { mutableStateOf(false) }
     var selectedProfileUser by remember { mutableStateOf<UserEntity?>(null) }
 
     val acceptedFriendIds = remember(friendRelations, currentUser.id) {
@@ -115,6 +118,12 @@ fun ChatsTab(
                             "ID, name or email", "chat_find"
                         )
                     ) { showAddFriendDialog = true },
+                    ChatEntry(
+                        ShopBlock(
+                            "Friend List", "\uD83D\uDC65", null, Color(0xFF3DDC84),
+                            "${acceptedFriendIds.size} friends", "chat_friendlist"
+                        )
+                    ) { showFriendList = true },
                     if (complaints.isNotEmpty()) {
                         ChatEntry(
                             ShopBlock(
@@ -241,11 +250,13 @@ fun ChatsTab(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
+                                    PresenceDot(friend.id)
                                     Text(
                                         text = friend.name,
                                         style = MaterialTheme.typography.titleMedium,
                                         maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.clickable { selectedProfileUser = friend }
                                     )
                                     LevelPill(level)
                                     RolePill(friend)
@@ -367,6 +378,33 @@ fun ChatsTab(
             },
             confirmButton = {
                 TextButton(onClick = closeDialog) { Text("Done") }
+            }
+        )
+    }
+
+    if (showFriendList) {
+        AlertDialog(
+            onDismissRequest = { showFriendList = false },
+            confirmButton = { TextButton(onClick = { showFriendList = false }) { Text("Close") } },
+            title = { Text("Friend List (${acceptedFriendIds.size})") },
+            text = {
+                Column(
+                    modifier = Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    val all = allUsers.filter { it.id in acceptedFriendIds && it.id != currentUser.id }
+                    if (all.isEmpty()) Text("No friends yet.")
+                    all.forEach { f ->
+                        Row(
+                            Modifier.fillMaxWidth().clickable { showFriendList = false; selectedProfileUser = f },
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            PresenceDot(f.id)
+                            Text(f.name, style = MaterialTheme.typography.titleMedium)
+                        }
+                    }
+                }
             }
         )
     }

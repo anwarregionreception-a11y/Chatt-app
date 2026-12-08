@@ -1,6 +1,8 @@
 package com.example.ui.screens
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -15,6 +17,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.launch
 
 /** The row under the group chat: actions on a person, my inbox, the menu, and the chat box toggle. */
 @Composable
@@ -49,6 +52,18 @@ private fun DockButton(icon: androidx.compose.ui.graphics.vector.ImageVector, la
     IconButton(onClick = onClick) { Icon(icon, contentDescription = label) }
 }
 
+/** Green when the user was seen in the last minutes, gray otherwise. */
+@Composable
+fun PresenceDot(uid: String) {
+    val viewModel = LocalAppViewModel.current
+    val seen = rememberLive(uid) { viewModel.presence.observeLastSeen(uid) }.data ?: 0L
+    val online = System.currentTimeMillis() - seen < com.example.data.remote.CloudPresenceService.ONLINE_WINDOW_MS
+    Box(
+        Modifier.size(10.dp).clip(androidx.compose.foundation.shape.CircleShape)
+            .background(if (online) androidx.compose.ui.graphics.Color(0xFF3DDC84) else androidx.compose.ui.graphics.Color(0xFF8A8F98))
+    )
+}
+
 /** Messages sent to me, read without leaving the group room. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -63,6 +78,46 @@ fun InboxSheet(onDismiss: () -> Unit) {
     }
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Text("Inbox", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(horizontal = 16.dp))
+        val relations by viewModel.friendRelations.collectAsStateWithLifecycle()
+        val friends = remember(relations, users, me) {
+            relations.filter { it.status == "ACCEPTED" }
+                .map { if (it.userA == me) it.userB else it.userA }
+                .mapNotNull { id -> users.firstOrNull { it.id == id } }
+        }
+        var target by remember { mutableStateOf<String?>(null) }
+        var text by remember { mutableStateOf("") }
+        var pickOpen by remember { mutableStateOf(false) }
+        val scope = rememberCoroutineScope()
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Box {
+                OutlinedButton(onClick = { pickOpen = true }, modifier = Modifier.fillMaxWidth()) {
+                    Text("To: " + (friends.firstOrNull { it.id == target }?.name ?: "choose a friend"))
+                }
+                DropdownMenu(expanded = pickOpen, onDismissRequest = { pickOpen = false }) {
+                    if (friends.isEmpty()) DropdownMenuItem(text = { Text("No friends yet") }, onClick = { pickOpen = false })
+                    friends.forEach { f ->
+                        DropdownMenuItem(text = { Text(f.name) }, onClick = { target = f.id; pickOpen = false })
+                    }
+                }
+            }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = text, onValueChange = { text = it.take(2000) },
+                    placeholder = { Text("Write a message") }, modifier = Modifier.weight(1f), maxLines = 3
+                )
+                IconButton(
+                    enabled = target != null && text.isNotBlank(),
+                    onClick = {
+                        val to = target ?: return@IconButton
+                        scope.launch {
+                            viewModel.sendMessage(me, to, text)
+                                .onSuccess { text = ""; viewModel.showMessage("Message sent") }
+                                .onFailure { viewModel.showMessage(it.message ?: "Could not send") }
+                        }
+                    }
+                ) { Icon(Icons.Filled.Send, contentDescription = "Send") }
+            }
+        }
         if (received.isEmpty()) Text("No messages yet.", modifier = Modifier.padding(16.dp))
         LazyColumn(
             modifier = Modifier.fillMaxWidth().heightIn(max = 420.dp),

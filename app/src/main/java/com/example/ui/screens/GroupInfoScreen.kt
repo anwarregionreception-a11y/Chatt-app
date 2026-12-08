@@ -18,6 +18,7 @@ import com.example.data.remote.Live
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.flowOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.clickable
 
 private val WeatherChoices = listOf("simple" to "Simple", "snow" to "Snow", "rain" to "Rain")
 private val WeatherBlocks = listOf(
@@ -61,9 +62,12 @@ fun GroupInfoScreen(
     val supervisors = rememberLive(groupId) { viewModel.moderation.observeSupervisors(groupId) }.data.orEmpty()
     val amSupervisor = supervisors.any { it.uid == me }
     var showMine by remember { mutableStateOf(false) }
+    var showOnline by remember { mutableStateOf(false) }
     var showEdit by remember { mutableStateOf(false) }
     // A donor whose profile is open
     var selected by remember { mutableStateOf<Pair<String, String>?>(null) }
+
+    if (showOnline) OnlineListDialog(groupId) { showOnline = false }
 
     ListPage(title = "Group Info", onBack = onBack) {
         if (groupState.error != null) item { Text(groupState.error, color = MaterialTheme.colorScheme.error) }
@@ -88,7 +92,11 @@ fun GroupInfoScreen(
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
                     GroupNumber("Members", group.memberCount.toString())
                     GroupNumber("Favourites", group.favoriteCount.toString())
-                    GroupNumber("Online", online?.toString() ?: "...")
+                    val canSeeOnline = me == AppConstants.OWNER_UID || manages || group.onlineView == "public" ||
+                        (group.onlineView == "supervisor" && amSupervisor)
+                    Box(Modifier.clickable { if (canSeeOnline) showOnline = true else viewModel.showMessage("The group owner keeps the online list hidden") }) {
+                        GroupNumber("Online", if (canSeeOnline) (online?.toString() ?: "...") + "  \u203A" else "Hidden")
+                    }
                 }
                 HorizontalDivider()
                 Text(
@@ -171,6 +179,20 @@ fun GroupInfoScreen(
         }
 
         if (manages) {
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Who sees the online list", style = MaterialTheme.typography.titleSmall)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf("public" to "Public", "supervisor" to "Supervisors", "off" to "Off").forEach { (key, label) ->
+                            FilterChip(
+                                selected = group.onlineView == key,
+                                onClick = { viewModel.runAction("Online list: $label") { viewModel.store.setOnlineView(group.id, key) } },
+                                label = { Text(label) }
+                            )
+                        }
+                    }
+                }
+            }
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Weather (free)", style = MaterialTheme.typography.titleSmall)
@@ -303,3 +325,24 @@ fun daysLeft(purchase: BgPurchase, now: Long): Long =
 
 /** A block of the group page and what tapping it does. */
 private class GroupEntry(val block: ShopBlock, val open: () -> Unit)
+
+/** The names of the members online in a group. */
+@Composable
+private fun OnlineListDialog(groupId: String, onDismiss: () -> Unit) {
+    val viewModel = LocalAppViewModel.current
+    val ids = rememberLoad(groupId) { viewModel.store.onlineUserIds(groupId) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } },
+        title = { Text("Online (${ids.data?.size ?: "..."})") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (ids.data?.isEmpty() == true) Text("Nobody is online right now.")
+                ids.data.orEmpty().take(40).forEach { uid ->
+                    val card = rememberLive(uid) { viewModel.account.observeCard(uid) }.data
+                    Text("\u25CF " + (card?.name ?: "..."), color = Color(0xFF3DDC84))
+                }
+            }
+        }
+    )
+}

@@ -418,7 +418,8 @@ private fun AuthenticatedNavHost(
                             }
                         )
                         HomeTab.GROUP -> OnlineGroupsTab(
-                            onOpenGroup = { gid -> navController.navigate(Routes.groupChat(gid)) }
+                            onOpenGroup = { gid -> navController.navigate(Routes.groupChat(gid)) },
+                            onOpenInfo = { gid -> navController.navigate(Routes.groupInfo(gid)) }
                         )
                         HomeTab.MENU -> MenuTab(
                             currentUser = user,

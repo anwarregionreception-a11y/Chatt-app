@@ -81,7 +81,7 @@ fun DailyCheckInScreen(onBack: () -> Unit) {
                     else com.example.ads.AdsManager.rewarded(a, adsConfig, checkin = true) { watched ->
                         if (watched) collectNow() else {
                             busy = false
-                            viewModel.showMessage("Video ad is not available right now. Try again in a moment.")
+                            viewModel.showMessage("Video ad is not available right now. Try again in a moment. ${com.example.ads.AdsManager.lastError}")
                         }
                     }
                 },

@@ -36,6 +36,10 @@ object AdsManager {
     private const val TEST_REWARDED = "ca-app-pub-3940256099942544/5224354917"
     private const val TEST_BANNER = "ca-app-pub-3940256099942544/6300978111"
 
+    /** The reason of the last ad that did not load, shown to the user to find the problem. */
+    var lastError: String = ""
+        private set
+
     private var admobStarted = false
     private var unityStarted = false
 
@@ -80,12 +84,18 @@ object AdsManager {
                     override fun onAdLoaded(ad: InterstitialAd) {
                         ad.fullScreenContentCallback = object : FullScreenContentCallback() {
                             override fun onAdDismissedFullScreenContent() = finish()
-                            override fun onAdFailedToShowFullScreenContent(error: AdError) = unity()
+                            override fun onAdFailedToShowFullScreenContent(error: AdError) {
+                                lastError = "AdMob show: ${error.message}"
+                                unity()
+                            }
                         }
                         ad.show(activity)
                     }
 
-                    override fun onAdFailedToLoad(error: LoadAdError) = unity()
+                    override fun onAdFailedToLoad(error: LoadAdError) {
+                        lastError = "AdMob code ${error.code}: ${error.message}"
+                        unity()
+                    }
                 }
             )
         }.onFailure { unity() }
@@ -112,12 +122,18 @@ object AdsManager {
                         var earned = false
                         ad.fullScreenContentCallback = object : FullScreenContentCallback() {
                             override fun onAdDismissedFullScreenContent() = finish(earned)
-                            override fun onAdFailedToShowFullScreenContent(error: AdError) = unity()
+                            override fun onAdFailedToShowFullScreenContent(error: AdError) {
+                                lastError = "AdMob show: ${error.message}"
+                                unity()
+                            }
                         }
                         ad.show(activity) { earned = true }
                     }
 
-                    override fun onAdFailedToLoad(error: LoadAdError) = unity()
+                    override fun onAdFailedToLoad(error: LoadAdError) {
+                        lastError = "AdMob code ${error.code}: ${error.message}"
+                        unity()
+                    }
                 }
             )
         }.onFailure { unity() }
