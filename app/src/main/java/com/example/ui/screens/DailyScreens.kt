@@ -155,7 +155,7 @@ fun DailyAdmin() {
 
 /** Shows a video ad (when ads are on) and then runs [then]; says so when no ad could be shown. */
 @Composable
-fun rememberAdGate(): (onWatched: () -> Unit, onFailed: () -> Unit) -> Unit {
+fun rememberAdGate(strict: Boolean = false): (onWatched: () -> Unit, onFailed: () -> Unit) -> Unit {
     val viewModel = LocalAppViewModel.current
     val config = rememberLive("adsConfig") { viewModel.ads.observeConfig() }.data
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -171,7 +171,7 @@ fun rememberAdGate(): (onWatched: () -> Unit, onFailed: () -> Unit) -> Unit {
     return { watched, failed ->
         val a = activity
         if (a == null || config == null) failed()
-        else if (!config.enabled) watched()
+        else if (!config.enabled) { if (strict) failed() else watched() }
         else com.example.ads.AdsManager.rewarded(a, config, checkin = true) { ok -> if (ok) watched() else failed() }
     }
 }

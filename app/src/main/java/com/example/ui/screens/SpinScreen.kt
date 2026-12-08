@@ -32,7 +32,7 @@ fun SpinScreen(currentUser: UserEntity, onBack: () -> Unit, onOpenPremium: () ->
     val knife = rememberLive(uid) { viewModel.knife.observe(uid) }.data ?: KnifeState()
     val tokens = rememberLive(uid) { viewModel.community.observeSpinTokens(uid) }.data ?: 0L
     val scope = rememberCoroutineScope()
-    val adGate = rememberAdGate()
+    val adGate = rememberAdGate(strict = true)
 
     var spinning by remember { mutableStateOf(false) }
     val rotation = remember { Animatable(0f) }
@@ -104,7 +104,7 @@ fun SpinScreen(currentUser: UserEntity, onBack: () -> Unit, onOpenPremium: () ->
                             spinning = true
                             adGate({ doSpin(false, true) }) {
                                 spinning = false
-                                viewModel.showMessage("No video ad could be shown, or a video spin was already used this hour. ${com.example.ads.AdsManager.lastError}")
+                                viewModel.showMessage("No video ad could be shown (ads must be enabled), or a video spin was already used this hour. ${com.example.ads.AdsManager.lastError}")
                             }
                         }
                     }

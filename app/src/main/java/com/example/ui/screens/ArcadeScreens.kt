@@ -763,7 +763,7 @@ fun WheelScreen(id: String, onBack: () -> Unit) {
     val play = rememberLive(me) { viewModel.vaults.observePlay(me) }.data
     val wallet = rememberLive(me) { viewModel.account.observeWallet(me) }.data
     val scope = rememberCoroutineScope()
-    val adGate = rememberAdGate()
+    val adGate = rememberAdGate(strict = true)
 
     var busy by remember { mutableStateOf(false) }
     var result by remember { mutableStateOf<VaultPlay?>(null) }
