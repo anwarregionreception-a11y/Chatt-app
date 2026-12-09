@@ -635,6 +635,10 @@ private fun GroupMessages(
                 }
                 items(timeline, key = { it.id }) { line ->
                     val message = line.message
+                    if (message == null && line.note.startsWith("VIP ") && line.note.endsWith("appeared in your Group")) {
+                        VipAppeared(line.note)
+                        return@items
+                    }
                     if (message == null) {
                         Text(
                             line.note,

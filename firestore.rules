@@ -1642,14 +1642,23 @@ service cloud.firestore {
       return exists(/databases/$(database)/documents/groups/$(groupId)/supervisors/$(userId));
     }
 
+    // VIP: a donor whose title is permanent or has not run out. A VIP is a Supervisor of every
+    // group they are a member of, with every permission, while the title lasts.
+    function isVipUser(userId) {
+      return exists(/databases/$(database)/documents/donors/$(userId))
+        && (get(/databases/$(database)/documents/donors/$(userId)).data.get('permanent', false) == true
+            || get(/databases/$(database)/documents/donors/$(userId)).data.get('vipUntil', request.time) > request.time);
+    }
+
     function isSupervisor(groupId) {
-      return isSupervisorUser(groupId, request.auth.uid) && isMember(groupId);
+      return (isSupervisorUser(groupId, request.auth.uid) || isVipUser(request.auth.uid)) && isMember(groupId);
     }
 
     function supervisorMay(groupId, permission) {
       return isSupervisor(groupId)
-        && get(/databases/$(database)/documents/groups/$(groupId)/supervisors/$(request.auth.uid))
-             .data.get(permission, false) == true;
+        && (isVipUser(request.auth.uid)
+            || get(/databases/$(database)/documents/groups/$(groupId)/supervisors/$(request.auth.uid))
+                 .data.get(permission, false) == true);
     }
 
     function ordinaryMember(groupId, userId) {
@@ -1942,6 +1951,26 @@ service cloud.firestore {
         && request.resource.data.name is string && request.resource.data.name.size() <= 50
         && request.resource.data.userId is string && request.resource.data.userId.size() <= 20
         && request.resource.data.note is string && request.resource.data.note.size() <= 500
+        && request.resource.data.createdAt == request.time;
+      allow delete: if isSelf(userId) || isOwner();
+    }
+
+    // Donors and the VIP title: everyone reads the leaderboard, only the Owner writes.
+    match /donors/{userId} {
+      allow read: if signedIn();
+      allow write: if isOwner();
+    }
+
+    // A form from a user who wants the VIP title; it goes to the Owner.
+    match /vipApplications/{userId} {
+      allow read: if isSelf(userId) || isOwner();
+      allow create, update: if isSelf(userId)
+        && request.resource.data.keys().hasOnly(['name', 'userId', 'country', 'amount', 'methods', 'createdAt'])
+        && request.resource.data.name is string && request.resource.data.name.size() <= 60
+        && request.resource.data.userId is string && request.resource.data.userId.size() <= 20
+        && request.resource.data.country is string && request.resource.data.country.size() <= 60
+        && request.resource.data.amount is string && request.resource.data.amount.size() <= 40
+        && request.resource.data.methods is string && request.resource.data.methods.size() <= 200
         && request.resource.data.createdAt == request.time;
       allow delete: if isSelf(userId) || isOwner();
     }

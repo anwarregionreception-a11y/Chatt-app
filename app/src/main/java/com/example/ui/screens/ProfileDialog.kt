@@ -382,12 +382,14 @@ private fun ProfileHeader(
                 } else {
                     HeaderCount(level?.toString() ?: "-", "Level", Modifier.weight(1f))
                 }
+                val isVipUser = rememberIsVip(uid)
                 Box(
                     modifier = Modifier
                         .size(156.dp)
                         .clip(CircleShape)
                         .background(Brush.radialGradient(listOf(lerp(accent, Color.White, 0.25f), lerp(InfoPage, accent, 0.5f))))
-                        .border(3.dp, accent, CircleShape)
+                        .border(3.dp, if (isVipUser) VipGold else accent, CircleShape)
+                        .vipShine(isVipUser)
                 ) {
                     // A profile picture takes the ring; the costume shows only without one
                     val ringBytes = if (uid.isNotBlank()) rememberLive(uid) { viewModel.media.observePics(uid) }.data?.profile else null

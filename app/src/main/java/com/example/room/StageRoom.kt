@@ -87,7 +87,7 @@ object StageRoom {
         fun start(time: Long) {
             if (state.value != room || since.value != 0L) return
             since.value = time
-            addNote("$name appeared in the group", time + 1)
+            addNote(appearedText(uid, name), time + 1)
         }
         session = stage.Session(groupId, uid, name) { serverTime ->
             clockOffset = serverTime - System.currentTimeMillis()
@@ -164,7 +164,7 @@ object StageRoom {
                         if (name != null && state.value == room) {
                             names[person.uid] = name
                             // Those already here when I came get no note
-                            if (old != null) addNote("$name appeared in the group", person.since)
+                            if (old != null) addNote(appearedText(person.uid, name), person.since)
                         }
                     }
                 }
@@ -217,4 +217,8 @@ object StageRoom {
     private const val CLOCK_MARGIN_MS = 60_000L
     private const val SERVER_WAIT_MS = 4000L
     private const val MAX_NOTES = 100
+
+    private fun appearedText(uid: String, name: String): String =
+        if (com.example.data.remote.VipDirectory.isVip(uid)) "VIP $name appeared in your Group"
+        else "$name appeared in the group"
 }

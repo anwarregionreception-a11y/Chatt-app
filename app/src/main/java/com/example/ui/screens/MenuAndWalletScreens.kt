@@ -45,6 +45,7 @@ fun MenuTab(
     onOpenAuthorityGuide: () -> Unit,
     onOpenAdminPanel: () -> Unit,
     onOpenFaq: () -> Unit,
+    onOpenDonation: () -> Unit,
     onLogout: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -135,6 +136,10 @@ fun MenuTab(
                 MenuBlock(
                     ShopBlock("Games", "🎮", null, Color(0xFFA24BFF), "Spin and Knife", "menu_games"),
                     onOpenGames
+                ),
+                MenuBlock(
+                    ShopBlock("Donation", "\uD83D\uDC96", null, Color(0xFFFFC83D), "Help and become VIP", "menu_donation"),
+                    onOpenDonation
                 ),
                 MenuBlock(
                     ShopBlock("Support", "🎧", null, Color(0xFF4CD964), "Contact or apply", "menu_support"),

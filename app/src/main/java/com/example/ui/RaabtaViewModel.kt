@@ -84,6 +84,7 @@ class RaabtaViewModel(application: Application) : AndroidViewModel(application) 
     val themes = com.example.data.remote.CloudThemeService()
     val blocks = com.example.data.remote.CloudBlockService()
     val ads = com.example.data.remote.CloudAdsService()
+    val donations = com.example.data.remote.CloudDonationService()
     val vaults = CloudVaultService()
     val gameShop = com.example.data.remote.CloudGameShopService()
     val appConfig = com.example.data.remote.CloudAppConfigService()
@@ -246,6 +247,14 @@ class RaabtaViewModel(application: Application) : AndroidViewModel(application) 
                             chat.removeDelivered(uid, messages.map { it.id })
                         }
                     }
+            }
+            launch {
+                donations.observeDonors().collect { live ->
+                    val now = System.currentTimeMillis()
+                    live.data?.let { list ->
+                        com.example.data.remote.VipDirectory.active.value = list.filter { it.isVip(now) }.map { it.uid }.toSet()
+                    }
+                }
             }
             launch {
                 community.observeSpin(uid).collect { live ->

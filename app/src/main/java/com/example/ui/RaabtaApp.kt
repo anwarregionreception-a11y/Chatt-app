@@ -63,6 +63,7 @@ object Routes {
     const val WHEEL_MACHINE = "wheel/{machineId}"
     const val SUGGESTIONS = "suggestions"
     const val SUPPORT = "support"
+    const val DONATION = "donation"
     const val ACCOUNTS = "accounts"
     const val AUTHORITY_GUIDE = "authority_guide"
     const val ADMIN_PANEL = "admin_panel"
@@ -434,6 +435,7 @@ private fun AuthenticatedNavHost(
                             onOpenGames = { navController.navigate(Routes.GAMES) },
                             onOpenShop = { navController.navigate(Routes.AVATAR) },
                             onOpenSupport = { navController.navigate(Routes.SUPPORT) },
+                            onOpenDonation = { navController.navigate(Routes.DONATION) },
                             onOpenAccounts = { navController.navigate(Routes.ACCOUNTS) },
                             onOpenBuyCoins = { navController.navigate(Routes.TOP_UP) },
                             onOpenAuthorityGuide = { navController.navigate(Routes.AUTHORITY_GUIDE) },
@@ -704,6 +706,9 @@ private fun AuthenticatedNavHost(
             }
         }
 
+        composable(Routes.DONATION) {
+            DonationScreen(onBack = { navController.popBackStack() })
+        }
         composable(Routes.SUPPORT) {
             SupportScreen(
                 onBack = { navController.popBackStack() },

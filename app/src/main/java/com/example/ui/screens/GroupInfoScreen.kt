@@ -60,7 +60,7 @@ fun GroupInfoScreen(
         }
     }
     val supervisors = rememberLive(groupId) { viewModel.moderation.observeSupervisors(groupId) }.data.orEmpty()
-    val amSupervisor = supervisors.any { it.uid == me }
+    val amSupervisor = supervisors.any { it.uid == me } || rememberIsVip(me)
     var showMine by remember { mutableStateOf(false) }
     var showOnline by remember { mutableStateOf(false) }
     var showEdit by remember { mutableStateOf(false) }
