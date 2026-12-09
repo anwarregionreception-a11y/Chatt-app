@@ -63,6 +63,7 @@ fun SupportScreen(onBack: () -> Unit, onOpenChat: (String) -> Unit) {
                 }
             }
             item { VipSupportCard() }
+            item { OwnerTitlesInfo() }
             item {
                 ShopBlocks(
                     StaffRole.entries.map { entry ->

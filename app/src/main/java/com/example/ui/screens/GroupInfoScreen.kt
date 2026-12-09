@@ -60,7 +60,8 @@ fun GroupInfoScreen(
         }
     }
     val supervisors = rememberLive(groupId) { viewModel.moderation.observeSupervisors(groupId) }.data.orEmpty()
-    val amSupervisor = supervisors.any { it.uid == me } || rememberIsVip(me)
+    val rights by com.example.data.remote.TitleDirectory.myRights.collectAsStateWithLifecycle()
+    val amSupervisor = supervisors.any { it.uid == me } || rememberIsVip(me) || "SUPERVISOR_ALL" in rights
     var showMine by remember { mutableStateOf(false) }
     var showOnline by remember { mutableStateOf(false) }
     var showEdit by remember { mutableStateOf(false) }
@@ -92,7 +93,7 @@ fun GroupInfoScreen(
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
                     GroupNumber("Members", group.memberCount.toString())
                     GroupNumber("Favourites", group.favoriteCount.toString())
-                    val canSeeOnline = me == AppConstants.OWNER_UID || manages || group.onlineView == "public" ||
+                    val canSeeOnline = me == AppConstants.OWNER_UID || manages || "SEE_ONLINE" in rights || group.onlineView == "public" ||
                         (group.onlineView == "supervisor" && amSupervisor)
                     Box(Modifier.clickable { if (canSeeOnline) showOnline = true else viewModel.showMessage("The group owner keeps the online list hidden") }) {
                         GroupNumber("Online", if (canSeeOnline) (online?.toString() ?: "...") + "  \u203A" else "Hidden")

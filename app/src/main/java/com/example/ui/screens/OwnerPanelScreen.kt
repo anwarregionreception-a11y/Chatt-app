@@ -141,6 +141,8 @@ fun OwnerPanelScreen(
                 25 -> item { ThemesAdmin() }
                 26 -> item { ArcadeAdmin(Arcade.WHEEL) }
                 27 -> item { DonationAdmin() }
+                28 -> item { RingsAdmin() }
+                29 -> item { TitlesAdmin() }
                 9 -> item {
                 Card(modifier = Modifier.fillMaxWidth()) {
                     Column(
@@ -294,7 +296,9 @@ private val panelSections = listOf(
     PanelSection("Ads", "\uD83D\uDCFA", "AdMob, Unity and task ads", Color(0xFFFFB300)),
     PanelSection("Themes", "\uD83C\uDFA8", "Look of the whole app", Color(0xFF713BFF)),
     PanelSection("Premium Wheel", "\uD83C\uDFA1", "Price and gifts of the luxury wheel", Color(0xFFB8860B)),
-    PanelSection("Donors and VIP", "\uD83D\uDC51", "Donations, VIP title, applications", Color(0xFFFFC83D))
+    PanelSection("Donors and VIP", "\uD83D\uDC51", "Donations, VIP title, applications", Color(0xFFFFC83D)),
+    PanelSection("Animated Rings", "\uD83D\uDCAB", "25 rings for the Info picture", Color(0xFFE5173F)),
+    PanelSection("Titles", "\uD83C\uDFF7\uFE0F", "Make titles, benefits and rights", Color(0xFF00B35A))
 )
 
 @Composable

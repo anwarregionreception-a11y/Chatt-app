@@ -307,3 +307,49 @@ fun DonationAdmin() {
         }
     }
 }
+
+/** "VIP" in gold that keeps shining, shown next to the person's title. */
+@Composable
+fun VipTag() {
+    val t by rememberInfiniteTransition(label = "vipTag").animateFloat(
+        0f, 1f, infiniteRepeatable(tween(1400, easing = LinearEasing), RepeatMode.Reverse), label = "shine"
+    )
+    Text(
+        "VIP",
+        fontWeight = FontWeight.ExtraBold,
+        fontSize = (15f + 2f * t).sp,
+        style = androidx.compose.ui.text.TextStyle(
+            brush = Brush.horizontalGradient(
+                listOf(VipGoldDark, VipGold, Color.White.copy(alpha = 0.6f + 0.4f * t), VipGold, VipGoldDark)
+            ),
+            shadow = androidx.compose.ui.graphics.Shadow(VipGold.copy(alpha = 0.5f + 0.4f * t), blurRadius = 10f + 8f * t)
+        )
+    )
+}
+
+@Composable
+fun hasTitleRight(uid: String, right: String): Boolean {
+    val holders by com.example.data.remote.TitleDirectory.holders.collectAsStateWithLifecycle()
+    return holders[uid]?.rights?.contains(right) == true
+}
+
+/** The titles the Owner made that this person holds. */
+@Composable
+fun TitleLabels(uid: String) {
+    val holders by com.example.data.remote.TitleDirectory.holders.collectAsStateWithLifecycle()
+    val titles by com.example.data.remote.TitleDirectory.titles.collectAsStateWithLifecycle()
+    val mine = holders[uid]?.titleIds.orEmpty().mapNotNull { titles[it] }
+    if (mine.isEmpty()) return
+    Row(
+        Modifier.padding(top = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)
+    ) {
+        mine.forEach { t ->
+            val color = runCatching { Color(("FF" + t.colorHex).toLong(16)) }.getOrDefault(VipGold)
+            Text(
+                (t.emoji + " " + t.name).trim(), color = color, fontWeight = FontWeight.Bold,
+                style = MaterialTheme.typography.labelLarge
+            )
+        }
+    }
+}

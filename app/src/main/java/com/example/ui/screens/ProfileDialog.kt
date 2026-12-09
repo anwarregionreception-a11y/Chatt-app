@@ -83,7 +83,8 @@ fun ProfileDialog(
     val viewModel = LocalAppViewModel.current
     val openRoute = LocalOpenRoute.current
     val myUid by viewModel.currentUserId.collectAsStateWithLifecycle()
-    val myRole by viewModel.myRole.collectAsStateWithLifecycle()
+    val myRoles by viewModel.myRoles.collectAsStateWithLifecycle()
+    val myRights by com.example.data.remote.TitleDirectory.myRights.collectAsStateWithLifecycle()
     val settings by viewModel.mySettings.collectAsStateWithLifecycle()
     val toast by viewModel.toastMessage.collectAsStateWithLifecycle()
 
@@ -97,7 +98,8 @@ fun ProfileDialog(
 
     val isSelf = uid == myUid
     val amOwner = myUid == AppConstants.OWNER_UID
-    val targetRole = staff.firstOrNull { it.uid == uid }?.role
+    val targetRoles = staff.filter { it.uid == uid }.map { it.role }
+    val targetRole = targetRoles.firstOrNull()
     var showReport by remember { mutableStateOf(false) }
     var allGifts by remember(uid) { mutableStateOf(false) }
     // Kept here so that coming back from all gifts returns to the same place
@@ -153,7 +155,7 @@ fun ProfileDialog(
                                 name = card?.name ?: fallbackName,
                                 card = card,
                                 isSelf = isSelf,
-                                badge = if (uid == AppConstants.OWNER_UID) "OWNER" else targetRole?.title?.uppercase(),
+                                badge = if (uid == AppConstants.OWNER_UID) "OWNER" else targetRoles.joinToString(" • ") { it.title.uppercase() }.ifBlank { null },
                                 giftCount = gifts.data?.size,
                                 onGifts = { if (!gifts.data.isNullOrEmpty()) allGifts = true },
                                 onTopUp = { goTo(Routes.TOP_UP) }
@@ -220,14 +222,14 @@ fun ProfileDialog(
                                 }
 
                                 if (card != null && !isSelf) {
-                                    if (myRole == StaffRole.COP) {
+                                    if (StaffRole.COP in myRoles || "COP_REPORTS" in myRights) {
                                         OutlinedButton(
                                             onClick = { showReport = true },
                                             modifier = Modifier.fillMaxWidth()
                                         ) { Text("Report to Owner (Cop)") }
                                     }
                                     if (group != null && uid != AppConstants.OWNER_UID &&
-                                        (myRole == StaffRole.MODERATOR || amOwner)
+                                        (StaffRole.MODERATOR in myRoles || "CHAT_BAN" in myRights || amOwner)
                                     ) {
                                         ModeratorActions(uid, group.groupId)
                                     }
@@ -269,9 +271,13 @@ fun ProfileDialog(
                                             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                                 StaffRole.entries.forEach { role ->
                                                     FilterChip(
-                                                        selected = targetRole == role,
+                                                        selected = role in targetRoles,
                                                         onClick = {
-                                                            viewModel.runAction("${card.name} is now ${role.title}") {
+                                                            if (role in targetRoles) {
+                                                                viewModel.runAction("${role.title} removed") {
+                                                                    viewModel.community.removeRole(uid, role)
+                                                                }
+                                                            } else viewModel.runAction("${card.name} is now ${role.title}") {
                                                                 viewModel.community.appoint(uid, card.name, role)
                                                             }
                                                         },
@@ -383,13 +389,15 @@ private fun ProfileHeader(
                     HeaderCount(level?.toString() ?: "-", "Level", Modifier.weight(1f))
                 }
                 val isVipUser = rememberIsVip(uid)
+                val ownRing = com.example.data.remote.RingDirectory.rings.collectAsStateWithLifecycle().value[uid]
                 Box(
                     modifier = Modifier
                         .size(156.dp)
                         .clip(CircleShape)
                         .background(Brush.radialGradient(listOf(lerp(accent, Color.White, 0.25f), lerp(InfoPage, accent, 0.5f))))
-                        .border(3.dp, if (isVipUser) VipGold else accent, CircleShape)
-                        .vipShine(isVipUser)
+                        .border(3.dp, if (ownRing != null) (RingStyles.of(ownRing)?.main ?: accent) else if (isVipUser) VipGold else accent, CircleShape)
+                        .animatedRing(ownRing)
+                        .vipShine(isVipUser && ownRing == null)
                 ) {
                     // A profile picture takes the ring; the costume shows only without one
                     val ringBytes = if (uid.isNotBlank()) rememberLive(uid) { viewModel.media.observePics(uid) }.data?.profile else null
@@ -451,7 +459,7 @@ private fun ProfileHeader(
                 textAlign = TextAlign.Center,
                 modifier = Modifier.weight(1f, fill = false)
             )
-            if (uid.isNotBlank() && rememberVerified(uid)) VerifiedBadge(22.dp)
+            if (uid.isNotBlank() && (rememberVerified(uid) || hasTitleRight(uid, "VERIFIED_BADGE"))) VerifiedBadge(22.dp)
         }
         Row(
             modifier = Modifier.padding(top = 4.dp),
@@ -462,7 +470,9 @@ private fun ProfileHeader(
             if (badge != null) {
                 Text(badge, style = MaterialTheme.typography.labelLarge, color = InfoGold, fontWeight = FontWeight.Bold)
             }
+            if (rememberIsVip(uid)) VipTag()
         }
+        TitleLabels(uid)
         if (card != null) {
             if (card.bio.isNotBlank()) {
                 Text(

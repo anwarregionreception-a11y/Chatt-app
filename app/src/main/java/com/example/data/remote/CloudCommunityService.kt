@@ -99,14 +99,21 @@ class CloudCommunityService {
 
     // --- Staff ---
 
+    @Suppress("UNCHECKED_CAST")
+    private fun DocumentSnapshot.roles(): List<StaffRole> =
+        ((get("roles") as? List<String>).orEmpty() + listOfNotNull(getString("role")))
+            .distinct().mapNotNull { StaffRole.from(it) }
+
+    /** One entry for each title a person holds (a person can hold several). */
     fun observeStaff(): Flow<Live<List<StaffMember>>> =
         db.collection("staff").live { snapshot ->
-            snapshot.documents.mapNotNull { doc ->
-                StaffRole.from(doc.getString("role"))?.let {
-                    StaffMember(doc.id, doc.getString("name").orEmpty(), it)
-                }
+            snapshot.documents.flatMap { doc ->
+                doc.roles().map { StaffMember(doc.id, doc.getString("name").orEmpty(), it) }
             }.sortedBy { it.name.lowercase() }
         }
+
+    fun observeOwnRoles(uid: String): Flow<Live<Set<StaffRole>>> =
+        db.collection("staff").document(uid).live { it.roles().toSet() }
 
     fun observeOwnRole(uid: String): Flow<Live<Maybe<StaffRole>>> =
         db.collection("staff").document(uid).live { Maybe(StaffRole.from(it.getString("role"))) }
@@ -116,9 +123,27 @@ class CloudCommunityService {
         db.runBatch { batch ->
             batch.set(
                 db.collection("staff").document(uid),
-                mapOf("name" to name, "role" to role.name, "appointedAt" to FieldValue.serverTimestamp())
+                mapOf(
+                    "name" to name, "role" to role.name,
+                    "roles" to FieldValue.arrayUnion(role.name),
+                    "appointedAt" to FieldValue.serverTimestamp()
+                ),
+                SetOptions.merge()
             )
             batch.delete(db.collection("staffApplications").document(uid))
+        }.await()
+        Unit
+    }
+
+    /** Owner only: takes one title away and keeps the others. */
+    suspend fun removeRole(uid: String, role: StaffRole): Result<Unit> = timed {
+        val ref = db.collection("staff").document(uid)
+        db.runTransaction { tx ->
+            val doc = tx.get(ref)
+            val left = doc.roles().filter { it != role }
+            if (left.isEmpty()) tx.delete(ref)
+            else tx.update(ref, mapOf("role" to left.first().name, "roles" to left.map { it.name }))
+            null
         }.await()
         Unit
     }

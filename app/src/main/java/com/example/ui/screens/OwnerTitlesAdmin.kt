@@ -1,0 +1,214 @@
+package com.example.ui.screens
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.data.local.AppConstants
+import com.example.data.remote.AppTitle
+import com.example.data.remote.TitleDirectory
+import com.example.data.remote.TitleRight
+import kotlinx.coroutines.launch
+
+/** Owner panel: give any of the 25 animated rings to anyone, the Owner included. */
+@Composable
+fun RingsAdmin() {
+    val viewModel = LocalAppViewModel.current
+    val me = viewModel.currentUserId.collectAsStateWithLifecycle().value.orEmpty()
+    val rings by com.example.data.remote.RingDirectory.rings.collectAsStateWithLifecycle()
+    var userIdText by remember { mutableStateOf("") }
+    var targetUid by remember { mutableStateOf(me) }
+    var targetLabel by remember { mutableStateOf("Me") }
+    val scope = rememberCoroutineScope()
+
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text("Animated rings", style = MaterialTheme.typography.titleLarge)
+        Text(
+            "Choose who gets the ring (yourself or another User ID), then tap a ring. The ring shows round their Info picture. " +
+                "A ring you give replaces the gold VIP ring.",
+            style = MaterialTheme.typography.bodySmall
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            OutlinedTextField(
+                userIdText, { userIdText = it.trim() }, label = { Text("User ID") }, singleLine = true,
+                modifier = Modifier.weight(1f)
+            )
+            Button(onClick = {
+                val id = userIdText
+                if (id.isBlank()) return@Button
+                scope.launch {
+                    val rec = viewModel.account.findUserId(id).getOrNull()
+                    if (rec == null) viewModel.showMessage("No user with this ID")
+                    else { targetUid = rec.uid; targetLabel = id; viewModel.showMessage("Now choosing for $id") }
+                }
+            }) { Text("Select") }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = { targetUid = me; targetLabel = "Me" }) { Text("For me") }
+            OutlinedButton(onClick = {
+                viewModel.runAction("Ring removed") { viewModel.titles.setRing(targetUid, 0) }
+            }) { Text("Remove ring") }
+        }
+        Text(
+            "Choosing for: $targetLabel   (current ring: ${rings[targetUid]?.let { "#$it" } ?: "none"})",
+            fontWeight = FontWeight.Bold
+        )
+        LazyVerticalGrid(
+            columns = GridCells.Fixed(5),
+            modifier = Modifier.fillMaxWidth().heightIn(max = 560.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+            userScrollEnabled = false
+        ) {
+            items(RingStyles.all, key = { it.id }) { style ->
+                Column(
+                    Modifier.clickable {
+                        viewModel.runAction("Ring ${style.id} given") { viewModel.titles.setRing(targetUid, style.id) }
+                    },
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    RingPreview(style.id, 52.dp)
+                    Text("${style.id}", style = MaterialTheme.typography.labelSmall)
+                }
+            }
+        }
+        Text(RingStyles.all.joinToString("  ") { "${it.id} ${it.name}" }, style = MaterialTheme.typography.labelSmall)
+    }
+}
+
+/** Owner panel: make titles with benefits and rights, and give them to people. */
+@Composable
+fun TitlesAdmin() {
+    val viewModel = LocalAppViewModel.current
+    val titles by TitleDirectory.titles.collectAsStateWithLifecycle()
+    var editId by remember { mutableStateOf("") }
+    var name by remember { mutableStateOf("") }
+    var emoji by remember { mutableStateOf("") }
+    var color by remember { mutableStateOf("FFC83D") }
+    var benefits by remember { mutableStateOf("") }
+    var rights by remember { mutableStateOf(setOf<String>()) }
+    var userIdText by remember { mutableStateOf("") }
+    val scope = rememberCoroutineScope()
+
+    fun clear() { editId = ""; name = ""; emoji = ""; color = "FFC83D"; benefits = ""; rights = emptySet() }
+
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text("Titles", style = MaterialTheme.typography.titleLarge)
+        Text(
+            "Make a title: its name, what it gives, and which rights its holder has. " +
+                "Staff titles (Moderator, Cop, Mentor) are given from a person's Info page; a person can hold several titles.",
+            style = MaterialTheme.typography.bodySmall
+        )
+        OutlinedTextField(name, { name = it.take(30) }, label = { Text("Title name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(emoji, { emoji = it.take(4) }, label = { Text("Emoji") }, singleLine = true, modifier = Modifier.weight(1f))
+            OutlinedTextField(color, { color = it.filter { c -> c.isLetterOrDigit() }.take(6).uppercase() }, label = { Text("Colour (hex)") }, singleLine = true, modifier = Modifier.weight(1f))
+        }
+        OutlinedTextField(benefits, { benefits = it.take(800) }, label = { Text("Benefits (shown in Support)") }, minLines = 3, modifier = Modifier.fillMaxWidth())
+        Text("Rights", style = MaterialTheme.typography.titleMedium)
+        TitleRight.entries.forEach { r ->
+            Row(
+                Modifier.fillMaxWidth().clickable {
+                    rights = if (r.name in rights) rights - r.name else rights + r.name
+                },
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Checkbox(checked = r.name in rights, onCheckedChange = { on -> rights = if (on) rights + r.name else rights - r.name })
+                Column {
+                    Text(r.label, fontWeight = FontWeight.Bold)
+                    Text(r.detail, style = MaterialTheme.typography.bodySmall)
+                }
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(
+                onClick = {
+                    val t = AppTitle(editId, name, emoji, color, benefits, rights.toList())
+                    viewModel.runAction(if (editId.isBlank()) "Title created" else "Title saved") { viewModel.titles.saveTitle(t) }
+                    clear()
+                },
+                enabled = name.isNotBlank(), modifier = Modifier.weight(1f)
+            ) { Text(if (editId.isBlank()) "Create title" else "Save changes") }
+            if (editId.isNotBlank()) OutlinedButton(onClick = { clear() }) { Text("Cancel") }
+        }
+
+        Text("Your titles (${titles.size})", style = MaterialTheme.typography.titleMedium)
+        titles.values.sortedBy { it.name.lowercase() }.forEach { t ->
+            val c = runCatching { Color(("FF" + t.colorHex).toLong(16)) }.getOrDefault(VipGold)
+            SectionCard(accent = c) {
+                Text((t.emoji + " " + t.name).trim(), color = c, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
+                if (t.benefits.isNotBlank()) Text(t.benefits, style = MaterialTheme.typography.bodySmall)
+                Text(
+                    "Rights: " + (t.rights.mapNotNull { TitleRight.from(it)?.label }.joinToString(", ").ifBlank { "none" }),
+                    style = MaterialTheme.typography.labelSmall
+                )
+                Row {
+                    TextButton(onClick = {
+                        editId = t.id; name = t.name; emoji = t.emoji; color = t.colorHex; benefits = t.benefits; rights = t.rights.toSet()
+                    }) { Text("Edit") }
+                    TextButton(onClick = { viewModel.runAction("Title deleted") { viewModel.titles.deleteTitle(t.id) } }) { Text("Delete") }
+                }
+            }
+        }
+
+        Text("Give titles to a person", style = MaterialTheme.typography.titleMedium)
+        OutlinedTextField(userIdText, { userIdText = it.trim() }, label = { Text("User ID") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+        var holderUid by remember { mutableStateOf<String?>(null) }
+        var holderName by remember { mutableStateOf("") }
+        val holders by TitleDirectory.holders.collectAsStateWithLifecycle()
+        Button(onClick = {
+            val id = userIdText
+            if (id.isBlank()) return@Button
+            scope.launch {
+                val rec = viewModel.account.findUserId(id).getOrNull()
+                if (rec == null) { viewModel.showMessage("No user with this ID"); return@launch }
+                holderUid = rec.uid
+                holderName = viewModel.account.loadCard(rec.uid).getOrNull()?.name ?: id
+            }
+        }) { Text("Find person") }
+        holderUid?.let { uid ->
+            Text("Titles of $holderName", fontWeight = FontWeight.Bold)
+            val mine = holders[uid]?.titleIds.orEmpty()
+            titles.values.sortedBy { it.name.lowercase() }.forEach { t ->
+                FilterChip(
+                    selected = t.id in mine,
+                    onClick = {
+                        val next = if (t.id in mine) mine - t.id else mine + t.id
+                        viewModel.runAction("Titles updated") { viewModel.titles.setHolderTitles(uid, holderName, next) }
+                    },
+                    label = { Text((t.emoji + " " + t.name).trim()) }
+                )
+            }
+            if (titles.isEmpty()) Text("Create a title first.", style = MaterialTheme.typography.bodySmall)
+        }
+    }
+}
+
+/** Support: what each Owner-made title gives. */
+@Composable
+fun OwnerTitlesInfo() {
+    val titles by TitleDirectory.titles.collectAsStateWithLifecycle()
+    if (titles.isEmpty()) return
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        titles.values.sortedBy { it.name.lowercase() }.forEach { t ->
+            val c = runCatching { Color(("FF" + t.colorHex).toLong(16)) }.getOrDefault(VipGold)
+            SectionCard(accent = c) {
+                Text((t.emoji + " " + t.name).trim(), color = c, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleLarge)
+                if (t.benefits.isNotBlank()) Text(t.benefits, style = MaterialTheme.typography.bodyMedium)
+                val rightsText = t.rights.mapNotNull { TitleRight.from(it)?.detail }
+                if (rightsText.isNotEmpty()) Text("Rights: " + rightsText.joinToString("; "), style = MaterialTheme.typography.bodySmall)
+                Text("Given by the Owner.", style = MaterialTheme.typography.labelSmall)
+            }
+        }
+    }
+}

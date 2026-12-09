@@ -30,6 +30,8 @@ import com.example.data.remote.PrivateSettings
 import com.example.data.remote.PublicProfile
 import com.example.data.remote.StaffMember
 import com.example.data.remote.StaffRole
+import com.example.data.remote.TitleDirectory
+import com.example.data.remote.RingDirectory
 import com.example.data.remote.readableCloudError
 import com.example.data.remote.searchKeywords
 import com.example.domain.FloodDecision
@@ -85,6 +87,7 @@ class RaabtaViewModel(application: Application) : AndroidViewModel(application) 
     val blocks = com.example.data.remote.CloudBlockService()
     val ads = com.example.data.remote.CloudAdsService()
     val donations = com.example.data.remote.CloudDonationService()
+    val titles = com.example.data.remote.CloudTitleService()
     val vaults = CloudVaultService()
     val gameShop = com.example.data.remote.CloudGameShopService()
     val appConfig = com.example.data.remote.CloudAppConfigService()
@@ -127,6 +130,8 @@ class RaabtaViewModel(application: Application) : AndroidViewModel(application) 
 
     private val _myRole = MutableStateFlow<StaffRole?>(null)
     val myRole: StateFlow<StaffRole?> = _myRole.asStateFlow()
+    private val _myRoles = MutableStateFlow<Set<StaffRole>>(emptySet())
+    val myRoles: StateFlow<Set<StaffRole>> = _myRoles.asStateFlow()
 
     private val _myBan = MutableStateFlow<ChatBan?>(null)
     val myBan: StateFlow<ChatBan?> = _myBan.asStateFlow()
@@ -205,6 +210,7 @@ class RaabtaViewModel(application: Application) : AndroidViewModel(application) 
         _myUserId.value = null
         _mySettings.value = null
         _myRole.value = null
+        _myRoles.value = emptySet()
         _myBan.value = null
         _ownerPanel.value = OwnerPanelState()
         ownerListLimit = OWNER_PAGE_SIZE
@@ -278,7 +284,21 @@ class RaabtaViewModel(application: Application) : AndroidViewModel(application) 
                     notices.edit().putStringSet(key, ids).apply()
                 }
             }
-            launch { community.observeOwnRole(uid).collect { _myRole.value = it.data?.value } }
+            launch {
+                community.observeOwnRoles(uid).collect { live ->
+                    live.data?.let { _myRoles.value = it; _myRole.value = it.firstOrNull() }
+                }
+            }
+            launch { titles.observeTitles().collect { l -> l.data?.let { TitleDirectory.titles.value = it.associateBy { t -> t.id } } } }
+            launch {
+                titles.observeHolders().collect { l ->
+                    l.data?.let {
+                        TitleDirectory.holders.value = it.associateBy { h -> h.uid }
+                        TitleDirectory.myRights.value = it.firstOrNull { h -> h.uid == uid }?.rights?.toSet().orEmpty()
+                    }
+                }
+            }
+            launch { titles.observeRings().collect { l -> l.data?.let { RingDirectory.rings.value = it } } }
             launch { community.observeBan(uid).collect { _myBan.value = it.data } }
             launch {
                 community.observeAnnouncements(1).collect { live ->

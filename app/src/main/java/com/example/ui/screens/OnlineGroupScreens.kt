@@ -211,7 +211,9 @@ fun OnlineGroupScreen(
     val membership = rememberLive(groupId, myUid) { viewModel.groups.observeMembership(groupId, myUid) }.data
     val member = membership?.value
     val isAppOwner = myUid == AppConstants.OWNER_UID
-    val isModerator = myRole == StaffRole.MODERATOR
+    val myRoles by viewModel.myRoles.collectAsStateWithLifecycle()
+    val myRights by com.example.data.remote.TitleDirectory.myRights.collectAsStateWithLifecycle()
+    val isModerator = StaffRole.MODERATOR in myRoles || "CHAT_BAN" in myRights
     val manages = group?.ownerUid == myUid || isAppOwner
 
     var showMembers by remember { mutableStateOf(false) }
@@ -291,7 +293,7 @@ fun OnlineGroupScreen(
                     group = group,
                     memberName = member?.name,
                     isStaff = isAppOwner || isModerator,
-                    canDelete = isAppOwner || isModerator || myRole == StaffRole.COP,
+                    canDelete = isAppOwner || isModerator || StaffRole.COP in myRoles || "DELETE_MESSAGES" in myRights,
                     supervisors = supervisors,
                     roomView = roomView,
                     scene = scene,

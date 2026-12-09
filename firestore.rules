@@ -15,9 +15,21 @@ service cloud.firestore {
       return request.auth != null && request.auth.uid == 'AT0ZQHRqVIaSMHP2a8PYfU8MT7A2';
     }
 
+    // A person can hold several titles at once: `role` is the first, `roles` lists them all.
     function hasStaffRole(role) {
       return exists(/databases/$(database)/documents/staff/$(request.auth.uid))
-        && get(/databases/$(database)/documents/staff/$(request.auth.uid)).data.role == role;
+        && (get(/databases/$(database)/documents/staff/$(request.auth.uid)).data.role == role
+            || role in get(/databases/$(database)/documents/staff/$(request.auth.uid)).data.get('roles', []));
+    }
+
+    // A right given by an Owner-made title (the holder record lists the sum of their rights).
+    function hasRight(right) {
+      return exists(/databases/$(database)/documents/titleHolders/$(request.auth.uid))
+        && right in get(/databases/$(database)/documents/titleHolders/$(request.auth.uid)).data.get('rights', []);
+    }
+
+    function isModeratorLike() {
+      return hasStaffRole('MODERATOR') || hasRight('CHAT_BAN');
     }
 
     function isStaffMember(userId) {
@@ -1404,7 +1416,7 @@ service cloud.firestore {
 
       match /members/{memberId} {
         allow read: if signedIn()
-          && (isMember(groupId) || isOwner() || hasStaffRole('MODERATOR')
+          && (isMember(groupId) || isOwner() || isModeratorLike()
               || request.auth.uid == memberId);
         allow create: if signedIn()
           && request.resource.data.keys().hasOnly(['name', 'joinedAt'])
@@ -1519,7 +1531,7 @@ service cloud.firestore {
 
       match /messages/{messageId} {
         allow read: if signedIn()
-          && (isOwner() || hasStaffRole('MODERATOR')
+          && (isOwner() || isModeratorLike()
               || (isMember(groupId) && !isKicked(groupId) && !shutOut(groupId)));
         allow create: if signedIn()
           && request.resource.data.keys().hasOnly(['senderId', 'senderName', 'text', 'sentAt', 'toId'])
@@ -1539,16 +1551,16 @@ service cloud.firestore {
           && !chatMuted(groupId)
           && !shutOut(groupId);
         allow delete: if signedIn()
-          && (isOwner() || hasStaffRole('MODERATOR') || hasStaffRole('COP'));
+          && (isOwner() || isModeratorLike() || hasStaffRole('COP') || hasRight('DELETE_MESSAGES'));
       }
 
       // Moderator kick: at most two hours.
       match /kicks/{memberId} {
         allow read: if signedIn()
-          && (request.auth.uid == memberId || isOwner() || hasStaffRole('MODERATOR'));
+          && (request.auth.uid == memberId || isOwner() || isModeratorLike());
         allow create, update: if isOwner()
           || (signedIn()
-              && hasStaffRole('MODERATOR')
+              && isModeratorLike()
               && memberId != 'AT0ZQHRqVIaSMHP2a8PYfU8MT7A2'
               && request.resource.data.keys().hasOnly(['until', 'by'])
               && request.resource.data.by == request.auth.uid
@@ -1650,13 +1662,18 @@ service cloud.firestore {
             || get(/databases/$(database)/documents/donors/$(userId)).data.get('vipUntil', request.time) > request.time);
     }
 
+    // Supervisor of every group they are in: a VIP, or a holder of the SUPERVISOR_ALL right.
+    function isEverywhereSupervisor() {
+      return isVipUser(request.auth.uid) || hasRight('SUPERVISOR_ALL');
+    }
+
     function isSupervisor(groupId) {
-      return (isSupervisorUser(groupId, request.auth.uid) || isVipUser(request.auth.uid)) && isMember(groupId);
+      return (isSupervisorUser(groupId, request.auth.uid) || isEverywhereSupervisor()) && isMember(groupId);
     }
 
     function supervisorMay(groupId, permission) {
       return isSupervisor(groupId)
-        && (isVipUser(request.auth.uid)
+        && (isEverywhereSupervisor()
             || get(/databases/$(database)/documents/groups/$(groupId)/supervisors/$(request.auth.uid))
                  .data.get(permission, false) == true);
     }
@@ -1955,6 +1972,22 @@ service cloud.firestore {
       allow delete: if isSelf(userId) || isOwner();
     }
 
+    // Animated Info rings (1 to 25): the Owner gives them, everyone sees them.
+    match /rings/{userId} {
+      allow read: if signedIn();
+      allow write: if isOwner();
+    }
+
+    // Titles the Owner makes (name, benefits, rights) and who holds them.
+    match /titles/{titleId} {
+      allow read: if signedIn();
+      allow write: if isOwner();
+    }
+    match /titleHolders/{userId} {
+      allow read: if signedIn();
+      allow write: if isOwner();
+    }
+
     // Donors and the VIP title: everyone reads the leaderboard, only the Owner writes.
     match /donors/{userId} {
       allow read: if signedIn();
@@ -1993,7 +2026,7 @@ service cloud.firestore {
     // Cop reports go to the Owner only.
     match /reports/{reportId} {
       allow create: if signedIn()
-        && hasStaffRole('COP')
+        && (hasStaffRole('COP') || hasRight('COP_REPORTS'))
         && request.resource.data.keys().hasOnly(
              ['copUid', 'copName', 'targetUid', 'targetName', 'targetUserId', 'reason', 'createdAt'])
         && request.resource.data.copUid == request.auth.uid
@@ -2007,10 +2040,10 @@ service cloud.firestore {
 
     // Moderators can ban from group chat for at most two hours, after a kick.
     match /bans/{userId} {
-      allow read: if isSelf(userId) || isOwner() || (signedIn() && hasStaffRole('MODERATOR'));
+      allow read: if isSelf(userId) || isOwner() || (signedIn() && isModeratorLike());
       allow write: if isOwner();
       allow create, update: if signedIn()
-        && hasStaffRole('MODERATOR')
+        && isModeratorLike()
         && userId != 'AT0ZQHRqVIaSMHP2a8PYfU8MT7A2'
         && (resource == null || resource.data.until <= request.time)
         && request.resource.data.keys().hasOnly(['until', 'allChat', 'by', 'groupId'])
@@ -2243,7 +2276,7 @@ service cloud.firestore {
     match /adminLog/{logId} {
       allow read: if isOwner();
       allow create: if signedIn()
-        && (isOwner() || hasStaffRole('MODERATOR') || hasStaffRole('COP'))
+        && (isOwner() || isModeratorLike() || hasStaffRole('COP'))
         && request.resource.data.by == request.auth.uid
         && request.resource.data.keys().hasOnly(['by', 'byName', 'action', 'target', 'targetName', 'detail', 'at'])
         && request.resource.data.at == request.time;
