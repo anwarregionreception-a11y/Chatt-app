@@ -29,6 +29,9 @@ import com.example.ui.components.LevelPill
 import com.example.ui.components.RolePill
 import com.example.ui.components.UserAvatar
 import androidx.compose.foundation.border
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.unit.sp
 
 @Composable
 fun MenuTab(
@@ -55,134 +58,124 @@ fun MenuTab(
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp),
+        contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 6.dp, bottom = 20.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
+        // Header: avatar in a gold ring, name, ID, level and role, the wallet and the security shield
         item {
-            Card(
-                shape = RoundedCornerShape(22.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+            Column(
+                Modifier.fillMaxWidth().glassBackground(Galaxy.Purple, 0.22f, 30.dp).padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Column(
-                    modifier = Modifier.padding(18.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                    Box(Modifier.border(2.dp, Galaxy.gold, CircleShape).padding(3.dp)) {
+                        UserAvatar(currentUser.name, currentUser.profileImageUri, size = 66.dp, authorityCoins = currentUser.authorityCoins)
+                        Box(Modifier.align(Alignment.BottomEnd).size(14.dp).clip(CircleShape).background(Galaxy.Online).border(2.dp, Galaxy.Navy, CircleShape))
+                    }
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Text(currentUser.name, color = Galaxy.Text, fontWeight = FontWeight.Bold, fontSize = 22.sp, maxLines = 1)
+                        Text(
+                            text = if (userId.isBlank()) "User ID: create it in My Profile" else "User ID: $userId",
+                            color = Galaxy.Muted, fontSize = 13.sp, maxLines = 1
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            LevelPill(level)
+                            RolePill(currentUser)
+                        }
+                    }
+                    GalaxyIconButton(onOpenProfile) { Text("\uD83D\uDEE1\uFE0F", fontSize = 20.sp) }
+                }
+
+                Row(
+                    Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(14.dp)
+                        Modifier.weight(1f).clip(RoundedCornerShape(50)).background(Color(0x66070B20))
+                            .border(1.dp, Brush.horizontalGradient(listOf(Galaxy.Purple, Galaxy.Blue)), RoundedCornerShape(50))
+                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        UserAvatar(currentUser.name, currentUser.profileImageUri, size = 60.dp)
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(currentUser.name, style = MaterialTheme.typography.titleLarge)
-                            Text(
-                                text = if (userId.isBlank()) "User ID: create it in My Profile" else "User ID: $userId",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            Spacer(Modifier.height(4.dp))
-                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                LevelPill(level)
-                                RolePill(currentUser)
-                            }
+                        Box(Modifier.size(26.dp).clip(CircleShape).background(Galaxy.gold), contentAlignment = Alignment.Center) {
+                            Text("$", color = Color(0xFF6B4300), fontWeight = FontWeight.Black, fontSize = 15.sp)
                         }
-                    }
-
-                    HorizontalDivider()
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
                         Column {
-                            Text("Available Wallet Coins", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             Text(
-                                text = if (currentUser.showCoinsOnProfile) "${coinText(currentUser.walletCoins)} Coins" else "Hidden on Profile (${coinText(currentUser.walletCoins)})",
-                                style = MaterialTheme.typography.titleLarge,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.secondary
+                                text = if (currentUser.showCoinsOnProfile) coinText(currentUser.walletCoins) else "Hidden (${coinText(currentUser.walletCoins)})",
+                                color = Galaxy.Text, fontWeight = FontWeight.Bold, fontSize = 17.sp, maxLines = 1
                             )
-                        }
-                        FilledTonalButton(
-                            onClick = { showBoostDialog = true },
-                            modifier = Modifier.testTag("boost_authority_button")
-                        ) {
-                            Icon(Icons.Filled.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("Boost Authority")
+                            Text("Available Wallet Coins", color = Galaxy.Muted, fontSize = 10.sp, maxLines = 1)
                         }
                     }
-
-                    Text("Authority Badges (Level $level):", style = MaterialTheme.typography.labelLarge)
-                    AuthorityBadgesRow(authorityCoins = currentUser.authorityCoins)
+                    Box(Modifier.testTag("boost_authority_button")) {
+                        GalaxyButton("\u2728 Boost", true, { showBoostDialog = true })
+                    }
                 }
+
+                Text("Authority Badges (Level $level)", color = Galaxy.Muted, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                AuthorityBadgesRow(authorityCoins = currentUser.authorityCoins)
             }
         }
 
         item {
             val blocks = listOfNotNull(
-                MenuBlock(
-                    ShopBlock("My Profile", "👤", null, Color(0xFF3AA8FF), "ID, country, privacy", "menu_profile"),
-                    onOpenProfile
-                ),
-                MenuBlock(
-                    ShopBlock("App Users", "👥", null, Color(0xFF22C9A8), "By country", "menu_people"),
-                    onOpenPeople
-                ),
-                MenuBlock(
-                    ShopBlock("Shop", "🛍️", null, Color(0xFFFF4F9A), "Costumes and crowns", "menu_shop"),
-                    onOpenShop
-                ),
-                MenuBlock(
-                    ShopBlock("Games", "🎮", null, Color(0xFFA24BFF), "Spin and Knife", "menu_games"),
-                    onOpenGames
-                ),
-                MenuBlock(
-                    ShopBlock("Donation", "\uD83D\uDC96", null, Color(0xFFFFC83D), "Help and become VIP", "menu_donation"),
-                    onOpenDonation
-                ),
-                MenuBlock(
-                    ShopBlock("Support", "🎧", null, Color(0xFF4CD964), "Contact or apply", "menu_support"),
-                    onOpenSupport
-                ),
-                MenuBlock(
-                    ShopBlock("ID Switch", "🔄", null, Color(0xFF5C7CFF), "Add or switch IDs", "menu_accounts"),
-                    onOpenAccounts
-                ),
-                MenuBlock(
-                    ShopBlock("Top-up", "💰", null, Color(0xFFFFB300), "Buy coins", "menu_buy_coins"),
-                    onOpenBuyCoins
-                ),
-                MenuBlock(
-                    ShopBlock("Authority Levels", "🏅", null, Color(0xFFFF7A29), "16 levels and benefits", "menu_authority_guide"),
-                    onOpenAuthorityGuide
-                ),
-                MenuBlock(
-                    ShopBlock("FAQ", "❓", null, Color(0xFF8FA3B8), "Questions and answers", "menu_faq"),
-                    onOpenFaq
-                ),
-                if (isStaff) {
-                    MenuBlock(
-                        ShopBlock("Owner Panel", "🛡️", null, Color(0xFFFF5252), "Admin tools", "menu_admin_panel"),
-                        onOpenAdminPanel
-                    )
-                } else null
+                MenuBlock(ShopBlock("My Profile", "\uD83D\uDC64", null, Color(0xFF3AA8FF), "ID, country, privacy", "menu_profile"), onOpenProfile),
+                MenuBlock(ShopBlock("App Users", "\uD83D\uDC65", null, Color(0xFF22C9A8), "By country", "menu_people"), onOpenPeople),
+                MenuBlock(ShopBlock("Shop", "\uD83D\uDECD\uFE0F", null, Color(0xFFA24BFF), "Costumes and crowns", "menu_shop"), onOpenShop),
+                MenuBlock(ShopBlock("Games", "\uD83C\uDFAE", null, Color(0xFF278CFF), "Spin and Knife", "menu_games"), onOpenGames),
+                MenuBlock(ShopBlock("Donation", "\uD83D\uDC96", null, Color(0xFFFFC857), "Help and become VIP", "menu_donation"), onOpenDonation),
+                MenuBlock(ShopBlock("Support", "\uD83C\uDFA7", null, Color(0xFF3DDC84), "Contact or apply", "menu_support"), onOpenSupport),
+                MenuBlock(ShopBlock("ID Switch", "\uD83D\uDD10", null, Color(0xFF5C7CFF), "Add or switch IDs", "menu_accounts"), onOpenAccounts),
+                MenuBlock(ShopBlock("Top-up", "\uD83D\uDCB0", null, Color(0xFFFFB300), "Buy coins", "menu_buy_coins"), onOpenBuyCoins),
+                MenuBlock(ShopBlock("Authority Levels", "\uD83C\uDFC5", null, Color(0xFFFF7A29), "16 levels and benefits", "menu_authority_guide"), onOpenAuthorityGuide),
+                MenuBlock(ShopBlock("FAQ", "\u2753", null, Color(0xFF8FA3B8), "Questions and answers", "menu_faq"), onOpenFaq)
             )
-            ShopBlocks(blocks.map { it.block }) { index -> blocks[index].open() }
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                blocks.chunked(2).forEachIndexed { r, row ->
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        row.forEachIndexed { c, m ->
+                            val b = m.block
+                            GalaxyFeatureCard(
+                                b.title, b.note ?: "", b.picture, b.accent,
+                                Modifier.weight(1f).testTag(b.tag ?: "menu_${r * 2 + c}"), onClick = m.open
+                            )
+                        }
+                        if (row.size == 1) Spacer(Modifier.weight(1f))
+                    }
+                }
+            }
+        }
+
+        if (isStaff) {
+            item {
+                Row(
+                    Modifier.fillMaxWidth().height(92.dp).glassBackground(Galaxy.Purple, 0.4f, 26.dp)
+                        .clickable(onClick = onOpenAdminPanel).testTag("menu_admin_panel").padding(horizontal = 16.dp),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    Text("\uD83D\uDEE1\uFE0F", fontSize = 40.sp)
+                    Column(Modifier.weight(1f)) {
+                        Text("Owner Panel", color = Galaxy.Text, fontWeight = FontWeight.Bold, fontSize = 20.sp)
+                        Text("Admin tools", color = Galaxy.Muted, fontSize = 13.sp)
+                    }
+                    Text("\uD83D\uDC51", fontSize = 26.sp)
+                    Box(
+                        Modifier.size(36.dp).clip(CircleShape).background(Color(0xCC070B20)).border(1.dp, Galaxy.Gold, CircleShape),
+                        contentAlignment = Alignment.Center
+                    ) { Icon(Icons.Filled.ChevronRight, null, tint = Galaxy.Gold) }
+                }
+            }
         }
 
         item {
-            OutlinedButton(
-                onClick = onLogout,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(50.dp)
-                    .testTag("logout_button"),
-                colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error)
+            Row(
+                Modifier.fillMaxWidth().height(50.dp).glassBackground(Color(0xFFFF4F9A), 0.18f, 50.dp)
+                    .clickable(onClick = onLogout).testTag("logout_button"),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center
             ) {
-                Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = null)
+                Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = null, tint = Color(0xFFFF6FB0))
                 Spacer(Modifier.width(8.dp))
-                Text("Logout")
+                Text("Logout", color = Color(0xFFFF6FB0), fontWeight = FontWeight.Bold, fontSize = 16.sp)
             }
         }
     }
