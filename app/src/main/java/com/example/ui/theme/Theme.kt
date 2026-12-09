@@ -10,15 +10,15 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 
-// The app always uses the black and gold look, whatever the phone's theme is.
+// The app always uses the GalaxyOra cosmic glass look, whatever the phone's theme is.
 private val BlackGoldColorScheme = darkColorScheme(
     primary = OrigRoyalGold,
-    onPrimary = OrigMatteBlack,
+    onPrimary = Color.White,
     primaryContainer = OrigDeepGold,
     onPrimaryContainer = OrigChampagneGold,
     inversePrimary = OrigBorderGold,
-    secondary = OrigChampagneGold,
-    onSecondary = OrigMatteBlack,
+    secondary = GalaxyBlue,
+    onSecondary = Color.White,
     secondaryContainer = OrigDeepGold,
     onSecondaryContainer = OrigChampagneGold,
     tertiary = OrigChampagneGold,
@@ -35,11 +35,11 @@ private val BlackGoldColorScheme = darkColorScheme(
     inverseSurface = OrigPureWhite,
     inverseOnSurface = OrigMatteBlack,
     surfaceDim = OrigMatteBlack,
-    surfaceBright = Color(0xFF2A2A2A),
+    surfaceBright = Color(0xFF222C5C),
     surfaceContainerLowest = OrigMatteBlack,
-    surfaceContainerLow = Color(0xFF0F0F0F),
+    surfaceContainerLow = Color(0xFF0B1230),
     surfaceContainer = OrigBlackSurface,
-    surfaceContainerHigh = Color(0xFF171717),
+    surfaceContainerHigh = Color(0xFF141E42),
     surfaceContainerHighest = OrigBlockNavy,
     outline = OrigBorderGold,
     outlineVariant = OrigDeepGold,

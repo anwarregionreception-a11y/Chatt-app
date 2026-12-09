@@ -90,15 +90,10 @@ fun ChatsTab(
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             item {
-                OutlinedTextField(
-                    value = search,
-                    onValueChange = { search = it },
-                    placeholder = { Text("Search friends chat...") },
-                    leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
-                    singleLine = true,
-                    shape = RoundedCornerShape(16.dp),
-                    modifier = Modifier.fillMaxWidth()
-                )
+                GalaxyProfileCard(currentUser) { onViewProfile(currentUser.id) }
+            }
+            item {
+                GalaxySearchBar(search, { search = it }, "Search friends chat...")
             }
 
             // The pinned entries as blocks: the Owner's messages first
@@ -144,22 +139,31 @@ fun ChatsTab(
                         )
                     } else null
                 )
-                ShopBlocks(entries.map { it.block }) { index -> entries[index].open() }
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    entries.chunked(2).forEachIndexed { r, row ->
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            row.forEachIndexed { c, entry ->
+                                val b = entry.block
+                                GalaxyFeatureCard(
+                                    b.title, b.note ?: "", b.picture, b.accent,
+                                    Modifier.weight(1f).testTag(b.tag ?: "chat_card_${r * 2 + c}"), onClick = { entry.open() }
+                                )
+                            }
+                            if (row.size == 1) Spacer(Modifier.weight(1f))
+                        }
+                    }
+                }
             }
 
             // Incoming Friend Requests
             if (incomingRequests.isNotEmpty()) {
                 item {
-                    Text(
-                        text = "Friend Requests (${incomingRequests.size})",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.primary
-                    )
+                    GalaxyHeading("\uD83D\uDC65", "Friend Requests (${incomingRequests.size})")
                 }
                 items(incomingRequests, key = { it.id }) { req ->
                     val sender = allUsers.firstOrNull { it.id == req.requestedBy }
                     if (sender != null) {
-                        Box(modifier = Modifier.fillMaxWidth().glow(Color(0xFF4CD964))) {
+                        Box(modifier = Modifier.fillMaxWidth().glassBackground(Galaxy.Purple, 0.2f, 28.dp)) {
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -179,8 +183,8 @@ fun ChatsTab(
                                     Text(sender.name, style = MaterialTheme.typography.titleSmall)
                                     LevelPill(AuthorityEngine.getLevel(sender.authorityCoins))
                                 }
-                                OutlinedButton(onClick = { onDeclineFriend(req.id) }) { Text("Decline") }
-                                Button(onClick = { onAcceptFriend(req.id) }) { Text("Accept") }
+                                GalaxyButton("Decline", false, { onDeclineFriend(req.id) })
+                                GalaxyButton("Accept", true, { onAcceptFriend(req.id) })
                             }
                         }
                     }
@@ -188,11 +192,7 @@ fun ChatsTab(
             }
 
             item {
-                Text(
-                    text = "Friends (${friends.size})",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                GalaxyHeading("\uD83D\uDC6B", "Friends (${friends.size})")
             }
 
             if (friends.isEmpty()) {

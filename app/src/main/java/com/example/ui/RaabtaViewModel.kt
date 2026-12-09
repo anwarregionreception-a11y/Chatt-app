@@ -169,6 +169,9 @@ class RaabtaViewModel(application: Application) : AndroidViewModel(application) 
     val allRatings: StateFlow<List<AppRatingEntity>> = repository.observeAllRatings()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
+    /** True when a login from an earlier launch is being restored (the splash waits for it). */
+    val hasSavedSession: Boolean = cloud.currentUser() != null
+
     init {
         // Stay signed in between app launches.
         cloud.currentUser()?.let { user ->

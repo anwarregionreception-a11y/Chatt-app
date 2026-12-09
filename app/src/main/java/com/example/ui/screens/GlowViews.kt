@@ -27,7 +27,7 @@ import androidx.compose.ui.unit.Dp
 
 /* Parts in the look of the Shop blocks, shared by the games and the Owner panel. */
 
-val BlockDark = Color(0xFF151520)
+val BlockDark = Color(0xFF111A3D)
 
 /** A rounded card that glows in [accent] at the top. */
 @Composable
@@ -36,7 +36,7 @@ fun GlowCard(accent: Color, modifier: Modifier = Modifier, content: @Composable 
         modifier = modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(22.dp))
-            .background(Brush.verticalGradient(listOf(lerp(BlockDark, accent, 0.22f), BlockDark)))
+            .glassBackground(accent, 0.22f)
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
         content = content
@@ -49,7 +49,7 @@ fun StatBlock(picture: String, value: String, title: String, accent: Color, modi
     Column(
         modifier = modifier
             .clip(RoundedCornerShape(22.dp))
-            .background(Brush.verticalGradient(listOf(lerp(BlockDark, accent, 0.3f), BlockDark)))
+            .glassBackground(accent, 0.3f)
             .padding(vertical = 12.dp, horizontal = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
@@ -101,9 +101,24 @@ private val accents = listOf(
 fun accentFor(key: String): Color = accents[(key.hashCode() and Int.MAX_VALUE) % accents.size]
 
 /** The glowing rounded background of a block. */
-fun Modifier.glow(accent: Color, strength: Float = 0.2f): Modifier = this
-    .clip(RoundedCornerShape(22.dp))
-    .background(Brush.verticalGradient(listOf(lerp(BlockDark, accent, strength), BlockDark)))
+fun Modifier.glow(accent: Color, strength: Float = 0.2f): Modifier = this.glassBackground(accent, strength)
+
+/** GalaxyOra glass: a dark cosmic gradient tinted by [accent] with a soft glowing edge. */
+fun Modifier.glassBackground(accent: Color, strength: Float = 0.2f, radius: Dp = 22.dp): Modifier {
+    val shape = RoundedCornerShape(radius)
+    return this
+        .clip(shape)
+        .background(
+            Brush.linearGradient(
+                listOf(lerp(BlockDark, accent, strength + 0.06f), BlockDark, lerp(BlockDark, Color(0xFF070B20), 0.5f))
+            )
+        )
+        .border(
+            1.dp,
+            Brush.linearGradient(listOf(accent.copy(alpha = 0.75f), Color.White.copy(alpha = 0.07f), accent.copy(alpha = 0.35f))),
+            shape
+        )
+}
 
 /** A picture in a coloured ring, as on the menu blocks. */
 @Composable

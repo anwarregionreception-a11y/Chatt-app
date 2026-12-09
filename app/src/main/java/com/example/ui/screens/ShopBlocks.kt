@@ -57,10 +57,7 @@ private fun Block(block: ShopBlock, modifier: Modifier, onClick: () -> Unit) {
     val shape = RoundedCornerShape(22.dp)
     Column(
         modifier = modifier
-            .clip(shape)
-            .background(
-                Brush.verticalGradient(listOf(block.accent.copy(alpha = 0.28f), Color(0xFF151520)))
-            )
+            .glassBackground(block.accent, 0.3f)
             .border(2.dp, if (block.selected) block.accent else Color.Transparent, shape)
             .clickable(onClick = onClick)
             .padding(vertical = 18.dp, horizontal = 4.dp),

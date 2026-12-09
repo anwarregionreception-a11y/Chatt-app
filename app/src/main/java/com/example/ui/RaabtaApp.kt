@@ -36,6 +36,7 @@ import com.example.data.local.UserRoles
 import com.example.data.remote.CloudPresenceService
 import com.example.ui.screens.*
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 
 object Routes {
     const val HOME = "home"
@@ -132,9 +133,11 @@ fun RaabtaAppRoot(viewModel: RaabtaViewModel) {
     }
 
     val walletCents by viewModel.walletCents.collectAsStateWithLifecycle()
+    var configReady by remember { mutableStateOf(false) }
     val appConfig by produceState(com.example.data.remote.AppConfig()) {
-        viewModel.appConfig.observe().collect { live -> live.data?.let { value = it } }
+        viewModel.appConfig.observe().collect { live -> live.data?.let { value = it; configReady = true } }
     }
+    val bootUsers by viewModel.allUsers.collectAsStateWithLifecycle()
     LaunchedEffect(appConfig) {
         com.example.ui.screens.StageLook.avatarPercent = appConfig.avatarPercent.toInt()
         com.example.ui.screens.StageLook.heightPercent = appConfig.stageHeightPercent.toInt()
@@ -277,19 +280,47 @@ fun RaabtaAppRoot(viewModel: RaabtaViewModel) {
         }
         }
     }
-    // The rocket shows for two seconds when the app opens and when somebody logs in
+    // The GalaxyOra splash: its bar shows how far the real start-up is (Firebase config, sign-in, data)
     var splash by remember { mutableStateOf(true) }
+    var restoring by remember { mutableStateOf(viewModel.hasSavedSession) }
+    val steps = listOf(
+        true,
+        configReady,
+        !restoring || currentUser != null,
+        !restoring || bootUsers.isNotEmpty()
+    )
+    val target = 0.08f + steps.drop(1).zip(listOf(0.30f, 0.34f, 0.28f)).sumOf { (done, w) -> if (done) w.toDouble() else 0.0 }.toFloat()
+    val shown by androidx.compose.animation.core.animateFloatAsState(
+        if (splash) target else 1f, androidx.compose.animation.core.tween(650), label = "boot"
+    )
+    val bootStatus = when {
+        !steps[1] -> "Connecting to Firebase..."
+        !steps[2] -> "Signing you in..."
+        !steps[3] -> "Loading your universe..."
+        else -> "Loading Your Universe..."
+    }
+    val bootReady = steps.all { it }
+    val latestReady by androidx.compose.runtime.rememberUpdatedState(bootReady)
     LaunchedEffect(currentUser?.id) {
         splash = true
-        delay(2000)
+        val started = System.currentTimeMillis()
+        kotlinx.coroutines.withTimeoutOrNull(7000) {
+            androidx.compose.runtime.snapshotFlow { latestReady }.first { it }
+        }
+        val minimum = 1600L - (System.currentTimeMillis() - started)
+        delay(if (minimum > 0) minimum + 700 else 700)
+        restoring = false
         splash = false
     }
-    if (splash) {
+    androidx.compose.animation.AnimatedVisibility(
+        visible = splash,
+        enter = androidx.compose.animation.EnterTransition.None,
+        exit = androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(450))
+    ) {
         Box(
-            Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color(0xFF05050F))
-                .clickable(enabled = true, indication = null, interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }) {},
-            contentAlignment = androidx.compose.ui.Alignment.Center
-        ) { com.example.ui.screens.RocketLoader(size = 260.dp) }
+            Modifier.fillMaxSize()
+                .clickable(enabled = true, indication = null, interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }) {}
+        ) { com.example.ui.screens.GalaxySplash(progress = shown, status = bootStatus) }
     }
     }
 }
@@ -339,51 +370,24 @@ private fun AuthenticatedNavHost(
     CompositionLocalProvider(LocalOpenRoute provides openRoute) {
     NavHost(navController = navController, startDestination = Routes.HOME) {
         composable(Routes.HOME) {
+            com.example.ui.screens.GalaxyBackdrop {
             Scaffold(
+                containerColor = androidx.compose.ui.graphics.Color.Transparent,
                 topBar = {
-                    TopAppBar(
-                        title = {
-                            Column {
-                                Text("Millionaire", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                                Text(
-                                    text = "${user.name} • ${selectedTab.label}",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        },
-                        actions = {
-                            Surface(
-                                shape = RoundedCornerShape(50),
-                                color = MaterialTheme.colorScheme.secondaryContainer,
-                                modifier = Modifier.padding(end = 8.dp),
-                                onClick = { navController.navigate(Routes.TOP_UP) }
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                ) {
-                                    Icon(
-                                        Icons.Filled.MonetizationOn,
-                                        contentDescription = "Coins",
-                                        tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                    Text(
-                                        coinText(user.walletCoins),
-                                        style = MaterialTheme.typography.labelLarge,
-                                        color = MaterialTheme.colorScheme.onSecondaryContainer
-                                    )
-                                }
-                            }
-                            if (user.role == UserRoles.OWNER) {
-                                IconButton(onClick = { navController.navigate(Routes.ADMIN_PANEL) }) {
-                                    Icon(Icons.Filled.AdminPanelSettings, contentDescription = "Admin Panel")
-                                }
+                    Row(
+                        Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 14.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        com.example.ui.screens.GalaxyLogo(Modifier.weight(1f))
+                        com.example.ui.screens.GalaxyCoinPill(coinText(user.walletCoins)) { navController.navigate(Routes.TOP_UP) }
+                        if (user.role == UserRoles.OWNER) {
+                            com.example.ui.screens.GalaxyIconButton({ navController.navigate(Routes.ADMIN_PANEL) }) {
+                                Icon(Icons.Filled.AdminPanelSettings, contentDescription = "Admin Panel", tint = com.example.ui.screens.Galaxy.Text)
                             }
                         }
-                    )
+                        com.example.ui.screens.GalaxyBell { navController.navigate(Routes.ANNOUNCEMENTS) }
+                    }
                 },
                 bottomBar = { HomeBar(selectedTab) { selectedTab = it } }
             ) { padding ->
@@ -463,6 +467,7 @@ private fun AuthenticatedNavHost(
                         HomeTab.ADS -> AdsTab(currentUser = user)
                     }
                 }
+            }
             }
         }
 

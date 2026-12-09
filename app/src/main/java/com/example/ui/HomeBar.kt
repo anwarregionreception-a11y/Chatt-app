@@ -1,97 +1,96 @@
 package com.example.ui
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.*
+import androidx.compose.material3.NavigationBarDefaults
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.ui.screens.BlockDark
+import com.example.ui.screens.Galaxy
+import com.example.ui.screens.pressScale
 
 private val HomeTab.picture: String
     get() = when (this) {
-        HomeTab.CHAT -> "\uD83D\uDCAC"
-        HomeTab.GROUP -> "\uD83D\uDC65"
-        HomeTab.MENU -> "\uD83E\uDDE9"
-        HomeTab.RATING -> "\uD83C\uDFC6"
-        HomeTab.ADS -> "\uD83C\uDFAC"
+        HomeTab.CHAT -> "💬"
+        HomeTab.GROUP -> "👥"
+        HomeTab.MENU -> "👑"
+        HomeTab.RATING -> "🏆"
+        HomeTab.ADS -> "🎬"
     }
 
-private val HomeTab.accent: Color
-    get() = when (this) {
-        HomeTab.CHAT -> Color(0xFF3AA8FF)
-        HomeTab.GROUP -> Color(0xFF22C9A8)
-        HomeTab.MENU -> Color(0xFFA24BFF)
-        HomeTab.RATING -> Color(0xFFFFB300)
-        HomeTab.ADS -> Color(0xFFFF4F9A)
-    }
-
-/** The bar at the bottom of the home page, in the look of the menu blocks. */
+/** The GalaxyOra bar at the bottom of the home page: a glass pill, the chosen tab lit, a crown in the middle. */
 @Composable
 fun HomeBar(selected: HomeTab, onSelect: (HomeTab) -> Unit) {
-    Surface(color = BlockDark, shape = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp)) {
+    val barShape = RoundedCornerShape(30.dp)
+    Box(
+        Modifier.fillMaxWidth().background(Galaxy.Navy)
+            .windowInsetsPadding(NavigationBarDefaults.windowInsets).padding(horizontal = 8.dp, vertical = 6.dp)
+    ) {
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .windowInsetsPadding(NavigationBarDefaults.windowInsets)
-                .padding(horizontal = 6.dp, vertical = 8.dp)
-                .selectableGroup(),
-            horizontalArrangement = Arrangement.spacedBy(4.dp)
+            Modifier.fillMaxWidth().height(64.dp).background(Color(0xE6101936), barShape)
+                .border(1.dp, Brush.horizontalGradient(listOf(Galaxy.Purple, Galaxy.Blue.copy(alpha = 0.6f), Galaxy.Purple)), barShape)
+                .padding(horizontal = 6.dp).selectableGroup(),
+            verticalAlignment = Alignment.CenterVertically
         ) {
             HomeTab.entries.forEach { tab ->
                 val chosen = tab == selected
-                val accent = tab.accent
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .clip(RoundedCornerShape(18.dp))
-                        .background(
-                            Brush.verticalGradient(
-                                if (chosen) listOf(lerp(BlockDark, accent, 0.4f), BlockDark)
-                                else listOf(BlockDark, BlockDark)
-                            )
-                        )
-                        .selectable(selected = chosen, role = Role.Tab) { onSelect(tab) }
-                        .testTag("nav_${tab.name.lowercase()}")
-                        .padding(vertical = 6.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(3.dp)
-                ) {
-                    Surface(
-                        shape = CircleShape,
-                        color = accent.copy(alpha = if (chosen) 0.35f else 0.12f),
-                        border = BorderStroke(1.5.dp, accent.copy(alpha = if (chosen) 1f else 0.35f))
+                val source = remember { MutableInteractionSource() }
+                if (tab == HomeTab.MENU) {
+                    // The crown rises above the bar
+                    Box(
+                        Modifier.weight(1.15f).fillMaxHeight().pressScale(source)
+                            .selectable(selected = chosen, role = Role.Tab, interactionSource = source, indication = null) { onSelect(tab) }
+                            .testTag("nav_menu")
                     ) {
-                        Box(modifier = Modifier.size(40.dp), contentAlignment = Alignment.Center) {
-                            Text(
-                                tab.picture,
-                                fontSize = if (chosen) 22.sp else 19.sp,
-                                modifier = Modifier.alpha(if (chosen) 1f else 0.75f)
-                            )
-                        }
+                        Box(
+                            Modifier.align(Alignment.TopCenter).offset(y = (-18).dp).size(54.dp).clip(CircleShape)
+                                .background(Brush.radialGradient(listOf(Color(0xFF2B1A6B), Galaxy.Navy)))
+                                .border(2.dp, Galaxy.gold, CircleShape),
+                            contentAlignment = Alignment.Center
+                        ) { Text(tab.picture, fontSize = if (chosen) 30.sp else 26.sp) }
+                        Text(
+                            tab.label, color = if (chosen) Galaxy.Gold else Galaxy.Muted,
+                            fontWeight = FontWeight.Bold, fontSize = 11.sp, maxLines = 1,
+                            modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 6.dp)
+                        )
                     }
-                    Text(
-                        tab.label,
-                        color = if (chosen) Color.White else Color.White.copy(alpha = 0.6f),
-                        fontWeight = if (chosen) FontWeight.Bold else FontWeight.Normal,
-                        fontSize = 11.sp,
-                        maxLines = 1
-                    )
+                } else {
+                    Column(
+                        Modifier.weight(1f).padding(horizontal = 2.dp).pressScale(source)
+                            .clip(RoundedCornerShape(24.dp))
+                            .then(
+                                if (chosen) Modifier.background(Brush.verticalGradient(listOf(Color(0xFF8E52FF), Color(0xFF4A22B0))))
+                                    .border(1.dp, Color(0xFFC9A6FF), RoundedCornerShape(24.dp))
+                                else Modifier
+                            )
+                            .selectable(selected = chosen, role = Role.Tab, interactionSource = source, indication = null) { onSelect(tab) }
+                            .testTag("nav_${tab.name.lowercase()}")
+                            .padding(vertical = 6.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Text(tab.picture, fontSize = if (chosen) 24.sp else 21.sp, modifier = Modifier.scale(if (chosen) 1.08f else 1f))
+                        Text(
+                            tab.label, color = if (chosen) Color.White else Galaxy.Muted,
+                            fontWeight = if (chosen) FontWeight.Bold else FontWeight.Medium, fontSize = 11.sp, maxLines = 1
+                        )
+                    }
                 }
             }
         }

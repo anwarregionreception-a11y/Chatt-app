@@ -3,18 +3,19 @@ package com.example.ui.theme
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 
-// The original black and gold look
-internal val OrigMatteBlack = Color(0xFF080808)
-internal val OrigRoyalGold = Color(0xFFD4AF37)
-internal val OrigChampagneGold = Color(0xFFFFD76A)
-internal val OrigPureWhite = Color(0xFFFFFFFF)
-internal val OrigBlackSurface = Color(0xFF121212)
-internal val OrigBlackRaised = Color(0xFF1C1C1C)
-internal val OrigDeepGold = Color(0xFF3A2F0E)
-internal val OrigBorderGold = Color(0xFF7A6522)
-internal val OrigSoftWhite = Color(0xFFCFC8B4)
-internal val OrigChatSentBubble = Color(0xFF46390F)
-internal val OrigBlockNavy = Color(0xFF1B1B2B)
+// GalaxyOra Premium Cosmic Glass: midnight navy, electric purple, royal blue, soft gold
+internal val GalaxyBlue = Color(0xFF278CFF)
+internal val OrigMatteBlack = Color(0xFF070B20)
+internal val OrigRoyalGold = Color(0xFF813FFF)
+internal val OrigChampagneGold = Color(0xFFFFC857)
+internal val OrigPureWhite = Color(0xFFF5F5FF)
+internal val OrigBlackSurface = Color(0xFF101936)
+internal val OrigBlackRaised = Color(0xFF18234A)
+internal val OrigDeepGold = Color(0xFF2A1B63)
+internal val OrigBorderGold = Color(0xFF5B3FB5)
+internal val OrigSoftWhite = Color(0xFFA8AEC5)
+internal val OrigChatSentBubble = Color(0xFF4A2B9E)
+internal val OrigBlockNavy = Color(0xFF1A2150)
 
 // These follow the theme the Owner switched on: when none is on, they are the colours above
 val MatteBlack: Color get() = AppPalette.background ?: OrigMatteBlack
