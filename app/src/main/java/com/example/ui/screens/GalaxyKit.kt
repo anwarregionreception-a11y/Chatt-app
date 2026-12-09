@@ -1,6 +1,8 @@
 package com.example.ui.screens
 
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
@@ -82,7 +84,7 @@ fun GalaxyBackdrop(modifier: Modifier = Modifier, content: @Composable BoxScope.
 @Composable
 fun GalaxyLogo(modifier: Modifier = Modifier, size: Int = 26, tagline: Boolean = true) {
     val clock = androidx.compose.animation.core.rememberInfiniteTransition(label = "logo").animateFloat(
-        0f, 1f,
+        initialValue = 0f, targetValue = 1f, animationSpec =
         androidx.compose.animation.core.infiniteRepeatable(
             androidx.compose.animation.core.tween(4200, easing = androidx.compose.animation.core.LinearEasing)
         ),
@@ -98,9 +100,9 @@ fun GalaxyLogo(modifier: Modifier = Modifier, size: Int = 26, tagline: Boolean =
             val rx = w * 0.56f
             val ry = h * 0.42f
             val tilt = -7f
-            androidx.compose.ui.graphics.drawscope.rotate(tilt, androidx.compose.ui.geometry.Offset(cx, cy)) {
+            rotate(tilt, androidx.compose.ui.geometry.Offset(cx, cy)) {
                 // The swoosh: a gold ellipse whose bright spot slides round it
-                androidx.compose.ui.graphics.drawscope.rotate(t * 360f, androidx.compose.ui.geometry.Offset(cx, cy)) {
+                rotate(t * 360f, androidx.compose.ui.geometry.Offset(cx, cy)) {
                     drawOval(
                         Brush.sweepGradient(
                             0.00f to Color.Transparent, 0.25f to Color(0x66FFC857), 0.45f to Color(0xFFFFF2B0),
