@@ -75,15 +75,68 @@ fun GalaxyBackdrop(modifier: Modifier = Modifier, content: @Composable BoxScope.
     )
 }
 
-/** "Galaxy" in silver and "Ora" in gold, with the tagline underneath. */
+/**
+ * "Galaxy" in silver and "Ora" in gold. A golden swoosh circles the name and shines as it turns, and a
+ * small star travels round it. One light animation, no recomposition (it only redraws the swoosh).
+ */
 @Composable
 fun GalaxyLogo(modifier: Modifier = Modifier, size: Int = 26, tagline: Boolean = true) {
-    Column(modifier) {
-        Row(verticalAlignment = Alignment.Bottom) {
-            Text("Galaxy", style = TextStyle(brush = Galaxy.silver, fontSize = size.sp, fontWeight = FontWeight.Black, fontStyle = FontStyle.Italic))
-            Text("Ora", style = TextStyle(brush = Galaxy.gold, fontSize = size.sp, fontWeight = FontWeight.Black, fontStyle = FontStyle.Italic))
+    val clock = androidx.compose.animation.core.rememberInfiniteTransition(label = "logo").animateFloat(
+        0f, 1f,
+        androidx.compose.animation.core.infiniteRepeatable(
+            androidx.compose.animation.core.tween(4200, easing = androidx.compose.animation.core.LinearEasing)
+        ),
+        label = "logoClock"
+    )
+    Box(modifier.padding(horizontal = (size / 4).dp, vertical = (size / 6).dp)) {
+        androidx.compose.foundation.Canvas(Modifier.matchParentSize()) {
+            val t = clock.value
+            val w = this.size.width
+            val h = this.size.height
+            val cx = w / 2f
+            val cy = h * 0.46f
+            val rx = w * 0.56f
+            val ry = h * 0.42f
+            val tilt = -7f
+            androidx.compose.ui.graphics.drawscope.rotate(tilt, androidx.compose.ui.geometry.Offset(cx, cy)) {
+                // The swoosh: a gold ellipse whose bright spot slides round it
+                androidx.compose.ui.graphics.drawscope.rotate(t * 360f, androidx.compose.ui.geometry.Offset(cx, cy)) {
+                    drawOval(
+                        Brush.sweepGradient(
+                            0.00f to Color.Transparent, 0.25f to Color(0x66FFC857), 0.45f to Color(0xFFFFF2B0),
+                            0.55f to Color(0xFFFFC857), 0.80f to Color(0x33FFC857), 1.00f to Color.Transparent,
+                            center = androidx.compose.ui.geometry.Offset(cx, cy)
+                        ),
+                        topLeft = androidx.compose.ui.geometry.Offset(cx - rx, cy - ry),
+                        size = androidx.compose.ui.geometry.Size(rx * 2f, ry * 2f),
+                        style = androidx.compose.ui.graphics.drawscope.Stroke(2.2f * density)
+                    )
+                }
+                // The star goes round the same ellipse
+                val a = t * 2f * Math.PI.toFloat()
+                val sx = cx + rx * kotlin.math.cos(a)
+                val sy = cy + ry * kotlin.math.sin(a)
+                val r = 5.5f * density
+                drawCircle(Color(0x44FFC857), r * 1.8f, androidx.compose.ui.geometry.Offset(sx, sy))
+                val star = androidx.compose.ui.graphics.Path()
+                for (i in 0 until 8) {
+                    val rr = if (i % 2 == 0) r else r * 0.28f
+                    val ang = i * Math.PI.toFloat() / 4f
+                    val x = sx + kotlin.math.cos(ang) * rr
+                    val y = sy + kotlin.math.sin(ang) * rr
+                    if (i == 0) star.moveTo(x, y) else star.lineTo(x, y)
+                }
+                star.close()
+                drawPath(star, Color(0xFFFFF2B0))
+            }
         }
-        if (tagline) Text("Chat • Play • Connect", color = Galaxy.Text, fontSize = (size / 2.2f).sp, fontStyle = FontStyle.Italic)
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Row(verticalAlignment = Alignment.Bottom) {
+                Text("Galaxy", softWrap = false, maxLines = 1, style = TextStyle(brush = Galaxy.silver, fontSize = size.sp, fontWeight = FontWeight.Black, fontStyle = FontStyle.Italic))
+                Text("Ora", softWrap = false, maxLines = 1, style = TextStyle(brush = Galaxy.gold, fontSize = size.sp, fontWeight = FontWeight.Black, fontStyle = FontStyle.Italic))
+            }
+            if (tagline) Text("Chat \u2022 Play \u2022 Connect", softWrap = false, maxLines = 1, color = Galaxy.Text, fontSize = (size / 2.3f).sp, fontStyle = FontStyle.Italic)
+        }
     }
 }
 
@@ -100,15 +153,15 @@ fun GalaxyCoinPill(text: String, onClick: () -> Unit) {
     Row(
         Modifier.clip(RoundedCornerShape(50)).background(Color(0x66101936))
             .border(1.dp, Brush.horizontalGradient(listOf(Galaxy.Purple, Galaxy.Blue)), RoundedCornerShape(50))
-            .clickable(onClick = onClick).padding(start = 6.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+            .clickable(onClick = onClick).padding(start = 5.dp, end = 3.dp, top = 3.dp, bottom = 3.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        Box(Modifier.size(26.dp).clip(CircleShape).background(Galaxy.gold), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(22.dp).clip(CircleShape).background(Galaxy.gold), contentAlignment = Alignment.Center) {
             Text("$", color = Color(0xFF6B4300), fontWeight = FontWeight.Black, fontSize = 15.sp)
         }
-        Text(text, color = Galaxy.Text, fontWeight = FontWeight.Bold, fontSize = 15.sp, maxLines = 1)
-        Box(Modifier.size(28.dp).clip(CircleShape).background(Galaxy.purpleButton), contentAlignment = Alignment.Center) {
+        Text(text, color = Galaxy.Text, fontWeight = FontWeight.Bold, fontSize = 12.sp, maxLines = 1, softWrap = false)
+        Box(Modifier.size(24.dp).clip(CircleShape).background(Galaxy.purpleButton), contentAlignment = Alignment.Center) {
             Text("+", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 20.sp)
         }
     }
@@ -125,8 +178,8 @@ fun GalaxyIconButton(onClick: () -> Unit, size: Dp = 44.dp, content: @Composable
 }
 
 @Composable
-fun GalaxyBell(onClick: () -> Unit) {
-    GalaxyIconButton(onClick) { Icon(Icons.Filled.Notifications, "Notifications", tint = Galaxy.Text) }
+fun GalaxyBell(size: Dp = 44.dp, onClick: () -> Unit) {
+    GalaxyIconButton(onClick, size) { Icon(Icons.Filled.Notifications, "Notifications", tint = Galaxy.Text) }
 }
 
 /** The search bar of the home page. */
@@ -165,7 +218,7 @@ fun GalaxyFeatureCard(
         modifier.height(118.dp).pressScale(source).glassBackground(accent, 0.34f, 24.dp)
             .clickable(interactionSource = source, indication = null, onClick = onClick)
     ) {
-        Text(picture, fontSize = 44.sp, modifier = Modifier.align(Alignment.TopCenter).padding(top = 8.dp))
+        GalaxyPic(picture, 66.dp, Modifier.align(Alignment.TopCenter).padding(top = 6.dp), 44)
         Column(Modifier.align(Alignment.BottomStart).padding(start = 12.dp, bottom = 10.dp, end = 44.dp)) {
             Text(title, color = Galaxy.Text, fontWeight = FontWeight.Bold, fontSize = 15.sp, maxLines = 1)
             Text(note, color = Galaxy.Muted, fontSize = 12.sp, maxLines = 1)
@@ -257,8 +310,25 @@ fun GalaxyStatCard(picture: String, value: String, label: String, accent: Color,
         modifier.glassBackground(accent, 0.3f, 24.dp).padding(vertical = 12.dp, horizontal = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Text(picture, fontSize = 30.sp)
+        GalaxyPic(picture, 40.dp, emojiSp = 30)
         Text(value, color = Galaxy.Text, fontWeight = FontWeight.Black, fontSize = 26.sp, maxLines = 1)
         Text(label, color = Galaxy.Muted, fontSize = 13.sp)
+    }
+}
+
+/** A 3D icon from res/drawable-nodpi named [name] (gx_...), or the text itself (an emoji) when it is not one. */
+@Composable
+fun GalaxyPic(picture: String, size: Dp, modifier: Modifier = Modifier, emojiSp: Int = 36) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val id = remember(picture) {
+        if (picture.startsWith("gx_")) context.resources.getIdentifier(picture, "drawable", context.packageName) else 0
+    }
+    if (id != 0) {
+        androidx.compose.foundation.Image(
+            androidx.compose.ui.res.painterResource(id), null, modifier.size(size),
+            contentScale = androidx.compose.ui.layout.ContentScale.Fit
+        )
+    } else {
+        Box(modifier.size(size), contentAlignment = Alignment.Center) { Text(picture, fontSize = emojiSp.sp) }
     }
 }

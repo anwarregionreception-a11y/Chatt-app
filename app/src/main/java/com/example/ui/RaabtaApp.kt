@@ -377,16 +377,12 @@ private fun AuthenticatedNavHost(
                     Row(
                         Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 14.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        com.example.ui.screens.GalaxyLogo(Modifier.weight(1f))
+                        com.example.ui.screens.GalaxyLogo(size = 20)
+                        Spacer(Modifier.weight(1f))
                         com.example.ui.screens.GalaxyCoinPill(coinText(user.walletCoins)) { navController.navigate(Routes.TOP_UP) }
-                        if (user.role == UserRoles.OWNER) {
-                            com.example.ui.screens.GalaxyIconButton({ navController.navigate(Routes.ADMIN_PANEL) }) {
-                                Icon(Icons.Filled.AdminPanelSettings, contentDescription = "Admin Panel", tint = com.example.ui.screens.Galaxy.Text)
-                            }
-                        }
-                        com.example.ui.screens.GalaxyBell { navController.navigate(Routes.ANNOUNCEMENTS) }
+                        com.example.ui.screens.GalaxyBell(36.dp) { navController.navigate(Routes.ANNOUNCEMENTS) }
                     }
                 },
                 bottomBar = { HomeBar(selectedTab) { selectedTab = it } }

@@ -122,7 +122,7 @@ fun OwnerPanelScreen(
                                     row.forEach { index ->
                                         val section = panelSections[index]
                                         GalaxyFeatureCard(
-                                            section.title, section.note, section.picture, section.accent,
+                                            section.title, section.note, adminPic(section), section.accent,
                                             Modifier.weight(1f).testTag("admin_block_$index")
                                         ) { tab = index }
                                     }
@@ -341,4 +341,18 @@ private fun PresenceDetails(person: PresenceUser) {
     )
     Text("Registration: ${formatDateTime(person.registeredAt)}", style = MaterialTheme.typography.bodySmall)
     Text("ID: ${person.uid}", style = MaterialTheme.typography.labelSmall)
+}
+
+/** The 3D icon of an admin module (the emoji where there is no drawn icon yet). */
+private fun adminPic(section: PanelSection): String = when (section.title) {
+    "Users" -> "gx_admin_users"; "Reports" -> "gx_admin_reports"; "Staff" -> "gx_admin_staff"
+    "Top-up" -> "gx_admin_topup"; "Message" -> "gx_admin_message"; "Groups" -> "gx_admin_groups"
+    "Backgrounds" -> "gx_admin_backgrounds"; "Costumes" -> "gx_admin_costumes"; "Gifts" -> "gx_admin_gifts"
+    "My Wallet" -> "gx_admin_wallet"; "Vaults" -> "gx_admin_vaults"; "Cannon" -> "gx_admin_cannon"
+    "Game Shop" -> "gx_admin_gameshop"; "App Control" -> "gx_admin_appcontrol"; "Audit Log" -> "gx_admin_auditlog"
+    "Word Filter" -> "gx_admin_wordfilter"; "Claw Machine" -> "gx_admin_claw"; "Basketball" -> "gx_admin_basketball"
+    "Test accounts" -> "gx_admin_tests"; "Verification" -> "gx_admin_verification"; "Ads" -> "gx_admin_ads"
+    "Themes" -> "gx_admin_themes"; "Premium Wheel" -> "gx_admin_wheel"; "Donors and VIP" -> "gx_admin_vip"
+    "Animated Rings" -> "gx_admin_rings"; "Titles" -> "gx_admin_titles"
+    else -> section.picture
 }

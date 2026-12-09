@@ -102,20 +102,20 @@ fun ChatsTab(
                 val entries = listOfNotNull(
                     ChatEntry(
                         ShopBlock(
-                            "(System) Official", "\uD83D\uDCE2", null, Color(0xFFFFB300),
+                            "(System) Official", "gx_admin_message", null, Color(0xFFFFB300),
                             "From the Owner", "chat_official"
                         ),
                         onOpenSystemInbox
                     ),
                     ChatEntry(
                         ShopBlock(
-                            "Find Friends", "\uD83D\uDD0D", null, Color(0xFF3AA8FF),
+                            "Find Friends", "gx_home_find", null, Color(0xFF3AA8FF),
                             "ID, name or email", "chat_find"
                         )
                     ) { showAddFriendDialog = true },
                     ChatEntry(
                         ShopBlock(
-                            "Friend List", "\uD83D\uDC65", null, Color(0xFF3DDC84),
+                            "Friend List", "gx_home_friends", null, Color(0xFF3DDC84),
                             "${acceptedFriendIds.size} friends", "chat_friendlist"
                         )
                     ) { showFriendList = true },
@@ -132,7 +132,7 @@ fun ChatsTab(
                     if (currentUser.id == AppConstants.OWNER_UID) {
                         ChatEntry(
                             ShopBlock(
-                                "Suggestions Box", "\uD83D\uDCE5", null, Color(0xFF22C9A8),
+                                "Suggestions Box", "gx_home_suggest", null, Color(0xFF22C9A8),
                                 "From users", "chat_suggestions"
                             ),
                             onOpenSuggestions

@@ -24,6 +24,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.ui.screens.Galaxy
+import com.example.ui.screens.GalaxyPic
 import com.example.ui.screens.pressScale
 
 private val HomeTab.picture: String
@@ -85,7 +86,7 @@ fun HomeBar(selected: HomeTab, onSelect: (HomeTab) -> Unit) {
                             .padding(vertical = 6.dp),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
-                        Text(tab.picture, fontSize = if (chosen) 24.sp else 21.sp, modifier = Modifier.scale(if (chosen) 1.08f else 1f))
+                        GalaxyPic(tab.picture, 30.dp, Modifier.scale(if (chosen) 1.12f else 1f), 22)
                         Text(
                             tab.label, color = if (chosen) Color.White else Galaxy.Muted,
                             fontWeight = if (chosen) FontWeight.Bold else FontWeight.Medium, fontSize = 11.sp, maxLines = 1

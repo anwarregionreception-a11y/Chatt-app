@@ -119,14 +119,14 @@ fun MenuTab(
 
         item {
             val blocks = listOfNotNull(
-                MenuBlock(ShopBlock("My Profile", "\uD83D\uDC64", null, Color(0xFF3AA8FF), "ID, country, privacy", "menu_profile"), onOpenProfile),
-                MenuBlock(ShopBlock("App Users", "\uD83D\uDC65", null, Color(0xFF22C9A8), "By country", "menu_people"), onOpenPeople),
-                MenuBlock(ShopBlock("Shop", "\uD83D\uDECD\uFE0F", null, Color(0xFFA24BFF), "Costumes and crowns", "menu_shop"), onOpenShop),
-                MenuBlock(ShopBlock("Games", "\uD83C\uDFAE", null, Color(0xFF278CFF), "Spin and Knife", "menu_games"), onOpenGames),
-                MenuBlock(ShopBlock("Donation", "\uD83D\uDC96", null, Color(0xFFFFC857), "Help and become VIP", "menu_donation"), onOpenDonation),
-                MenuBlock(ShopBlock("Support", "\uD83C\uDFA7", null, Color(0xFF3DDC84), "Contact or apply", "menu_support"), onOpenSupport),
-                MenuBlock(ShopBlock("ID Switch", "\uD83D\uDD10", null, Color(0xFF5C7CFF), "Add or switch IDs", "menu_accounts"), onOpenAccounts),
-                MenuBlock(ShopBlock("Top-up", "\uD83D\uDCB0", null, Color(0xFFFFB300), "Buy coins", "menu_buy_coins"), onOpenBuyCoins),
+                MenuBlock(ShopBlock("My Profile", "gx_menu_profile", null, Color(0xFF3AA8FF), "ID, country, privacy", "menu_profile"), onOpenProfile),
+                MenuBlock(ShopBlock("App Users", "gx_menu_users", null, Color(0xFF22C9A8), "By country", "menu_people"), onOpenPeople),
+                MenuBlock(ShopBlock("Shop", "gx_menu_shop", null, Color(0xFFA24BFF), "Costumes and crowns", "menu_shop"), onOpenShop),
+                MenuBlock(ShopBlock("Games", "gx_menu_games", null, Color(0xFF278CFF), "Spin and Knife", "menu_games"), onOpenGames),
+                MenuBlock(ShopBlock("Donation", "gx_menu_donation", null, Color(0xFFFFC857), "Help and become VIP", "menu_donation"), onOpenDonation),
+                MenuBlock(ShopBlock("Support", "gx_menu_support", null, Color(0xFF3DDC84), "Contact or apply", "menu_support"), onOpenSupport),
+                MenuBlock(ShopBlock("ID Switch", "gx_menu_idswitch", null, Color(0xFF5C7CFF), "Add or switch IDs", "menu_accounts"), onOpenAccounts),
+                MenuBlock(ShopBlock("Top-up", "gx_menu_topup", null, Color(0xFFFFB300), "Buy coins", "menu_buy_coins"), onOpenBuyCoins),
                 MenuBlock(ShopBlock("Authority Levels", "\uD83C\uDFC5", null, Color(0xFFFF7A29), "16 levels and benefits", "menu_authority_guide"), onOpenAuthorityGuide),
                 MenuBlock(ShopBlock("FAQ", "\u2753", null, Color(0xFF8FA3B8), "Questions and answers", "menu_faq"), onOpenFaq)
             )
