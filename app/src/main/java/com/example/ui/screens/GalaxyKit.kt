@@ -16,6 +16,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -216,5 +218,38 @@ fun GalaxyProfileCard(user: com.example.data.local.UserEntity, onClick: () -> Un
                 Text("Lv.${com.example.domain.AuthorityEngine.getLevel(user.authorityCoins)}", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp)
             }
         }
+    }
+}
+
+/** The header of the Owner panel: back, a centred title with a gold underline, refresh. */
+@Composable
+fun GalaxyAdminHeader(title: String, onBack: () -> Unit, onRefresh: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 14.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        GalaxyIconButton(onBack) {
+            Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = Galaxy.Text)
+        }
+        Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(title, color = Galaxy.Text, fontWeight = FontWeight.Bold, fontSize = 20.sp, maxLines = 1)
+            Box(Modifier.padding(top = 3.dp).width(36.dp).height(3.dp).clip(RoundedCornerShape(50)).background(Galaxy.gold))
+        }
+        GalaxyIconButton(onRefresh) {
+            Icon(Icons.Filled.Refresh, "Refresh", tint = Galaxy.Text)
+        }
+    }
+}
+
+/** A small glass statistic: picture, big number, label. */
+@Composable
+fun GalaxyStatCard(picture: String, value: String, label: String, accent: Color, modifier: Modifier = Modifier) {
+    Column(
+        modifier.glassBackground(accent, 0.3f, 24.dp).padding(vertical = 12.dp, horizontal = 4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Text(picture, fontSize = 30.sp)
+        Text(value, color = Galaxy.Text, fontWeight = FontWeight.Black, fontSize = 26.sp, maxLines = 1)
+        Text(label, color = Galaxy.Muted, fontSize = 13.sp)
     }
 }

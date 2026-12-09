@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import androidx.compose.ui.platform.testTag
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -64,23 +65,16 @@ fun OwnerPanelScreen(
     val scheme = MaterialTheme.colorScheme
     // Every card of the panel gets the rounded look of the blocks
     MaterialTheme(
-        colorScheme = scheme.copy(surfaceContainerHighest = Color(0xFF1D1D30)),
+        colorScheme = scheme.copy(surfaceContainerHighest = Color(0xFF15204A)),
         shapes = MaterialTheme.shapes.copy(medium = RoundedCornerShape(22.dp))
     ) {
+    GalaxyBackdrop {
     Scaffold(
+        containerColor = Color.Transparent,
         topBar = {
-            TopAppBar(
-                title = { Text(panelSections.getOrNull(tab)?.title ?: "Owner Admin Panel") },
-                navigationIcon = {
-                    IconButton(onClick = { goBack() }) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
-                    }
-                },
-                actions = {
-                    IconButton(onClick = onRefresh) {
-                        Icon(Icons.Filled.Refresh, contentDescription = "Refresh")
-                    }
-                }
+            GalaxyAdminHeader(
+                title = panelSections.getOrNull(tab)?.title ?: "Owner Admin Panel",
+                onBack = { goBack() }, onRefresh = onRefresh
             )
         }
     ) { padding ->
@@ -97,23 +91,45 @@ fun OwnerPanelScreen(
                 PANEL_HOME -> {
                     item {
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            StatBlock("\uD83D\uDC65", "${state.total}", "Users", Color(0xFF3AA8FF), Modifier.weight(1f))
-                            StatBlock("\uD83D\uDFE2", "${state.online}", "Online", Color(0xFF4CD964), Modifier.weight(1f))
-                            StatBlock(
+                            GalaxyStatCard("\uD83D\uDC65", "${state.total}", "Users", Color(0xFF3AA8FF), Modifier.weight(1f))
+                            GalaxyStatCard("\uD83D\uDFE2", "${state.online}", "Online", Color(0xFF3DDC84), Modifier.weight(1f))
+                            GalaxyStatCard(
                                 "\uD83C\uDF19", "${(state.total - state.online).coerceAtLeast(0L)}", "Offline",
-                                Color(0xFF8FA3B8), Modifier.weight(1f)
+                                Color(0xFFFFC857), Modifier.weight(1f)
                             )
                         }
                     }
                     item {
-                        ShopBlocks(
-                            panelSections.mapIndexed { index, section ->
-                                ShopBlock(
-                                    section.title, section.picture, null, section.accent,
-                                    note = section.note, tag = "admin_block_$index"
-                                )
+                        // Two columns; the Message card (4) spans the whole row
+                        val rows = remember {
+                            val list = mutableListOf<List<Int>>()
+                            var pending = mutableListOf<Int>()
+                            panelSections.indices.forEach { i ->
+                                if (i == 4) {
+                                    if (pending.isNotEmpty()) { list.add(pending); pending = mutableListOf() }
+                                    list.add(listOf(i))
+                                } else {
+                                    pending.add(i)
+                                    if (pending.size == 2) { list.add(pending); pending = mutableListOf() }
+                                }
                             }
-                        ) { index -> tab = index }
+                            if (pending.isNotEmpty()) list.add(pending)
+                            list
+                        }
+                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            rows.forEach { row ->
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                    row.forEach { index ->
+                                        val section = panelSections[index]
+                                        GalaxyFeatureCard(
+                                            section.title, section.note, section.picture, section.accent,
+                                            Modifier.weight(1f).testTag("admin_block_$index")
+                                        ) { tab = index }
+                                    }
+                                    if (row.size == 1 && row[0] != 4) Spacer(Modifier.weight(1f))
+                                }
+                            }
+                        }
                     }
                 }
                 1 -> reportSection(viewModel, data, openProfile)
@@ -233,6 +249,7 @@ fun OwnerPanelScreen(
             }
         }
         }
+    }
     }
 
     }
