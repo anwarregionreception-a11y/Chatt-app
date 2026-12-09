@@ -41,6 +41,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.domain.AuthorityEngine
 import com.example.data.local.AppConstants
@@ -242,44 +243,45 @@ fun OnlineGroupScreen(
         if (group != null) viewModel.store.recordVisit(myUid, group.id, group.name)
     }
 
+    GalaxyBackdrop {
     Scaffold(
+        containerColor = Color.Transparent,
         topBar = {
-            TopAppBar(
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
-                    }
-                },
-                title = {
-                    Column(modifier = Modifier.clickable { onOpenInfo() }) {
-                        Text(group?.name ?: "Group", style = MaterialTheme.typography.titleMedium, maxLines = 1)
-                        if (group != null) {
+            Row(
+                Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 10.dp, vertical = 6.dp)
+                    .glassBackground(Galaxy.Purple, 0.2f, 36.dp).padding(horizontal = 8.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                GalaxyIconButton(onBack, 38.dp) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = Galaxy.Text) }
+                Box(
+                    Modifier.size(50.dp).border(2.dp, Galaxy.gold, androidx.compose.foundation.shape.CircleShape).padding(3.dp)
+                        .clip(androidx.compose.foundation.shape.CircleShape).background(Color(0x66813FFF)).clickable { onOpenInfo() },
+                    contentAlignment = Alignment.Center
+                ) { Icon(Icons.Filled.Group, "Group info", tint = Galaxy.Blue) }
+                Column(Modifier.weight(1f).clickable { onOpenInfo() }) {
+                    Text(group?.name ?: "Group", color = Galaxy.Text, fontWeight = FontWeight.Bold, fontSize = 19.sp, maxLines = 1)
+                    if (group != null) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                            Box(Modifier.size(8.dp).clip(androidx.compose.foundation.shape.CircleShape).background(Galaxy.Online))
                             Text(
                                 roomView.people?.let { "${it.size} online" } ?: "${group.memberCount} members",
-                                style = MaterialTheme.typography.labelSmall
+                                color = Galaxy.Muted, fontSize = 12.sp, maxLines = 1
                             )
                         }
                     }
-                },
-                actions = {
-                    IconButton(onClick = { showSwitcher = true }) {
-                        Icon(Icons.Filled.RocketLaunch, contentDescription = "Group Switcher")
-                    }
-                    if (room?.groupId == groupId) {
-                        IconButton(onClick = {
-                            StageRoom.leave(context)
-                            onBack()
-                        }) {
-                            Icon(Icons.AutoMirrored.Filled.ExitToApp, contentDescription = "Leave room")
-                        }
-                    }
-                    if (member != null || isAppOwner || isModerator) {
-                        IconButton(onClick = { showMembers = true }) {
-                            Icon(Icons.Filled.Group, contentDescription = "Members")
-                        }
-                    }
                 }
-            )
+                GalaxyIconButton({ showSwitcher = true }, 38.dp) { Icon(Icons.Filled.RocketLaunch, "Group Switcher", tint = Galaxy.Text) }
+                if (room?.groupId == groupId) {
+                    GalaxyIconButton({
+                        StageRoom.leave(context)
+                        onBack()
+                    }, 38.dp) { Icon(Icons.AutoMirrored.Filled.ExitToApp, "Leave room", tint = Galaxy.Text) }
+                }
+                if (member != null || isAppOwner || isModerator) {
+                    GalaxyIconButton({ showMembers = true }, 38.dp) { Icon(Icons.Filled.Group, "Members", tint = Galaxy.Text) }
+                }
+            }
         }
     ) { padding ->
         Box(modifier = Modifier.fillMaxSize().padding(padding)) {
@@ -307,6 +309,7 @@ fun OnlineGroupScreen(
                 )
             }
         }
+    }
     }
 
     if (showSwitcher) {
@@ -642,13 +645,15 @@ private fun GroupMessages(
                         return@items
                     }
                     if (message == null) {
-                        Text(
-                            line.note,
-                            style = MaterialTheme.typography.labelMedium,
-                            color = Color(0xFF7FE7FF),
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier.fillMaxWidth()
-                        )
+                        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                            Text(
+                                "\uD83D\uDC65  " + line.note,
+                                style = MaterialTheme.typography.labelLarge,
+                                color = Color(0xFFBFE9FF),
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.glassBackground(Galaxy.Blue, 0.18f, 24.dp).padding(horizontal = 16.dp, vertical = 7.dp)
+                            )
+                        }
                         return@items
                     }
                     val mine = message.senderId == myUid
@@ -667,9 +672,9 @@ private fun GroupMessages(
                             color = when {
                                 forMe -> MaterialTheme.colorScheme.primaryContainer
                                 mine -> ChatSentBubble
-                                else -> MaterialTheme.colorScheme.surface
+                                else -> Color(0xE6101936)
                             },
-                            border = if (forMe) BorderStroke(2.dp, Color(0xFFFFD76A)) else null,
+                            border = if (forMe) BorderStroke(2.dp, Galaxy.Gold) else BorderStroke(1.dp, Galaxy.Purple.copy(alpha = if (mine) 0.9f else 0.45f)),
                             tonalElevation = 1.dp,
                             modifier = Modifier.widthIn(max = 260.dp)
                         ) {
@@ -772,28 +777,17 @@ private fun GroupMessages(
                     modifier = Modifier.align(Alignment.Center),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    IconButton(onClick = { pick(-1) }) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Previous person")
-                    }
-                    Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceVariant) {
-                        Text(
-                            chosen?.name ?: "Swipe the stage to choose a person",
-                            style = MaterialTheme.typography.labelLarge,
-                            maxLines = 1,
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
-                        )
-                    }
-                    IconButton(onClick = { pick(1) }) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = "Next person")
-                    }
+                    GalaxyIconButton({ pick(-1) }, 38.dp) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Previous person", tint = Galaxy.Text) }
+                    Text(
+                        chosen?.name ?: "Swipe the stage to choose a person",
+                        color = Galaxy.Text, fontSize = 15.sp, maxLines = 1,
+                        modifier = Modifier.padding(horizontal = 6.dp).glassBackground(Galaxy.Purple, 0.2f, 24.dp).padding(horizontal = 16.dp, vertical = 8.dp)
+                    )
+                    GalaxyIconButton({ pick(1) }, 38.dp) { Icon(Icons.AutoMirrored.Filled.ArrowForward, "Next person", tint = Galaxy.Text) }
                 }
-                FilledIconButton(
-                    onClick = onShowMembers,
-                    colors = IconButtonDefaults.filledIconButtonColors(
-                        containerColor = Color(0xCC000000), contentColor = Color.White
-                    ),
-                    modifier = Modifier.align(Alignment.CenterEnd).size(44.dp)
-                ) { Icon(Icons.Filled.Group, contentDescription = "Members") }
+                Box(Modifier.align(Alignment.CenterEnd)) {
+                    GalaxyIconButton(onShowMembers, 44.dp) { Icon(Icons.Filled.Group, "Members", tint = Galaxy.Text) }
+                }
             }
         }
         if (!typing) {
@@ -811,7 +805,8 @@ private fun GroupMessages(
                 draft = draft,
                 onDraft = { draft = it },
                 onAvatarClick = { person, nearby -> actionFor = person to nearby },
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp).clip(RoundedCornerShape(24.dp))
+                    .border(2.dp, androidx.compose.ui.graphics.Brush.linearGradient(listOf(Galaxy.Purple, Galaxy.Blue, Galaxy.Purple)), RoundedCornerShape(24.dp)),
                 onSwipe = { pick(it) }
             )
             if (moving) {
@@ -893,9 +888,7 @@ private fun GroupMessages(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    IconButton(onClick = { showEmoji = !showEmoji }) {
-                        Icon(Icons.Filled.EmojiEmotions, contentDescription = "Emoji")
-                    }
+                    GalaxyIconButton({ showEmoji = !showEmoji }, 46.dp) { Icon(Icons.Filled.EmojiEmotions, "Emoji", tint = Galaxy.Text) }
                     if (input.isNotEmpty()) {
                         IconButton(onClick = {
                             input = ""
@@ -907,7 +900,12 @@ private fun GroupMessages(
                         onValueChange = { input = it },
                         placeholder = { Text("Message...") },
                         singleLine = true,
-                        shape = RoundedCornerShape(24.dp),
+                        shape = RoundedCornerShape(50),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedContainerColor = Color(0x99101936), unfocusedContainerColor = Color(0x99101936),
+                            focusedBorderColor = Galaxy.Purple, unfocusedBorderColor = Galaxy.Purple.copy(alpha = 0.6f),
+                            cursorColor = Galaxy.Gold, focusedTextColor = Galaxy.Text, unfocusedTextColor = Galaxy.Text
+                        ),
                         modifier = Modifier.weight(1f).testTag("group_msg_input")
                     )
                     FilledIconButton(
@@ -920,7 +918,8 @@ private fun GroupMessages(
                                 input = ""
                             }
                         },
-                        modifier = Modifier.size(48.dp).testTag("group_send_button")
+                        colors = IconButtonDefaults.filledIconButtonColors(containerColor = Galaxy.Purple, contentColor = Color.White),
+                        modifier = Modifier.size(50.dp).border(1.dp, Color(0xFFC9A6FF), androidx.compose.foundation.shape.CircleShape).testTag("group_send_button")
                     ) { Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "Send") }
                 }
             }

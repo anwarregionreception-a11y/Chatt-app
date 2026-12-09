@@ -28,6 +28,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -61,7 +62,15 @@ object Galaxy {
 fun GalaxyBackdrop(modifier: Modifier = Modifier, content: @Composable BoxScope.() -> Unit) {
     Box(
         modifier.fillMaxSize().background(Galaxy.backdrop)
-            .background(Brush.radialGradient(listOf(Color(0x33813FFF), Color.Transparent), radius = 900f)),
+            .background(Brush.radialGradient(listOf(Color(0x33813FFF), Color.Transparent), radius = 900f))
+            .drawBehind {
+                // A still field of stars (drawn once, no animation, so no battery cost)
+                for (i in 0 until 45) {
+                    val x = ((i * 7919) % 1000) / 1000f * size.width
+                    val y = ((i * 104729) % 1000) / 1000f * size.height
+                    drawCircle(Color.White.copy(alpha = 0.25f + (i % 5) * 0.12f), 0.8f + (i % 3) * 0.6f, androidx.compose.ui.geometry.Offset(x, y))
+                }
+            },
         content = content
     )
 }
@@ -106,9 +115,9 @@ fun GalaxyCoinPill(text: String, onClick: () -> Unit) {
 }
 
 @Composable
-fun GalaxyIconButton(onClick: () -> Unit, content: @Composable () -> Unit) {
+fun GalaxyIconButton(onClick: () -> Unit, size: Dp = 44.dp, content: @Composable () -> Unit) {
     Box(
-        Modifier.size(44.dp).clip(CircleShape).background(Color(0x66101936))
+        Modifier.size(size).clip(CircleShape).background(Color(0x66101936))
             .border(1.dp, Brush.linearGradient(listOf(Galaxy.Purple, Galaxy.Blue.copy(alpha = 0.5f))), CircleShape)
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center
