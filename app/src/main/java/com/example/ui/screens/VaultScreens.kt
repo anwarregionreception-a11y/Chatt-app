@@ -206,6 +206,7 @@ fun VaultScreen(vaultId: String, onBack: () -> Unit) {
     val gifts = rememberLive("vault_gifts") { viewModel.gifts.observeShop() }.data.orEmpty()
     val keys = rememberLive(me) { viewModel.vaults.observeKeys(me) }.data ?: VaultKeys()
     val play = rememberLive(me) { viewModel.vaults.observePlay(me) }.data
+    val tokens = rememberLive("tok_$me") { viewModel.vaults.observeTokens(me) }.data?.get(vaultId) ?: 0L
     val myCoins = rememberLive(me) { viewModel.account.observeWallet(me) }.data
 
     var opening by remember { mutableStateOf(false) }
@@ -289,6 +290,16 @@ fun VaultScreen(vaultId: String, onBack: () -> Unit) {
                         }
                     }, enabled = !opening, modifier = Modifier.fillMaxWidth()) { Text("Collect prize") }
                 }
+            }
+        }
+        if (tokens >= 1L) {
+            item {
+                Button(
+                    onClick = { begin(VaultRules.TOKEN) },
+                    enabled = !opening && (play == null || play.claimed),
+                    modifier = Modifier.fillMaxWidth().height(54.dp),
+                    shape = RoundedCornerShape(16.dp)
+                ) { Text("Open with a Vault Token (you have $tokens)", style = MaterialTheme.typography.titleMedium) }
             }
         }
         item {

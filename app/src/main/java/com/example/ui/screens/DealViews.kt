@@ -43,6 +43,29 @@ private fun activityOf(context: android.content.Context): android.app.Activity? 
     return c as? android.app.Activity
 }
 
+
+/** Names of everything a deal can hold: Game Shop items, authority, costumes, gifts, vault tokens. */
+@Composable
+private fun rememberGrantNames(): (String) -> String {
+    val vm = LocalAppViewModel.current
+    val catalog = rememberLive("deal_names_cat") { vm.gameShop.observeCatalog() }.data
+    val avatars = rememberLive("deal_names_av") { vm.store.observeAvatarShop() }.data.orEmpty()
+    val gifts = rememberLive("deal_names_gifts") { vm.gifts.observeShop() }.data.orEmpty()
+    val vaults = rememberLive("deal_names_vaults") { vm.vaults.observeVaults() }.data.orEmpty()
+    return { key ->
+        when {
+            key == "authority" -> "Authority"
+            key.startsWith("gift:") -> gifts.firstOrNull { it.id == key.removePrefix("gift:") }?.name ?: "Gift"
+            key.startsWith("costume:") -> avatars.firstOrNull { it.id == key.removePrefix("costume:") }?.name ?: "Costume"
+            key.startsWith("vault:") -> "Vault Token: " + (vaults.firstOrNull { it.id == key.removePrefix("vault:") }?.name ?: key.removePrefix("vault:"))
+            else -> (catalog?.items ?: com.example.data.remote.GameShop.ITEMS).firstOrNull { it.id == key }?.title ?: key
+        }
+    }
+}
+
+private fun grantLine(name: (String) -> String, key: String, qty: Long): String =
+    if (key.startsWith("gift:") || key.startsWith("costume:")) name(key) else "${name(key)} x$qty"
+
 /** An old rate with a red cross over it. */
 @Composable
 private fun CrossedPrice(price: Long) {
@@ -80,11 +103,8 @@ fun TodaysDealDialog(onDismiss: () -> Unit) {
     var unlocked by remember { mutableStateOf<Deal?>(null) }
     val myUid = viewModel.currentUserId.collectAsStateWithLifecycle().value.orEmpty()
     val bought = rememberLive(myUid) { viewModel.deals.observeBought(myUid) }.data.orEmpty()
-    val catalog = rememberLive("deal_catalog") { viewModel.gameShop.observeCatalog() }.data
-    val shopItems = catalog?.items ?: com.example.data.remote.GameShop.ITEMS
-    fun itemsText(d: Deal) = d.grants.entries.joinToString("\n") { (id, q) ->
-        "• ${shopItems.firstOrNull { it.id == id }?.title ?: id} x$q"
-    }
+    val nameOf = rememberGrantNames()
+    fun itemsText(d: Deal) = d.grants.entries.joinToString("\n") { (id, q) -> "• " + grantLine(nameOf, id, q) }
     var buying by remember { mutableStateOf(false) }
     var noAd by remember { mutableStateOf(false) }
 
@@ -135,7 +155,7 @@ fun TodaysDealDialog(onDismiss: () -> Unit) {
                                         color = Galaxy.Muted, fontSize = 12.sp
                                     )
                                     Text(
-                                        deal.grants.entries.joinToString(" + ") { (id, q) -> "${shopItems.firstOrNull { it.id == id }?.title ?: id} x$q" },
+                                        deal.grants.entries.joinToString(" + ") { (id, q) -> grantLine(nameOf, id, q) },
                                         color = Galaxy.Muted, fontSize = 12.sp, maxLines = 3
                                     )
                                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -204,11 +224,28 @@ fun DealsAdmin() {
     var saving by remember { mutableStateOf(false) }
     val catalog = rememberLive("deal_admin_catalog") { viewModel.gameShop.observeCatalog() }.data
     val shopItems = catalog?.items ?: com.example.data.remote.GameShop.ITEMS
-    // what the buyer gets: item id -> quantity text
+    val avatarItems = rememberLive("deal_admin_avatars") { viewModel.store.observeAvatarShop() }.data.orEmpty()
+    val giftItems = rememberLive("deal_admin_gifts") { viewModel.gifts.observeShop() }.data.orEmpty()
+    val vaultItems = rememberLive("deal_admin_vaults") { viewModel.vaults.observeVaults() }.data.orEmpty()
+    val nameOf = rememberGrantNames()
+    var group by remember { mutableStateOf("items") }
+    // what the buyer gets: key (fire, authority, costume:id, gift:id, vault:id ...) -> quantity text
     var chosen by remember { mutableStateOf(mapOf<String, String>()) }
-    val grants = chosen.mapNotNull { (k, v) -> v.toLongOrNull()?.takeIf { it >= 1 }?.let { k to it } }.toMap()
-    val customCount = grants.keys.count { id -> com.example.data.remote.GameShop.ITEMS.none { it.id == id } }
-    val shopTotal = grants.entries.sumOf { (id, q) -> (catalog?.entries?.get(id)?.price ?: 0L) * q }
+    val grants = chosen.mapNotNull { (k, v) ->
+        val one = k.startsWith("gift:") || k.startsWith("costume:")
+        (if (one) 1L else v.toLongOrNull()?.takeIf { it >= 1 })?.let { k to it }
+    }.toMap()
+    val customCount = grants.keys.count { k -> ':' !in k && k != "authority" && com.example.data.remote.GameShop.ITEMS.none { it.id == k } }
+    val vaultCount = grants.keys.count { it.startsWith("vault:") }
+    val shopTotal = grants.entries.sumOf { (k, q) ->
+        when {
+            k.startsWith("gift:") -> giftItems.firstOrNull { it.id == k.removePrefix("gift:") }?.price ?: 0L
+            k.startsWith("costume:") -> avatarItems.firstOrNull { it.id == k.removePrefix("costume:") }?.price ?: 0L
+            k.startsWith("vault:") -> ((vaultItems.firstOrNull { it.id == k.removePrefix("vault:") }?.priceCents ?: 0L) * q) / 100L
+            k == "authority" -> 0L
+            else -> (catalog?.entries?.get(k)?.price ?: 0L) * q
+        }
+    }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { picked = it }
 
     val p = price.toLongOrNull() ?: 0L
@@ -226,27 +263,49 @@ fun DealsAdmin() {
                     FilterChip(selected = kind == key, onClick = { kind = key }, label = { Text(label) })
                 }
             }
-            Text("Items the buyer gets", style = MaterialTheme.typography.titleSmall)
+            Text("What the buyer gets", style = MaterialTheme.typography.titleSmall)
             Text(
-                "Tap the Game Shop items of this deal, then type how many of each.",
+                "Choose a group, tap the things of this deal, then type how many (gifts and costumes: 1 each).",
                 style = MaterialTheme.typography.bodySmall
             )
             androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                shopItems.forEach { item ->
-                    FilterChip(
-                        selected = item.id in chosen,
-                        onClick = { chosen = if (item.id in chosen) chosen - item.id else chosen + (item.id to "1") },
-                        label = { Text(item.title) }
-                    )
+                listOf(
+                    "items" to "Game items", "authority" to "Authority", "costume" to "Costumes",
+                    "gift" to "Gifts", "vault" to "Vault token"
+                ).forEach { (key, label) ->
+                    FilterChip(selected = group == key, onClick = { group = key }, label = { Text(label) })
                 }
             }
-            chosen.forEach { (id, qty) ->
-                val name = shopItems.firstOrNull { it.id == id }?.title ?: id
-                DigitsField("How many: $name", qty, 4, Modifier.fillMaxWidth()) { v -> chosen = chosen + (id to v) }
+            fun toggle(key: String) { chosen = if (key in chosen) chosen - key else chosen + (key to "1") }
+            androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                when (group) {
+                    "items" -> shopItems.forEach { i ->
+                        FilterChip(selected = i.id in chosen, onClick = { toggle(i.id) }, label = { Text(i.title) })
+                    }
+                    "authority" -> FilterChip(selected = "authority" in chosen, onClick = { toggle("authority") }, label = { Text("Authority (stars)") })
+                    "costume" -> avatarItems.filter { it.enabled }.forEach { c ->
+                        FilterChip(selected = "costume:${c.id}" in chosen, onClick = { toggle("costume:${c.id}") }, label = { Text(c.name) })
+                    }
+                    "gift" -> giftItems.filter { it.enabled }.forEach { g ->
+                        FilterChip(selected = "gift:${g.id}" in chosen, onClick = { toggle("gift:${g.id}") }, label = { Text(g.name) })
+                    }
+                    else -> vaultItems.forEach { v ->
+                        FilterChip(selected = "vault:${v.id}" in chosen, onClick = { toggle("vault:${v.id}") }, label = { Text(v.name) })
+                    }
+                }
+            }
+            if (group == "items" && shopItems.isEmpty()) Text("Loading...", style = MaterialTheme.typography.bodySmall)
+            chosen.forEach { (key, qty) ->
+                if (key.startsWith("gift:") || key.startsWith("costume:")) {
+                    Text("\u2022 ${nameOf(key)} (1)", style = MaterialTheme.typography.bodyMedium)
+                } else {
+                    DigitsField("How many: ${nameOf(key)}", qty, 6, Modifier.fillMaxWidth()) { v -> chosen = chosen + (key to v) }
+                }
             }
             if (customCount > 1) Text("Use at most one Owner-made item in one deal.", color = MaterialTheme.colorScheme.error)
+            if (vaultCount > 1) Text("Use only one vault token in one deal.", color = MaterialTheme.colorScheme.error)
             if (grants.isNotEmpty() && shopTotal > 0) {
-                TextButton(onClick = { price = shopTotal.toString() }) { Text("Use the Game Shop price: $shopTotal coins") }
+                TextButton(onClick = { price = shopTotal.toString() }) { Text("Use the normal shop price: $shopTotal coins") }
             }
             DigitsField("Exact rate (coins)", price, 9, Modifier.fillMaxWidth()) { price = it }
             DigitsField("Sale rate (coins)", sale, 9, Modifier.fillMaxWidth()) { sale = it }
@@ -255,7 +314,7 @@ fun DealsAdmin() {
                 Text(if (picked == null) "Choose a picture" else "Picture chosen")
             }
             Button(
-                enabled = !saving && title.isNotBlank() && grants.isNotEmpty() && customCount <= 1 && p > 0 && s in 0 until p,
+                enabled = !saving && title.isNotBlank() && grants.isNotEmpty() && customCount <= 1 && vaultCount <= 1 && p > 0 && s in 0 until p,
                 onClick = {
                     saving = true
                     val uri = picked
@@ -285,7 +344,7 @@ fun DealsAdmin() {
                         Text(d.title, style = MaterialTheme.typography.titleSmall)
                         Text("${d.price} → ${d.salePrice} coins", style = MaterialTheme.typography.bodySmall)
                         Text(
-                            d.grants.entries.joinToString(" + ") { (id, q) -> "${shopItems.firstOrNull { it.id == id }?.title ?: id} x$q" }.ifBlank { "No items" },
+                            d.grants.entries.joinToString(" + ") { (id, q) -> grantLine(nameOf, id, q) }.ifBlank { "No items" },
                             style = MaterialTheme.typography.bodySmall
                         )
                         Text(

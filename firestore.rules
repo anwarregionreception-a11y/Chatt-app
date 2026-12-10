@@ -237,7 +237,7 @@ service cloud.firestore {
                 || (request.resource.data.get('lastPurchase', '') == 'daily' && dailyCoins(userId))
                 || spending() || cannonCollected(userId) || adReward() || vaultCoinsPaid(userId)
                 || vaultAuthorityWon(userId) || lotteryTicketPaid(userId) || lotteryPrizePaid(userId) || knifeTokenPaid(userId) || knifeCollected(userId)
-                || spinReward(userId) || adsPaid(userId)))
+                || spinReward(userId) || adsPaid(userId) || dealWalletPaid(userId)))
         || referralPaid(userId);
     }
 
@@ -2083,6 +2083,68 @@ service cloud.firestore {
         && d.green == o.green + g.get('green', 0);
     }
 
+    // The wallet of a deal: it pays the sale rate and gets the deal's authority (stars).
+    function dealWalletPaid(userId) {
+      let d = request.resource.data;
+      let o = resource.data;
+      let deal = get(/databases/$(database)/documents/deals/$(dealIdOf(userId))).data;
+      return dealPaidIn(userId)
+        && d.coins == o.coins - deal.salePrice
+        && d.authority == o.authority + deal.grants.get('authority', 0)
+        && centsUnchanged()
+        && d.get('lastAdAt', null) == o.get('lastAdAt', null);
+    }
+
+    // Vault Tokens: one chosen vault per deal, exactly the deal's amount; one is used per opening.
+    match /vaultTokens/{userId} {
+      allow read: if isSelf(userId) || isOwner();
+      allow create, update: if isOwner()
+        || (isSelf(userId) && (tokensDealGranted(userId) || tokenSpent(userId)));
+    }
+
+    function tokensDealGranted(userId) {
+      let old = resource == null ? {} : resource.data;
+      let changed = request.resource.data.diff(old).affectedKeys();
+      let key = changed.toList()[0];
+      let g = dealGrants(userId);
+      return changed.size() == 1
+        && dealPaidIn(userId)
+        && g.get('vault:' + key, 0) >= 1
+        && request.resource.data[key] == old.get(key, 0) + g.get('vault:' + key, 0);
+    }
+
+    function tokenSpent(userId) {
+      let play = getAfter(/databases/$(database)/documents/vaultPlays/$(userId)).data;
+      let changed = request.resource.data.diff(resource.data).affectedKeys();
+      return existsAfter(/databases/$(database)/documents/vaultPlays/$(userId))
+        && play.method == 'token'
+        && play.at == request.time
+        && play.claimed == false
+        && changed.size() == 1
+        && changed.hasOnly([play.vaultId])
+        && request.resource.data[play.vaultId] == resource.data[play.vaultId] - 1;
+    }
+
+    // A gift of a deal: one record per gift, its id is made from the person, the deal and the gift.
+    function dealGiftGranted(giftId) {
+      let id = dealIdOf(request.auth.uid);
+      return dealPaidIn(request.auth.uid)
+        && giftId == request.auth.uid + '_' + id + '_' + request.resource.data.itemId
+        && dealGrants(request.auth.uid).get('gift:' + request.resource.data.itemId, 0) >= 1;
+    }
+
+    // A costume of a deal: free for the buyer (the deal paid), for the days the costume has.
+    function dealCostumeGranted(userId, purchaseId) {
+      let id = dealIdOf(userId);
+      let itemId = request.resource.data.itemId;
+      return dealPaidIn(userId)
+        && purchaseId == 'deal_' + id + '_' + itemId
+        && dealGrants(userId).get('costume:' + itemId, 0) >= 1
+        && request.resource.data.price == 0
+        && request.resource.data.days
+           == get(/databases/$(database)/documents/avatarShop/$(itemId)).data.days;
+    }
+
     // Skeleton and Diamond keys of a deal.
     function keysDealGranted(userId) {
       let d = request.resource.data;
@@ -2311,9 +2373,10 @@ service cloud.firestore {
           && request.resource.data.boughtAt == request.time
           && request.resource.data.name is string
           && request.resource.data.name.size() <= 40
-          && avatarOffer(userId, request.resource.data.itemId, request.resource.data.price,
-                         request.resource.data.days)
-          && paidFor('avatar/' + purchaseId, request.resource.data.price);
+          && ((avatarOffer(userId, request.resource.data.itemId, request.resource.data.price,
+                           request.resource.data.days)
+               && paidFor('avatar/' + purchaseId, request.resource.data.price))
+              || dealCostumeGranted(userId, purchaseId));
       }
     }
 
@@ -2525,7 +2588,7 @@ service cloud.firestore {
       return request.resource.data.keys()
              .hasOnly(['vaultId', 'method', 'at', 'claimed', 'kind', 'amount', 'itemId', 'doc'])
         && request.resource.data.vaultId is string
-        && request.resource.data.method in ['coins', 'skeleton', 'diamond', 'ad']
+        && request.resource.data.method in ['coins', 'skeleton', 'diamond', 'ad', 'token']
         && request.resource.data.at == request.time
         && request.resource.data.claimed == false
         && request.resource.data.kind == ''
@@ -2547,6 +2610,9 @@ service cloud.firestore {
                     - get(/databases/$(database)/documents/vaults/$(request.resource.data.vaultId)).data.price
               && getAfter(/databases/$(database)/documents/wallets/$(userId)).data.authority
                  == get(/databases/$(database)/documents/wallets/$(userId)).data.authority)
+        || (request.resource.data.method == 'token'
+            && getAfter(/databases/$(database)/documents/vaultTokens/$(userId)).data.get(request.resource.data.vaultId, 0)
+               == get(/databases/$(database)/documents/vaultTokens/$(userId)).data.get(request.resource.data.vaultId, 0) - 1)
         || (request.resource.data.method == 'skeleton'
             && getAfter(/databases/$(database)/documents/gameItems/$(userId)).data.skeleton
                == get(/databases/$(database)/documents/gameItems/$(userId)).data.skeleton - 1)
@@ -2610,6 +2676,7 @@ service cloud.firestore {
     function vaultOpened() {
       return resource.data.method == 'coins'
         || resource.data.method == 'ad'
+        || resource.data.method == 'token'
         || (resource.data.method == 'skeleton'
             && resource.data.at.toMillis() % 100
                < get(/databases/$(database)/documents/vaults/$(resource.data.vaultId)).data.skeletonChance)
@@ -2716,7 +2783,8 @@ service cloud.firestore {
         && request.resource.data.price > 0
         && ((get(/databases/$(database)/documents/gifts/$(request.resource.data.itemId)).data.enabled == true
              && paidFor('gift/' + giftId, request.resource.data.price))
-            || vaultGiftWon(giftId));
+            || vaultGiftWon(giftId)
+            || dealGiftGranted(giftId));
       allow update: if signedIn()
         && resource.data.holder == request.auth.uid
         && request.resource.data.diff(resource.data).affectedKeys()

@@ -20,6 +20,8 @@ object VaultRules {
     const val COINS = "coins"
     const val SKELETON = "skeleton"
     const val DIAMOND = "diamond"
+    /** A Vault Token (bought in Today's Deal) opens one chosen vault, always successfully. */
+    const val TOKEN = "token"
 
     const val AUTHORITY = "authority"
     const val KNIFE = "knife"
@@ -36,7 +38,7 @@ object VaultRules {
 
     /** True when the opening worked. Coins always open a vault. */
     fun opened(method: String, atMillis: Long, skeletonChance: Long, diamondChance: Long): Boolean = when (method) {
-        COINS, "ad" -> true
+        COINS, "ad", TOKEN -> true
         SKELETON -> atMillis % 100L < skeletonChance
         DIAMOND -> atMillis % 100L < diamondChance
         else -> false

@@ -60,6 +60,12 @@ class CloudVaultService {
     fun observeKeys(uid: String): Flow<Live<VaultKeys>> =
         keys(uid).live { VaultKeys(it.getLong("skeleton") ?: 0L, it.getLong("diamond") ?: 0L) }
 
+    /** Vault Tokens a user holds: vault id to count. */
+    fun observeTokens(uid: String): Flow<Live<Map<String, Long>>> =
+        db.collection("vaultTokens").document(uid).live { doc ->
+            (doc.data ?: emptyMap()).mapNotNull { (k, v) -> (v as? Number)?.toLong()?.let { k to it } }.toMap()
+        }
+
     fun observePlay(uid: String): Flow<Live<VaultPlay?>> =
         play(uid).live { doc -> if (doc.exists()) doc.toPlay() else null }
 
@@ -68,7 +74,7 @@ class CloudVaultService {
     /** Opens a vault with [method] (coins, skeleton or diamond). The prize is taken by [claim]. */
     suspend fun open(uid: String, vault: VaultInfo, method: String): Result<Unit> = cloudCall {
         withTimeout(CLOUD_TIMEOUT_MS * 3) {
-            if (method != VaultRules.COINS && method != "ad") ensureKeys(uid)
+            if (method != VaultRules.COINS && method != "ad" && method != VaultRules.TOKEN) ensureKeys(uid)
             val wallet = db.collection("wallets").document(uid)
             db.runTransaction { transaction ->
                 val last = transaction.get(play(uid))
@@ -85,6 +91,12 @@ class CloudVaultService {
                         val have = doc.getLong(method) ?: 0L
                         check(have >= 1L) { "You do not have this key" }
                         transaction.update(keys(uid), method, have - 1L)
+                    }
+                    VaultRules.TOKEN -> {
+                        val doc = transaction.get(db.collection("vaultTokens").document(uid))
+                        val have = doc.getLong(vault.id) ?: 0L
+                        check(have >= 1L) { "You do not have a token for this vault" }
+                        transaction.update(db.collection("vaultTokens").document(uid), vault.id, have - 1L)
                     }
                     "ad" -> {
                         check(vault.id.startsWith("wheel")) { "A video ad can only be used on the Premium wheel" }

@@ -84,6 +84,9 @@ class CloudDealService {
             if (needsKeys && !keysRef.get().await().exists()) {
                 keysRef.set(mapOf("skeleton" to 0L, "diamond" to 0L)).await()
             }
+            if (grantsOf(first).keys.any { it.startsWith("costume:") } &&
+                !db.collection("avatars").document(uid).get().await().exists()
+            ) error("Choose your free avatar once, then buy this deal")
             val wallet = db.collection("wallets").document(uid)
             val buyRef = db.collection("dealBuys").document("${uid}_$dealId")
             val cannonRef = db.collection("cannon").document(uid)
@@ -97,19 +100,58 @@ class CloudDealService {
                 val grants = grantsOf(deal)
                 check(grants.isNotEmpty()) { "This deal has no items" }
                 check(!tx.get(buyRef).exists()) { "You already bought this deal" }
-                val coins = tx.get(wallet).getLong("coins") ?: 0L
-                check(coins >= price) { "Not enough coins. You need: $price" }
+                val coins0 = tx.get(wallet).getLong("coins") ?: 0L
+                check(coins0 >= price) { "Not enough coins. You need: $price" }
 
                 val balls = grants.filterKeys { it in GameShop.CANNON_ITEMS }
                 val keyItems = grants.filterKeys { it == "skeleton" || it == "diamond" }
-                val stockItems = grants.filterKeys { k -> GameShop.ITEMS.none { it.id == k } }
+                val stockItems = grants.filterKeys { k -> ':' !in k && k != "authority" && GameShop.ITEMS.none { it.id == k } }
+                val authority = grants["authority"] ?: 0L
+                val giftIds = grants.keys.filter { it.startsWith("gift:") }.map { it.removePrefix("gift:") }
+                val costumeIds = grants.keys.filter { it.startsWith("costume:") }.map { it.removePrefix("costume:") }
+                val vaultTokens = grants.filterKeys { it.startsWith("vault:") }
+                check(vaultTokens.size <= 1) { "This deal has too many vault tokens" }
+                val giftDocs = giftIds.map { it to tx.get(db.collection("gifts").document(it)) }
+                val costumeDocs = costumeIds.map { it to tx.get(db.collection("avatarShop").document(it)) }
+                giftDocs.forEach { (_, d) -> check(d.exists()) { "A gift of this deal is no longer sold" } }
+                costumeDocs.forEach { (_, d) -> check(d.exists()) { "A costume of this deal is no longer sold" } }
+                val tokenRef = db.collection("vaultTokens").document(uid)
+                val tokens = if (vaultTokens.isNotEmpty()) tx.get(tokenRef) else null
+                val walletSnap = tx.get(wallet)
+                val currentAuthority = walletSnap.getLong("authority") ?: 0L
+                val coins = walletSnap.getLong("coins") ?: 0L
                 check(stockItems.size <= 1) { "This deal has too many custom items" }
                 val cannon = if (balls.isNotEmpty()) tx.get(cannonRef) else null
                 if (cannon != null) check(cannon.exists()) { "Open the Cannon game once, then buy this deal" }
                 val keys = if (keyItems.isNotEmpty()) tx.get(keysRef) else null
                 val stock = if (stockItems.isNotEmpty()) tx.get(stockRef) else null
 
-                tx.update(wallet, mapOf("coins" to coins - price, "lastPurchase" to "deal/$dealId"))
+                tx.update(
+                    wallet,
+                    mapOf("coins" to coins - price, "authority" to currentAuthority + authority, "lastPurchase" to "deal/$dealId")
+                )
+                giftDocs.forEach { (id, d) ->
+                    tx.set(
+                        db.collection("ownedGifts").document("${uid}_${dealId}_$id"),
+                        mapOf(
+                            "holder" to uid, "itemId" to id, "name" to (d.getString("name") ?: ""),
+                            "price" to (d.getLong("price") ?: 0L), "at" to FieldValue.serverTimestamp()
+                        )
+                    )
+                }
+                costumeDocs.forEach { (id, d) ->
+                    tx.set(
+                        db.collection("avatars").document(uid).collection("purchases").document("deal_${dealId}_$id"),
+                        mapOf(
+                            "itemId" to id, "name" to (d.getString("name") ?: "").take(40), "price" to 0L,
+                            "days" to (d.getLong("days") ?: 0L), "boughtAt" to FieldValue.serverTimestamp()
+                        )
+                    )
+                }
+                if (tokens != null) {
+                    val vid = vaultTokens.keys.first().removePrefix("vault:")
+                    tx.set(tokenRef, mapOf(vid to (tokens.getLong(vid) ?: 0L) + vaultTokens.values.first()), SetOptions.merge())
+                }
                 tx.set(buyRef, mapOf("uid" to uid, "deal" to dealId, "at" to FieldValue.serverTimestamp()))
                 if (cannon != null) {
                     val update = mutableMapOf<String, Any>(
