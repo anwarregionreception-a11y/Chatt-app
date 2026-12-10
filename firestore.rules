@@ -723,7 +723,7 @@ service cloud.firestore {
         || (isSelf(userId)
             && ((request.resource.data.get('bought', '') == 'daily' && cannonDaily(userId))
                 || (request.resource.data.get('bought', '') == 'vault' && cannonVaultWon(userId))
-                || cannonBought() || cannonShot() || cannonGreenSpent(userId) || cannonCracked() || cannonBroken() || cannonSilverBroken()));
+                || cannonDealGranted(userId) || cannonBought() || cannonShot() || cannonGreenSpent(userId) || cannonCracked() || cannonBroken() || cannonSilverBroken()));
     }
 
     // A Cannon ball won as a vault / Claw / Basketball prize: the verified amount, added once.
@@ -2031,6 +2031,80 @@ service cloud.firestore {
       allow write: if isOwner();
     }
 
+    // One record per person and deal (so a deal is bought once). It is created in the same write
+    // as the payment: the wallet must lose exactly the sale rate of the deal.
+    match /dealBuys/{buyId} {
+      allow read: if signedIn() && (resource.data.uid == request.auth.uid || isOwner());
+      allow create: if signedIn() && dealBought(buyId);
+      allow delete: if isOwner();
+    }
+
+    function dealBought(buyId) {
+      let d = request.resource.data;
+      let deal = get(/databases/$(database)/documents/deals/$(d.deal)).data;
+      let w = /databases/$(database)/documents/wallets/$(request.auth.uid);
+      return d.keys().hasOnly(['uid', 'deal', 'at'])
+        && d.uid == request.auth.uid
+        && d.deal is string
+        && buyId == request.auth.uid + '_' + d.deal
+        && d.at == request.time
+        && deal.enabled == true
+        && (deal.until == 0 || deal.until > request.time.toMillis())
+        && getAfter(w).data.get('lastPurchase', '') == 'deal/' + d.deal
+        && getAfter(w).data.coins == get(w).data.coins - deal.salePrice;
+    }
+
+    // The deal a person has just paid for in this write, and its items.
+    function dealIdOf(userId) {
+      return getAfter(/databases/$(database)/documents/wallets/$(userId)).data.get('lastPurchase', '').split('/')[1];
+    }
+    function dealPaidIn(userId) {
+      let id = dealIdOf(userId);
+      let buy = /databases/$(database)/documents/dealBuys/$(userId + '_' + id);
+      return getAfter(/databases/$(database)/documents/wallets/$(userId)).data.get('lastPurchase', '').matches('deal/.*')
+        && existsAfter(buy) && !exists(buy);
+    }
+    function dealGrants(userId) {
+      return get(/databases/$(database)/documents/deals/$(dealIdOf(userId))).data.grants;
+    }
+
+    // Cannon balls and Green Light of a deal: exactly the amounts of the deal.
+    function cannonDealGranted(userId) {
+      let d = request.resource.data;
+      let o = resource.data;
+      let g = dealGrants(userId);
+      return dealPaidIn(userId)
+        && d.diff(o).affectedKeys().hasOnly(['gold', 'fire', 'explosive', 'green', 'bought', 'qty', 'rev'])
+        && d.bought == 'deal'
+        && d.rev == o.rev + 1
+        && d.gold == o.gold + g.get('gold', 0)
+        && d.fire == o.fire + g.get('fire', 0)
+        && d.explosive == o.explosive + g.get('explosive', 0)
+        && d.green == o.green + g.get('green', 0);
+    }
+
+    // Skeleton and Diamond keys of a deal.
+    function keysDealGranted(userId) {
+      let d = request.resource.data;
+      let o = resource.data;
+      let g = dealGrants(userId);
+      return dealPaidIn(userId)
+        && d.skeleton == o.skeleton + g.get('skeleton', 0)
+        && d.diamond == o.diamond + g.get('diamond', 0);
+    }
+
+    // One Owner-made Game Item of a deal.
+    function stockDealGranted(userId) {
+      let old = resource == null ? {} : resource.data;
+      let changed = request.resource.data.diff(old).affectedKeys();
+      let key = changed.toList()[0];
+      let g = dealGrants(userId);
+      return changed.size() == 1
+        && dealPaidIn(userId)
+        && g.get(key, 0) >= 1
+        && request.resource.data[key] == old.get(key, 0) + g.get(key, 0);
+    }
+
     // The Verified badge: only the Owner gives it.
     match /verified/{userId} {
       allow read: if signedIn();
@@ -2337,7 +2411,7 @@ service cloud.firestore {
             && request.resource.data.diamond is int
             && request.resource.data.skeleton >= 0
             && request.resource.data.diamond >= 0
-            && (vaultKeyPaid(userId) || vaultKeyWon(userId) || vaultKeyBought(userId)));
+            && (vaultKeyPaid(userId) || vaultKeyWon(userId) || vaultKeyBought(userId) || keysDealGranted(userId)));
     }
 
     // The Owner sets what a Skeleton or Diamond key costs, and the pictures of the Game Shop.
@@ -2398,9 +2472,9 @@ service cloud.firestore {
     match /gameStock/{userId} {
       // Everybody can see everybody's Game Items in Info.
       allow read: if signedIn();
-      allow create: if isOwner() || (isSelf(userId) && (stockBought() || stockDaily(userId)));
+      allow create: if isOwner() || (isSelf(userId) && (stockBought() || stockDaily(userId) || stockDealGranted(userId)));
       allow update: if isOwner()
-        || (isSelf(userId) && (stockBought() || stockDaily(userId)));
+        || (isSelf(userId) && (stockBought() || stockDaily(userId) || stockDealGranted(userId)));
     }
 
     // One item grows by the quantity and the wallet pays price x quantity in the same write.

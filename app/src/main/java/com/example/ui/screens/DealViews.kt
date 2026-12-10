@@ -29,6 +29,7 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.window.DialogProperties
 import com.example.data.remote.Deal
 import com.example.data.remote.DealKinds
@@ -77,6 +78,14 @@ fun TodaysDealDialog(onDismiss: () -> Unit) {
     val list = live.data.orEmpty().filter { it.enabled && (it.until == 0L || it.until > now) }
     var busy by remember { mutableStateOf(false) }
     var unlocked by remember { mutableStateOf<Deal?>(null) }
+    val myUid = viewModel.currentUserId.collectAsStateWithLifecycle().value.orEmpty()
+    val bought = rememberLive(myUid) { viewModel.deals.observeBought(myUid) }.data.orEmpty()
+    val catalog = rememberLive("deal_catalog") { viewModel.gameShop.observeCatalog() }.data
+    val shopItems = catalog?.items ?: com.example.data.remote.GameShop.ITEMS
+    fun itemsText(d: Deal) = d.grants.entries.joinToString("\n") { (id, q) ->
+        "• ${shopItems.firstOrNull { it.id == id }?.title ?: id} x$q"
+    }
+    var buying by remember { mutableStateOf(false) }
     var noAd by remember { mutableStateOf(false) }
 
     LaunchedEffect(configLive.data, activity) {
@@ -106,7 +115,7 @@ fun TodaysDealDialog(onDismiss: () -> Unit) {
                         items(list, key = { it.id }) { deal ->
                             Row(
                                 Modifier.fillMaxWidth().glassBackground(Galaxy.Gold, 0.22f, 22.dp)
-                                    .clickable(enabled = !busy) {
+                                    .clickable(enabled = !busy && deal.id !in bought) {
                                         val a = activity ?: return@clickable
                                         busy = true
                                         com.example.ads.AdsManager.rewarded(a, config) { watched ->
@@ -120,9 +129,14 @@ fun TodaysDealDialog(onDismiss: () -> Unit) {
                                 DealPicture(deal.image, Modifier.size(84.dp))
                                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                     Text(deal.title, fontWeight = FontWeight.Bold, fontSize = 18.sp, maxLines = 2)
+                                    if (deal.id in bought) Text("✅ Bought", color = Galaxy.Online, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                                     Text(
                                         DealKinds.firstOrNull { it.first == deal.kind }?.second ?: "",
                                         color = Galaxy.Muted, fontSize = 12.sp
+                                    )
+                                    Text(
+                                        deal.grants.entries.joinToString(" + ") { (id, q) -> "${shopItems.firstOrNull { it.id == id }?.title ?: id} x$q" },
+                                        color = Galaxy.Muted, fontSize = 12.sp, maxLines = 3
                                     )
                                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                         CrossedPrice(deal.price)
@@ -142,10 +156,26 @@ fun TodaysDealDialog(onDismiss: () -> Unit) {
 
     unlocked?.let { d ->
         AlertDialog(
-            onDismissRequest = { unlocked = null },
-            title = { Text("Today's Deal") },
-            text = { Text("${d.title}\nSale rate: ${d.salePrice} coins (was ${d.price})") },
-            confirmButton = { TextButton(onClick = { unlocked = null }) { Text("OK") } }
+            onDismissRequest = { if (!buying) unlocked = null },
+            title = { Text(d.title) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("You get:\n${itemsText(d)}")
+                    Text("Price: ${d.salePrice} coins (normal ${d.price})", fontWeight = FontWeight.Bold)
+                }
+            },
+            confirmButton = {
+                Button(enabled = !buying, onClick = {
+                    buying = true
+                    viewModel.runAction("Bought! The items are in your account") { me ->
+                        viewModel.deals.buy(me, d.id).also {
+                            buying = false
+                            if (it.isSuccess) unlocked = null
+                        }
+                    }
+                }) { Text(if (buying) "Please wait..." else "Buy for ${d.salePrice} coins") }
+            },
+            dismissButton = { TextButton(enabled = !buying, onClick = { unlocked = null }) { Text("Not now") } }
         )
     }
     if (noAd) {
@@ -172,6 +202,13 @@ fun DealsAdmin() {
     var hours by remember { mutableStateOf("24") }
     var picked by remember { mutableStateOf<Uri?>(null) }
     var saving by remember { mutableStateOf(false) }
+    val catalog = rememberLive("deal_admin_catalog") { viewModel.gameShop.observeCatalog() }.data
+    val shopItems = catalog?.items ?: com.example.data.remote.GameShop.ITEMS
+    // what the buyer gets: item id -> quantity text
+    var chosen by remember { mutableStateOf(mapOf<String, String>()) }
+    val grants = chosen.mapNotNull { (k, v) -> v.toLongOrNull()?.takeIf { it >= 1 }?.let { k to it } }.toMap()
+    val customCount = grants.keys.count { id -> com.example.data.remote.GameShop.ITEMS.none { it.id == id } }
+    val shopTotal = grants.entries.sumOf { (id, q) -> (catalog?.entries?.get(id)?.price ?: 0L) * q }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { picked = it }
 
     val p = price.toLongOrNull() ?: 0L
@@ -189,6 +226,28 @@ fun DealsAdmin() {
                     FilterChip(selected = kind == key, onClick = { kind = key }, label = { Text(label) })
                 }
             }
+            Text("Items the buyer gets", style = MaterialTheme.typography.titleSmall)
+            Text(
+                "Tap the Game Shop items of this deal, then type how many of each.",
+                style = MaterialTheme.typography.bodySmall
+            )
+            androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                shopItems.forEach { item ->
+                    FilterChip(
+                        selected = item.id in chosen,
+                        onClick = { chosen = if (item.id in chosen) chosen - item.id else chosen + (item.id to "1") },
+                        label = { Text(item.title) }
+                    )
+                }
+            }
+            chosen.forEach { (id, qty) ->
+                val name = shopItems.firstOrNull { it.id == id }?.title ?: id
+                DigitsField("How many: $name", qty, 4, Modifier.fillMaxWidth()) { v -> chosen = chosen + (id to v) }
+            }
+            if (customCount > 1) Text("Use at most one Owner-made item in one deal.", color = MaterialTheme.colorScheme.error)
+            if (grants.isNotEmpty() && shopTotal > 0) {
+                TextButton(onClick = { price = shopTotal.toString() }) { Text("Use the Game Shop price: $shopTotal coins") }
+            }
             DigitsField("Exact rate (coins)", price, 9, Modifier.fillMaxWidth()) { price = it }
             DigitsField("Sale rate (coins)", sale, 9, Modifier.fillMaxWidth()) { sale = it }
             DigitsField("Ends after (hours, 0 = no end)", hours, 4, Modifier.fillMaxWidth()) { hours = it }
@@ -196,7 +255,7 @@ fun DealsAdmin() {
                 Text(if (picked == null) "Choose a picture" else "Picture chosen")
             }
             Button(
-                enabled = !saving && title.isNotBlank() && p > 0 && s in 0 until p,
+                enabled = !saving && title.isNotBlank() && grants.isNotEmpty() && customCount <= 1 && p > 0 && s in 0 until p,
                 onClick = {
                     saving = true
                     val uri = picked
@@ -205,9 +264,9 @@ fun DealsAdmin() {
                             withContext(Dispatchers.Default) { VaultImageProcessor.process(context, uri) }
                         }.getOrElse { viewModel.showMessage(it.message ?: "Could not process the picture"); saving = false; return@launch }
                         viewModel.runAction("Deal added") {
-                            viewModel.deals.save(null, title, kind, p, s, bytes, hours.toLongOrNull() ?: 0L).also {
+                            viewModel.deals.save(null, title, kind, p, s, bytes, hours.toLongOrNull() ?: 0L, grants).also {
                                 saving = false
-                                if (it.isSuccess) { title = ""; price = ""; sale = ""; picked = null }
+                                if (it.isSuccess) { title = ""; price = ""; sale = ""; picked = null; chosen = emptyMap() }
                             }
                         }
                     }
@@ -225,6 +284,10 @@ fun DealsAdmin() {
                     Column(Modifier.weight(1f)) {
                         Text(d.title, style = MaterialTheme.typography.titleSmall)
                         Text("${d.price} → ${d.salePrice} coins", style = MaterialTheme.typography.bodySmall)
+                        Text(
+                            d.grants.entries.joinToString(" + ") { (id, q) -> "${shopItems.firstOrNull { it.id == id }?.title ?: id} x$q" }.ifBlank { "No items" },
+                            style = MaterialTheme.typography.bodySmall
+                        )
                         Text(
                             if (d.until == 0L) "No end" else "Ends ${formatDateTime(d.until)}",
                             style = MaterialTheme.typography.bodySmall
