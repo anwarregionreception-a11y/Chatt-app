@@ -18,7 +18,11 @@ data class PrivacySettings(
     val invitesFrom: String = "friends",
     /** Who may open my friends list: me, friends or public. */
     val friendsView: String = "friends",
-    val friendsCount: Long = 0L
+    val friendsCount: Long = 0L,
+    /** Show "offline since ..." to others. */
+    val lastSeenOn: Boolean = true,
+    /** Last time the app was open (ms), written by the app itself. */
+    val lastSeenMs: Long = 0L
 )
 
 data class GroupInvite(
@@ -50,7 +54,9 @@ class CloudSocialService {
                 giftsFrom = doc.getString("giftsFrom") ?: "friends",
                 invitesFrom = doc.getString("invitesFrom") ?: "friends",
                 friendsView = doc.getString("friendsView") ?: "friends",
-                friendsCount = doc.getLong("friendsCount") ?: 0L
+                friendsCount = doc.getLong("friendsCount") ?: 0L,
+                lastSeenOn = doc.getBoolean("lastSeenOn") ?: true,
+                lastSeenMs = doc.getLong("lastSeenMs") ?: 0L
             )
         }
 
@@ -62,7 +68,9 @@ class CloudSocialService {
             giftsFrom = doc.getString("giftsFrom") ?: "friends",
             invitesFrom = doc.getString("invitesFrom") ?: "friends",
             friendsView = doc.getString("friendsView") ?: "friends",
-            friendsCount = doc.getLong("friendsCount") ?: 0L
+            friendsCount = doc.getLong("friendsCount") ?: 0L,
+                lastSeenOn = doc.getBoolean("lastSeenOn") ?: true,
+                lastSeenMs = doc.getLong("lastSeenMs") ?: 0L
         )
     } catch (e: Exception) {
         PrivacySettings()
@@ -76,12 +84,21 @@ class CloudSocialService {
                     mapOf(
                         "msgFrom" to p.msgFrom, "seen" to p.seen, "giftsFrom" to p.giftsFrom,
                         "invitesFrom" to p.invitesFrom, "friendsView" to p.friendsView,
-                        "friendsCount" to p.friendsCount
+                        "friendsCount" to p.friendsCount, "lastSeenOn" to p.lastSeenOn
                     ),
                     SetOptions.merge()
                 )
                 batch.set(db.collection("friendLists").document(uid), mapOf("view" to p.friendsView), SetOptions.merge())
             }.await()
+            Unit
+        }
+    }
+
+    /** Records that the app is open now (shown as "offline since" later). */
+    suspend fun touch(uid: String): Result<Unit> = cloudCall {
+        withTimeout(CLOUD_TIMEOUT_MS) {
+            db.collection("privacy").document(uid)
+                .set(mapOf("lastSeenMs" to System.currentTimeMillis()), SetOptions.merge()).await()
             Unit
         }
     }

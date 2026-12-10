@@ -69,8 +69,8 @@ fun MenuTab(
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                    Box(Modifier.border(2.dp, Galaxy.gold, CircleShape).padding(3.dp)) {
-                        UserAvatar(currentUser.name, currentUser.profileImageUri, size = 66.dp, authorityCoins = currentUser.authorityCoins)
+                    Box {
+                        RingedPicture(currentUser.id, currentUser.name, 78.dp, currentUser.authorityCoins)
                         Box(Modifier.align(Alignment.BottomEnd).size(14.dp).clip(CircleShape).background(Galaxy.Online).border(2.dp, Galaxy.Navy, CircleShape))
                     }
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {

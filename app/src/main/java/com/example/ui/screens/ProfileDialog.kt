@@ -179,6 +179,8 @@ fun ProfileDialog(
                                     )
                                 }
 
+                                if (!isSelf) LastSeenLine(uid, activity)
+
                                 if (isSelf) {
                                     GlowButton("\u270F\uFE0F  Edit", BlockAccent, true, "profile_edit") {
                                         goTo(Routes.PROFILE)
@@ -847,4 +849,28 @@ private fun FriendRow(id: String, onOpen: (String, String) -> Unit) {
         Text(name, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
         Text("\u203A", color = Faded)
     }
+}
+
+/** "Offline since 6 hours" when the person is not online and allows it. */
+@Composable
+private fun LastSeenLine(uid: String, activity: com.example.data.remote.Activity?) {
+    val viewModel = LocalAppViewModel.current
+    val privacy = rememberLive(uid) { viewModel.social.observePrivacy(uid) }.data ?: return
+    if (!privacy.lastSeenOn || privacy.lastSeenMs <= 0L) return
+    val now = System.currentTimeMillis()
+    // The app reports itself every few minutes; a group visit also counts
+    val last = maxOf(privacy.lastSeenMs, activity?.at ?: 0L)
+    val ago = now - last
+    if (ago < CloudAccountService.ACTIVITY_WINDOW_MS) {
+        if (activity != null && activity.groupId.isNotBlank()) return
+        Text("\uD83D\uDFE2 Online", color = Color(0xFF3DDC84), style = MaterialTheme.typography.bodyMedium)
+        return
+    }
+    val minutes = ago / 60_000L
+    val text = when {
+        minutes < 60 -> "$minutes minutes"
+        minutes < 60 * 24 -> "${minutes / 60} hours"
+        else -> "${minutes / (60 * 24)} days"
+    }
+    Text("\u26AB Offline since $text", color = Faded, style = MaterialTheme.typography.bodyMedium)
 }

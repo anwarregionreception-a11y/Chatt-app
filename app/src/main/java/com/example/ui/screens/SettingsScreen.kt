@@ -64,6 +64,7 @@ fun SettingsScreen(onBack: () -> Unit, onOpenProfile: () -> Unit) {
             SettingsGroup("Privacy", Galaxy.Purple) {
                 SettingRow("💬", "Receive private messages", label(msgOptions, privacy.msgFrom)) { dialog = "msg" }
                 SwitchSettingRow("👁️", "Message seen status", privacy.seen) { savePrivacy(privacy.copy(seen = it)) }
+                SwitchSettingRow("\uD83D\uDD52", "Show my last seen", privacy.lastSeenOn) { savePrivacy(privacy.copy(lastSeenOn = it)) }
                 SwitchSettingRow("🤝", "Receive friend requests", current.allowRequests) { saveSettings(current.copy(allowRequests = it)) }
                 SettingRow("👥", "Who can view my friends", label(friendsOptions, privacy.friendsView)) { dialog = "friends" }
                 SettingRow("🎁", "Receive gifts from", label(giftOptions, privacy.giftsFrom)) { dialog = "gifts" }

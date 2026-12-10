@@ -1976,13 +1976,16 @@ service cloud.firestore {
       allow read: if signedIn();
       allow create, update: if isSelf(userId)
         && request.resource.data.keys().hasOnly(
-             ['msgFrom', 'seen', 'giftsFrom', 'invitesFrom', 'friendsView', 'friendsCount'])
+             ['msgFrom', 'seen', 'giftsFrom', 'invitesFrom', 'friendsView', 'friendsCount',
+              'lastSeenOn', 'lastSeenMs'])
         && request.resource.data.get('msgFrom', 'everyone') in ['friends', 'public', 'everyone']
         && request.resource.data.get('seen', true) is bool
         && request.resource.data.get('giftsFrom', 'friends') in ['friends', 'everyone', 'none']
         && request.resource.data.get('invitesFrom', 'friends') in ['friends', 'everyone', 'none']
         && request.resource.data.get('friendsView', 'friends') in ['me', 'friends', 'public']
-        && request.resource.data.get('friendsCount', 0) is int;
+        && request.resource.data.get('friendsCount', 0) is int
+        && request.resource.data.get('lastSeenOn', true) is bool
+        && request.resource.data.get('lastSeenMs', 0) is int;
       allow delete: if isSelf(userId) || isOwner();
     }
 
@@ -2020,6 +2023,12 @@ service cloud.firestore {
       allow read, write: if isSelf(userId)
         && (request.method == 'delete'
             || request.resource.data.keys().hasOnly(['model', 'os', 'firstAt', 'lastAt']));
+    }
+
+    // Today's Deal: the Owner adds the items, everybody reads them.
+    match /deals/{dealId} {
+      allow read: if signedIn();
+      allow write: if isOwner();
     }
 
     // The Verified badge: only the Owner gives it.

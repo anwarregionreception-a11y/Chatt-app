@@ -359,8 +359,8 @@ fun GalaxyProfileCard(user: com.example.data.local.UserEntity, onClick: () -> Un
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        Box(Modifier.border(2.dp, Galaxy.gold, CircleShape).padding(3.dp)) {
-            com.example.ui.components.UserAvatar(user.name, user.profileImageUri, size = 68.dp, authorityCoins = user.authorityCoins)
+        Box {
+            RingedPicture(user.id, user.name, 80.dp, user.authorityCoins)
             Box(Modifier.align(Alignment.BottomEnd).size(14.dp).clip(CircleShape).background(Galaxy.Online).border(2.dp, Galaxy.Navy, CircleShape))
         }
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {

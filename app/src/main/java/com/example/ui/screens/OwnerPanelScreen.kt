@@ -159,6 +159,7 @@ fun OwnerPanelScreen(
                 27 -> item { DonationAdmin() }
                 28 -> item { RingsAdmin() }
                 29 -> item { TitlesAdmin() }
+                30 -> item { DealsAdmin() }
                 9 -> item {
                 Card(modifier = Modifier.fillMaxWidth()) {
                     Column(
@@ -315,7 +316,8 @@ private val panelSections = listOf(
     PanelSection("Premium Wheel", "\uD83C\uDFA1", "Price and gifts of the luxury wheel", Color(0xFFB8860B)),
     PanelSection("Donors and VIP", "\uD83D\uDC51", "Donations, VIP title, applications", Color(0xFFFFC83D)),
     PanelSection("Animated Rings", "\uD83D\uDCAB", "25 rings for the Info picture", Color(0xFFE5173F)),
-    PanelSection("Titles", "\uD83C\uDFF7\uFE0F", "Make titles, benefits and rights", Color(0xFF00B35A))
+    PanelSection("Titles", "\uD83C\uDFF7\uFE0F", "Make titles, benefits and rights", Color(0xFF00B35A)),
+    PanelSection("Today's Deal", "\uD83D\uDD25", "Sale items with a video ad", Color(0xFFFF7A29))
 )
 
 @Composable
@@ -355,6 +357,6 @@ private fun adminPic(section: PanelSection): String = when (section.title) {
     "Claw Machine" -> "gz_claw"; "Basketball" -> "gz_basketball"
     "Test accounts" -> "gz_tests"; "Verification" -> "gz_verification"; "Ads" -> "gz_ads"
     "Themes" -> "gz_themes"; "Premium Wheel" -> "gz_wheel"; "Donors and VIP" -> "gz_vip"
-    "Animated Rings" -> "gz_rings"; "Titles" -> "gz_titles"
+    "Animated Rings" -> "gz_rings"; "Titles" -> "gz_titles"; "Today's Deal" -> "gz_bonus"
     else -> section.picture
 }

@@ -98,6 +98,7 @@ class RaabtaViewModel(application: Application) : AndroidViewModel(application) 
     val moderation = com.example.data.remote.CloudModerationService()
     val powers = com.example.data.remote.CloudPowerService()
     val social = com.example.data.remote.CloudSocialService()
+    val deals = com.example.data.remote.CloudDealService()
     private val accounts = AccountStore(application)
     private val notices = application.getSharedPreferences("notices", Context.MODE_PRIVATE)
     private var syncJob: Job? = null
@@ -417,6 +418,7 @@ class RaabtaViewModel(application: Application) : AndroidViewModel(application) 
             Settings.Secure.ANDROID_ID
         ).orEmpty()
         viewModelScope.launch {
+            social.touch(user.uid)
             presence.heartbeat(user.uid, user.name, deviceId, user.registeredAt)
                 .onFailure { lastHeartbeat = null }
         }

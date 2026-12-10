@@ -68,6 +68,8 @@ fun ChatsTab(
     var search by remember { mutableStateOf("") }
     var showAddFriendDialog by remember { mutableStateOf(false) }
     var showFriendList by remember { mutableStateOf(false) }
+    var showDeals by remember { mutableStateOf(false) }
+    if (showDeals) TodaysDealDialog { showDeals = false }
     var selectedProfileUser by remember { mutableStateOf<UserEntity?>(null) }
 
     val acceptedFriendIds = remember(friendRelations, currentUser.id) {
@@ -119,6 +121,12 @@ fun ChatsTab(
                             "${acceptedFriendIds.size} friends", "chat_friendlist"
                         )
                     ) { showFriendList = true },
+                    ChatEntry(
+                        ShopBlock(
+                            "Today's Deal", "gz_gifts", null, Color(0xFFFF7A29),
+                            "Sale rates", "chat_deal"
+                        )
+                    ) { showDeals = true },
                     if (complaints.isNotEmpty()) {
                         ChatEntry(
                             ShopBlock(
