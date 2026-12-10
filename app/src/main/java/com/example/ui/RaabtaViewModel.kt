@@ -97,6 +97,7 @@ class RaabtaViewModel(application: Application) : AndroidViewModel(application) 
     val ttt = com.example.data.remote.CloudTttService()
     val moderation = com.example.data.remote.CloudModerationService()
     val powers = com.example.data.remote.CloudPowerService()
+    val social = com.example.data.remote.CloudSocialService()
     private val accounts = AccountStore(application)
     private val notices = application.getSharedPreferences("notices", Context.MODE_PRIVATE)
     private var syncJob: Job? = null
@@ -124,6 +125,13 @@ class RaabtaViewModel(application: Application) : AndroidViewModel(application) 
 
     private val _myUserId = MutableStateFlow<String?>(null)
     val myUserId: StateFlow<String?> = _myUserId.asStateFlow()
+
+    private val _myPrivacy = MutableStateFlow(com.example.data.remote.PrivacySettings())
+    val myPrivacy: StateFlow<com.example.data.remote.PrivacySettings> = _myPrivacy.asStateFlow()
+
+    private val _invites = MutableStateFlow<List<com.example.data.remote.GroupInvite>>(emptyList())
+    val invites: StateFlow<List<com.example.data.remote.GroupInvite>> = _invites.asStateFlow()
+    private var lastPublishedFriends: List<String>? = null
 
     private val _mySettings = MutableStateFlow<PrivateSettings?>(null)
     val mySettings: StateFlow<PrivateSettings?> = _mySettings.asStateFlow()
@@ -223,14 +231,39 @@ class RaabtaViewModel(application: Application) : AndroidViewModel(application) 
     private fun startSync(user: CloudUser, isNewOnThisPhone: Boolean) {
         val uid = user.uid
         syncJob?.cancel()
+        lastPublishedFriends = null
         refreshedPeers.clear()
         syncJob = viewModelScope.launch {
             launch { syncOwnProfile(user) }
+            launch { social.observePrivacy(uid).collect { l -> l.data?.let { _myPrivacy.value = it } } }
+            launch {
+                social.observeInvites(uid).collect { l ->
+                    val now = System.currentTimeMillis()
+                    _invites.value = l.data.orEmpty().filter { now - it.at < 24L * 60 * 60 * 1000 }
+                }
+            }
+            launch {
+                val app = getApplication<Application>()
+                val id = android.provider.Settings.Secure.getString(app.contentResolver, android.provider.Settings.Secure.ANDROID_ID)
+                    ?: "unknown"
+                social.registerDevice(
+                    uid, id.takeLast(16).ifBlank { "unknown" },
+                    "${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}".trim(), "Android ${android.os.Build.VERSION.RELEASE}"
+                )
+            }
             launch {
                 chat.observeFriendships(uid)
                     .catch { _toastMessage.value = readableCloudError(it) }
                     .collect { online ->
                         repository.syncFriendships(uid, online)
+                        if (online.fromServer) {
+                            val ids = online.items.filter { it.status == "ACCEPTED" }
+                                .flatMap { it.members }.filter { it != uid }.distinct().sorted()
+                            if (ids != lastPublishedFriends) {
+                                lastPublishedFriends = ids
+                                launch { social.publishFriends(uid, ids) }
+                            }
+                        }
                         // One profile read per friend each time the app starts
                         online.items.flatMap { it.members }
                             .filter { it != uid && refreshedPeers.add(it) }
@@ -457,6 +490,15 @@ class RaabtaViewModel(application: Application) : AndroidViewModel(application) 
         if (clean.isBlank()) return Result.failure(IllegalArgumentException("The message is empty"))
         chatRuleProblem(senderId, clean, isGroup = true)?.let {
             return Result.failure(IllegalStateException(it))
+        }
+        if (toId.isNotBlank() && toId != senderId) {
+            val theirs = social.privacyOf(toId)
+            val isFriend = friendRelations.value.any {
+                it.status == "ACCEPTED" && (it.userA == toId || it.userB == toId)
+            }
+            if (theirs.msgFrom == "friends" && !isFriend) {
+                return Result.failure(IllegalStateException("This person accepts private messages from friends only"))
+            }
         }
         return groups.sendMessage(groupId, senderId, senderName, clean, toId)
     }

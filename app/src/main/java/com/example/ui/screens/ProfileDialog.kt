@@ -101,6 +101,7 @@ fun ProfileDialog(
     val targetRoles = staff.filter { it.uid == uid }.map { it.role }
     val targetRole = targetRoles.firstOrNull()
     var showReport by remember { mutableStateOf(false) }
+    var friendInfo by remember { mutableStateOf<Pair<String, String>?>(null) }
     var allGifts by remember(uid) { mutableStateOf(false) }
     // Kept here so that coming back from all gifts returns to the same place
     val scroll = rememberScrollState()
@@ -195,6 +196,7 @@ fun ProfileDialog(
                                     AuthoritySection(card.authority)
                                     RankCard(uid, card.authority, isSelf)
                                     ProfileDetails(card)
+                                    FriendsSection(uid, isSelf) { id, name -> friendInfo = id to name }
                                     GameItemsSection(uid)
                                     ProfileGifts(
                                         uid, card.name, myUid.orEmpty(), isFriend, gifts, giftPictures
@@ -305,6 +307,10 @@ fun ProfileDialog(
                 }
             }
         }
+    }
+
+    friendInfo?.let { (id, name) ->
+        ProfileDialog(uid = id, fallbackName = name, onDismiss = { friendInfo = null }, isFriend = false)
     }
 
     if (showReport && card != null) {
@@ -782,5 +788,63 @@ fun BlockedNotice(uid: String) {
             },
             modifier = Modifier.padding(horizontal = 16.dp)
         ) { Text("Pay ${block.fine} coins and unblock") }
+    }
+}
+
+/** Friends of this person: the count is always shown, the list follows their privacy choice. */
+@Composable
+private fun FriendsSection(uid: String, isSelf: Boolean, onOpen: (String, String) -> Unit) {
+    val viewModel = LocalAppViewModel.current
+    val relations by viewModel.friendRelations.collectAsStateWithLifecycle()
+    val privacy = rememberLive(uid) { viewModel.social.observePrivacy(uid) }.data
+        ?: com.example.data.remote.PrivacySettings()
+    val iAmFriend = relations.any { it.status == "ACCEPTED" && (it.userA == uid || it.userB == uid) }
+    val canSee = isSelf || privacy.friendsView == "public" || (privacy.friendsView == "friends" && iAmFriend)
+    var open by remember(uid) { mutableStateOf(false) }
+
+    SectionCard {
+        Row(
+            Modifier.fillMaxWidth().clickable {
+                if (canSee) open = !open
+                else viewModel.showMessage(
+                    if (privacy.friendsView == "me") "This person keeps the friends list private"
+                    else "Only friends can see this list"
+                )
+            },
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text("\uD83D\uDC65  Friends", style = MaterialTheme.typography.titleMedium)
+            Text(
+                privacy.friendsCount.toString() + if (canSee) (if (open) "  \u25B2" else "  \u25BC") else "  \uD83D\uDD12",
+                style = MaterialTheme.typography.titleMedium
+            )
+        }
+        if (open && canSee) {
+            val list = rememberLive(uid) { viewModel.social.observeFriendList(uid) }
+            val ids = list.data
+            when {
+                list.error != null -> Text(list.error)
+                ids == null -> LoadingBar()
+                ids.isEmpty() -> Text("No friends yet.", color = Faded)
+                else -> ids.take(100).forEach { id -> FriendRow(id, onOpen) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun FriendRow(id: String, onOpen: (String, String) -> Unit) {
+    val viewModel = LocalAppViewModel.current
+    val card = rememberLive(id) { viewModel.account.observeCard(id) }.data
+    val name = card?.name ?: "..."
+    Row(
+        Modifier.fillMaxWidth().clickable { onOpen(id, card?.name.orEmpty()) }.padding(vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        ProfilePicture(id, 36.dp) { com.example.ui.components.UserAvatar(name, null, size = 36.dp) }
+        Text(name, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text("\u203A", color = Faded)
     }
 }

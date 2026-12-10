@@ -48,6 +48,7 @@ fun MenuTab(
     onOpenAuthorityGuide: () -> Unit,
     onOpenAdminPanel: () -> Unit,
     onOpenFaq: () -> Unit,
+    onOpenSettings: () -> Unit = {},
     onOpenDonation: () -> Unit,
     onLogout: () -> Unit,
     modifier: Modifier = Modifier
@@ -126,7 +127,8 @@ fun MenuTab(
                 MenuBlock(ShopBlock("ID Switch", "gx_menu_idswitch", null, Color(0xFF5C7CFF), "Add or switch IDs", "menu_accounts"), onOpenAccounts),
                 MenuBlock(ShopBlock("Top-up", "gx_menu_topup", null, Color(0xFFFFB300), "Buy coins", "menu_buy_coins"), onOpenBuyCoins),
                 MenuBlock(ShopBlock("Authority Levels", "gz_silverstar", null, Color(0xFFFF7A29), "16 levels and benefits", "menu_authority_guide"), onOpenAuthorityGuide),
-                MenuBlock(ShopBlock("FAQ", "gz_help", null, Color(0xFF8FA3B8), "Questions and answers", "menu_faq"), onOpenFaq)
+                MenuBlock(ShopBlock("FAQ", "gz_help", null, Color(0xFF8FA3B8), "Questions and answers", "menu_faq"), onOpenFaq),
+                MenuBlock(ShopBlock("Settings", "gz_security", null, Color(0xFF9AA7FF), "Account, security, privacy", "menu_settings"), onOpenSettings)
             )
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 blocks.chunked(2).forEachIndexed { r, row ->

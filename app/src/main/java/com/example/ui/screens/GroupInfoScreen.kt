@@ -121,6 +121,8 @@ fun GroupInfoScreen(
             }
         }
 
+        item { InviteFriendsBlock(group.id, group.name) }
+
         // Everything that can be done with this group, as blocks
         item {
             val entries = listOfNotNull(

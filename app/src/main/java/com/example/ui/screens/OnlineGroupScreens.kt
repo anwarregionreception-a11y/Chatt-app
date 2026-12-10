@@ -207,6 +207,7 @@ fun OnlineGroupScreen(
     val viewModel = LocalAppViewModel.current
     val myUid = viewModel.currentUserId.collectAsStateWithLifecycle().value ?: return
     val myRole by viewModel.myRole.collectAsStateWithLifecycle()
+    val openRoute = LocalOpenRoute.current
 
     val groupState = rememberLive(groupId) { viewModel.groups.observeGroup(groupId) }
     val group = groupState.data?.value
@@ -254,7 +255,7 @@ fun OnlineGroupScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                GalaxyIconButton(onBack, 38.dp) { GalaxyPic("gz_t_back", 22.dp, emojiSp = 16) }
+                GalaxyIconButton(onBack, 34.dp) { GalaxyPic("gz_t_back", 22.dp, emojiSp = 16) }
                 Box(
                     Modifier.size(50.dp).border(2.dp, Galaxy.gold, androidx.compose.foundation.shape.CircleShape).padding(3.dp)
                         .clip(androidx.compose.foundation.shape.CircleShape).background(Color(0x66813FFF)).clickable { onOpenInfo() },
@@ -272,16 +273,17 @@ fun OnlineGroupScreen(
                         }
                     }
                 }
-                GalaxyIconButton({ showSwitcher = true }, 38.dp) { GalaxyPic("gz_t_rocket", 24.dp, emojiSp = 16) }
+                GalaxyIconButton({ showSwitcher = true }, 34.dp) { GalaxyPic("gz_t_rocket", 24.dp, emojiSp = 16) }
                 if (room?.groupId == groupId) {
                     GalaxyIconButton({
                         StageRoom.leave(context)
                         onBack()
-                    }, 38.dp) { GalaxyPic("gz_t_exit", 22.dp, emojiSp = 16) }
+                    }, 34.dp) { GalaxyPic("gz_t_exit", 22.dp, emojiSp = 16) }
                 }
                 if (member != null || isAppOwner || isModerator) {
-                    GalaxyIconButton({ showMembers = true }, 38.dp) { GalaxyPic("gz_t_addfriend", 24.dp, emojiSp = 16) }
+                    GalaxyIconButton({ showMembers = true }, 34.dp) { GalaxyPic("gz_t_addfriend", 24.dp, emojiSp = 16) }
                 }
+                GalaxyBell(36.dp) { openRoute(com.example.ui.Routes.ANNOUNCEMENTS) }
             }
         }
     ) { padding ->

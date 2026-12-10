@@ -224,7 +224,13 @@ fun ProfileGifts(
         }
     }
 
-    if (uid != myUid && isFriend) {
+    val theirPrivacy = rememberLive(uid) { viewModel.social.observePrivacy(uid) }.data
+    val acceptsGifts = when (theirPrivacy?.giftsFrom ?: "friends") {
+        "none" -> false
+        "everyone" -> true
+        else -> isFriend
+    }
+    if (uid != myUid && acceptsGifts) {
         GlowButton("\uD83C\uDF81  Give a gift", GiftPink, enabled = true, tag = "give_gift") { choosing = true }
     }
 

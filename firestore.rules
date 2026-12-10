@@ -1934,6 +1934,21 @@ service cloud.firestore {
     }
 
     // Accepted friends of [userId] (the friendship record id is the two ids in either order).
+    // Invitations: "none" blocks everybody, "friends" (the default) needs a friendship, "everyone" is open.
+    function inviteAllowed(target) {
+      let p = /databases/$(database)/documents/privacy/$(target);
+      return (exists(p) && get(p).data.get('invitesFrom', 'friends') == 'everyone')
+        || (!(exists(p) && get(p).data.get('invitesFrom', 'friends') == 'none') && isFriendOf(target));
+    }
+
+    // Gifts: friends by default; "everyone" lets anyone give, "none" nobody.
+    function giftAllowed(target, pairId) {
+      let p = /databases/$(database)/documents/privacy/$(target);
+      return (exists(p) && get(p).data.get('giftsFrom', 'friends') == 'everyone')
+        || (!(exists(p) && get(p).data.get('giftsFrom', 'friends') == 'none')
+            && isFriendPair(pairId, request.auth.uid, target));
+    }
+
     function isFriendOf(userId) {
       let a = /databases/$(database)/documents/friendships/$(request.auth.uid + '_' + userId);
       let b = /databases/$(database)/documents/friendships/$(userId + '_' + request.auth.uid);
@@ -1951,6 +1966,60 @@ service cloud.firestore {
         && request.resource.data.keys().hasOnly(['p0', 'p1', 'p2', 'p3', 'p4', 'fav', 'privacy'])
         && request.resource.data.get('privacy', 'public') in ['me', 'friends', 'public'];
       allow delete: if isSelf(userId) || isOwner();
+    }
+
+
+    // ---------------------------------------------------------------- Privacy, friend lists, invitations
+
+    // What a person allows (messages, gifts, invitations, who sees friends). Not secret.
+    match /privacy/{userId} {
+      allow read: if signedIn();
+      allow create, update: if isSelf(userId)
+        && request.resource.data.keys().hasOnly(
+             ['msgFrom', 'seen', 'giftsFrom', 'invitesFrom', 'friendsView', 'friendsCount'])
+        && request.resource.data.get('msgFrom', 'everyone') in ['friends', 'public', 'everyone']
+        && request.resource.data.get('seen', true) is bool
+        && request.resource.data.get('giftsFrom', 'friends') in ['friends', 'everyone', 'none']
+        && request.resource.data.get('invitesFrom', 'friends') in ['friends', 'everyone', 'none']
+        && request.resource.data.get('friendsView', 'friends') in ['me', 'friends', 'public']
+        && request.resource.data.get('friendsCount', 0) is int;
+      allow delete: if isSelf(userId) || isOwner();
+    }
+
+    // The accepted friends of a person, written by that person. "view": me / friends / public.
+    match /friendLists/{userId} {
+      allow read: if isSelf(userId) || isOwner()
+        || (signedIn() && resource.data.get('view', 'friends') == 'public')
+        || (signedIn() && resource.data.get('view', 'friends') == 'friends' && isFriendOf(userId));
+      allow create, update: if isSelf(userId)
+        && request.resource.data.keys().hasOnly(['ids', 'view'])
+        && request.resource.data.get('view', 'friends') in ['me', 'friends', 'public']
+        && request.resource.data.get('ids', []).size() <= 2000;
+      allow delete: if isSelf(userId) || isOwner();
+    }
+
+    // An invitation to join a group, from one person to one friend.
+    match /groupInvites/{inviteId} {
+      allow read, delete: if signedIn()
+        && (resource.data.to == request.auth.uid || resource.data.from == request.auth.uid);
+      allow create: if signedIn()
+        && request.resource.data.keys().hasOnly(['to', 'from', 'fromName', 'groupId', 'groupName', 'createdAtMs'])
+        && request.resource.data.from == request.auth.uid
+        && request.resource.data.to is string
+        && request.resource.data.to != request.auth.uid
+        && request.resource.data.groupId is string
+        && request.resource.data.groupName is string
+        && request.resource.data.groupName.size() <= 60
+        && request.resource.data.fromName is string
+        && request.resource.data.fromName.size() <= 60
+        && inviteAllowed(request.resource.data.to);
+    }
+
+    // The phones an account was used on. Only the person reads and writes it.
+    match /loginDevices/{userId}/items/{deviceId} {
+      allow read, write: if isSelf(userId)
+        && (request.method == 'delete'
+            || request.resource.data.keys().hasOnly(['model', 'os', 'firstAt', 'lastAt']));
     }
 
     // The Verified badge: only the Owner gives it.
@@ -2574,7 +2643,7 @@ service cloud.firestore {
         && request.resource.data.fromName
            == get(/databases/$(database)/documents/users/$(request.auth.uid)).data.name
         && request.resource.data.at == request.time
-        && isFriendPair(request.resource.data.pairId, request.auth.uid, request.resource.data.holder);
+        && giftAllowed(request.resource.data.holder, request.resource.data.pairId);
       // Level 16: the holder can hide a gift from their Info (or show it again).
       allow update: if signedIn()
         && resource.data.holder == request.auth.uid

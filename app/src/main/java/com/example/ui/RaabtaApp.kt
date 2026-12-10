@@ -47,6 +47,7 @@ object Routes {
     const val ANNOUNCEMENTS = "announcements"
     const val TOP_UP = "top_up"
     const val PROFILE = "profile"
+    const val SETTINGS = "settings"
     const val PEOPLE = "people"
     const val SPIN = "spin"
     const val GAMES = "games"
@@ -384,6 +385,9 @@ private fun AuthenticatedNavHost(
         navController.navigate(route) { launchSingleTop = true }
     }
     CompositionLocalProvider(LocalOpenRoute provides openRoute) {
+    if (currentUser != null) {
+        com.example.ui.screens.GroupInvitePopup { gid -> navController.navigate(Routes.groupChat(gid)) }
+    }
     NavHost(navController = navController, startDestination = Routes.HOME) {
         composable(Routes.HOME) {
             com.example.ui.screens.GalaxyBackdrop {
@@ -457,6 +461,7 @@ private fun AuthenticatedNavHost(
                             onOpenAuthorityGuide = { navController.navigate(Routes.AUTHORITY_GUIDE) },
                             onOpenAdminPanel = { navController.navigate(Routes.ADMIN_PANEL) },
                             onOpenFaq = { navController.navigate(Routes.FAQ) },
+                            onOpenSettings = { navController.navigate(Routes.SETTINGS) },
                             onLogout = viewModel::logout
                         )
                         HomeTab.RATING -> LeaderboardTab(
@@ -591,6 +596,10 @@ private fun AuthenticatedNavHost(
 
         composable(Routes.PROFILE) {
             ProfileScreen(currentUser = user, onBack = { navController.popBackStack() })
+        }
+
+        composable(Routes.SETTINGS) {
+            SettingsScreen(onBack = { navController.popBackStack() }, onOpenProfile = { navController.navigate(Routes.PROFILE) })
         }
 
         composable(Routes.PEOPLE) {
