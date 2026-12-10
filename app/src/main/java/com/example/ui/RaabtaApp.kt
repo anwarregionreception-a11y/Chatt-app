@@ -385,9 +385,7 @@ private fun AuthenticatedNavHost(
         navController.navigate(route) { launchSingleTop = true }
     }
     CompositionLocalProvider(LocalOpenRoute provides openRoute) {
-    if (currentUser != null) {
-        com.example.ui.screens.GroupInvitePopup { gid -> navController.navigate(Routes.groupChat(gid)) }
-    }
+    com.example.ui.screens.GroupInvitePopup { gid -> navController.navigate(Routes.groupChat(gid)) }
     NavHost(navController = navController, startDestination = Routes.HOME) {
         composable(Routes.HOME) {
             com.example.ui.screens.GalaxyBackdrop {

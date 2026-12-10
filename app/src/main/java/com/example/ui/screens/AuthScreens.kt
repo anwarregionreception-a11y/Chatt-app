@@ -327,7 +327,6 @@ fun LoginScreen(
                             Text("Login", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 20.sp)
                         }
                     }
-                    }
                 }
             }
         }
