@@ -7,354 +7,260 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.State
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.drawscope.rotate
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.imageResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.sp
 import kotlin.math.PI
-import kotlin.math.cos
+import kotlin.math.max
+import kotlin.math.roundToInt
 import kotlin.math.sin
 
 /*
- * GalaxyOra splash. Everything is drawn with Canvas so it needs no pictures, but a transparent PNG
- * dropped into res/drawable-nodpi under one of these names is used instead of the drawing:
- *   splash_girl, splash_robot, splash_castle, splash_planet, splash_logo_g
- * The loading bar shows the real progress (0f..1f) of the app starting up.
+ * The GalaxyOra start screen. The picture is res/drawable-nodpi/splash_v1.jpg ... splash_v10.jpg: every
+ * time the app opens, one of the pictures that exist is chosen at random. All of them must have the same
+ * layout as splash_v1 (G logo and crown at the top, planets, castle with its waterfall, the robot,
+ * the five promises at the bottom); only the person sitting on the rock changes.
+ *
+ * The picture is 941 x 1672. Everything below is placed in those picture coordinates.
+ * The loading bar is real: it shows the progress (0f..1f) that the caller measures from the start-up.
  */
 
+private const val W = 941f
+private const val H = 1672f
+
+/** Pictures whose girl has long hair that can blow in the wind. */
+private val windyHair = setOf(1)
+
 private val Gold = Color(0xFFFFC857)
-private val GoldDeep = Color(0xFFD58A12)
 private val Purple = Color(0xFF813FFF)
-private val Blue = Color(0xFF278CFF)
-
-private val goldBrush = Brush.verticalGradient(listOf(Color(0xFFFFF2B0), Gold, GoldDeep))
-private val silverBrush = Brush.verticalGradient(listOf(Color.White, Color(0xFFC9CEE8), Color(0xFF8C93B8)))
-
-private class Star(val x: Float, val y: Float, val r: Float, val phase: Float, val speed: Int)
-
-private val stars: List<Star> = run {
-    val rnd = java.util.Random(7)
-    List(70) { Star(rnd.nextFloat(), rnd.nextFloat() * 0.85f, 0.6f + rnd.nextFloat() * 1.8f, rnd.nextFloat(), 1 + rnd.nextInt(3)) }
-}
-
-@Composable
-private fun drawableId(name: String): Int {
-    val context = LocalContext.current
-    return remember(name) { context.resources.getIdentifier(name, "drawable", context.packageName) }
-}
 
 @Composable
 fun GalaxySplash(progress: Float, status: String, modifier: Modifier = Modifier) {
-    val infinite = rememberInfiniteTransition(label = "galaxy")
-    // One clock for every animation: read only while drawing, so nothing recomposes
-    val clock = infinite.animateFloat(0f, 1f, infiniteRepeatable(tween(12000, easing = LinearEasing)), label = "clock")
-    val spin = infinite.animateFloat(0f, 360f, infiniteRepeatable(tween(14000, easing = LinearEasing)), label = "spin")
-    val float = infinite.animateFloat(0f, 1f, infiniteRepeatable(tween(3200), RepeatMode.Reverse), label = "float")
-    val glow = infinite.animateFloat(0.45f, 1f, infiniteRepeatable(tween(1800), RepeatMode.Reverse), label = "glow")
+    val context = LocalContext.current
+    // Which person sits on the rock this time
+    val variant = remember {
+        val found = (1..10).filter { context.resources.getIdentifier("splash_v$it", "drawable", context.packageName) != 0 }
+        found.randomOrNull() ?: 1
+    }
+    val resId = remember(variant) { context.resources.getIdentifier("splash_v$variant", "drawable", context.packageName) }
+    val picture: ImageBitmap = ImageBitmap.imageResource(resId)
+    val mask: ImageBitmap = ImageBitmap.imageResource(com.rabbta.chatapp.v1.R.drawable.splash_mask)
+    val hair = variant in windyHair
 
-    val girlId = drawableId("splash_girl")
-    val robotId = drawableId("splash_robot")
-    val castleId = drawableId("splash_castle")
-    val planetId = drawableId("splash_planet")
-    val logoId = drawableId("splash_logo_g")
+    val infinite = rememberInfiniteTransition(label = "splash")
+    val planet = infinite.animateFloat(0f, 360f, infiniteRepeatable(tween(120000, easing = LinearEasing)), label = "planet")
+    val flow = infinite.animateFloat(0f, 1f, infiniteRepeatable(tween(2200, easing = LinearEasing)), label = "flow")
+    val crown = infinite.animateFloat(0.08f, 0.62f, infiniteRepeatable(tween(1300), RepeatMode.Reverse), label = "crown")
+    val lights = infinite.animateFloat(0.25f, 1f, infiniteRepeatable(tween(1700), RepeatMode.Reverse), label = "lights")
+    val blink = infinite.animateFloat(0f, 1f, infiniteRepeatable(tween(3400, easing = LinearEasing)), label = "blink")
+    val wind = infinite.animateFloat(0f, 1f, infiniteRepeatable(tween(2600, easing = LinearEasing)), label = "wind")
+    val shine = infinite.animateFloat(0f, 1f, infiniteRepeatable(tween(3600, easing = LinearEasing)), label = "shine")
 
-    BoxWithConstraints(
-        modifier
-            .fillMaxSize()
-            .background(Brush.verticalGradient(listOf(Color(0xFF04051A), Color(0xFF0B0F3A), Color(0xFF2A1673), Color(0xFF150B3B))))
-    ) {
-        val w = maxWidth
-        val h = maxHeight
-        // Background: stars, planets, floating castle island, rock and crystals
+    BoxWithConstraints(modifier.fillMaxSize().background(Color(0xFF04051A))) {
+        val density = LocalDensity.current
+        val wPx = with(density) { maxWidth.toPx() }
+        val hPx = with(density) { maxHeight.toPx() }
+        val s = max(wPx / W, hPx / H)
+        val ox = (wPx - W * s) / 2f
+        val oy = (hPx - H * s) / 2f
+
         Canvas(Modifier.fillMaxSize()) {
-            drawStars(clock)
-            if (planetId == 0) drawPlanet(clock, float)
-            drawRingedPlanet(float)
-            if (castleId == 0) drawCastle(float, glow)
-            drawRock()
-        }
-        if (planetId != 0) {
-            Image(
-                painterResource(planetId), null,
-                Modifier.size(w * 0.5f).offset(w * -0.18f, h * -0.02f)
-                    .graphicsLayer { rotationZ = spin.value / 6f; translationY = float.value * 12f }
-            )
-        }
-        if (castleId != 0) {
-            Image(
-                painterResource(castleId), null, contentScale = ContentScale.Fit,
-                modifier = Modifier.align(Alignment.TopEnd).padding(top = h * 0.24f).size(w * 0.55f, h * 0.3f)
-                    .graphicsLayer { translationY = float.value * 8f }
-            )
-        }
-        if (girlId != 0) {
-            Image(
-                painterResource(girlId), null, contentScale = ContentScale.Fit,
-                modifier = Modifier.align(Alignment.BottomStart).padding(bottom = h * 0.16f).size(w * 0.68f, h * 0.38f)
-            )
-        }
+            val dstOffset = IntOffset(ox.roundToInt(), oy.roundToInt())
+            val dstSize = IntSize((W * s).roundToInt(), (H * s).roundToInt())
+            fun p(x: Float, y: Float) = Offset(ox + x * s, oy + y * s)
 
-        // Golden G with its crown and orbit
-        Box(
-            Modifier.align(Alignment.TopCenter).padding(top = h * 0.045f).size(w * 0.5f, h * 0.2f),
-            contentAlignment = Alignment.Center
-        ) {
-            Canvas(Modifier.fillMaxSize()) {
-                rotate(spin.value * 0.5f) {
-                    drawOval(
-                        Brush.sweepGradient(listOf(Color.Transparent, Gold, Color(0xFFFFF2B0), Color.Transparent)),
-                        topLeft = Offset(0f, size.height * 0.3f), size = Size(size.width, size.height * 0.42f),
-                        style = Stroke(5f)
+            drawImage(picture, dstOffset = dstOffset, dstSize = dstSize, filterQuality = FilterQuality.High)
+
+            // 1. The big planet turns slowly (the picture of its disc is turned inside the disc, fading at the rim)
+            run {
+                val c = p(53f, 233f)
+                val r = 158f * s
+                val bounds = Rect(c.x - r, c.y - r, c.x + r, c.y + r)
+                drawIntoCanvas { canvas ->
+                    canvas.saveLayer(bounds, Paint())
+                    rotate(planet.value, c) {
+                        drawImage(picture, dstOffset = dstOffset, dstSize = dstSize, filterQuality = FilterQuality.Medium)
+                    }
+                    drawRect(
+                        Brush.radialGradient(0f to Color.Black, 0.8f to Color.Black, 1f to Color.Transparent, center = c, radius = r),
+                        topLeft = bounds.topLeft, size = bounds.size, blendMode = BlendMode.DstIn
                     )
-                }
-                drawCrown(size.width / 2f, size.height * 0.04f, size.width * 0.3f)
-            }
-            if (logoId != 0) {
-                Image(
-                    painterResource(logoId), null, Modifier.fillMaxSize(0.8f)
-                        .graphicsLayer { rotationY = spin.value; cameraDistance = 14f * density }
-                )
-            } else {
-                Text(
-                    "G",
-                    style = TextStyle(brush = goldBrush, fontSize = (h.value * 0.1f).sp, fontWeight = FontWeight.Black),
-                    modifier = Modifier.padding(top = 18.dp)
-                        .graphicsLayer { rotationY = spin.value; cameraDistance = 14f * density }
-                )
-            }
-        }
-
-        // Name and promises
-        Column(
-            Modifier.align(Alignment.TopCenter).padding(top = h * 0.235f).fillMaxWidth(),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            Row(verticalAlignment = Alignment.Bottom) {
-                Text("Galaxy", style = TextStyle(brush = silverBrush, fontSize = 46.sp, fontWeight = FontWeight.Black, fontStyle = FontStyle.Italic))
-                Text("Ora", style = TextStyle(brush = goldBrush, fontSize = 46.sp, fontWeight = FontWeight.Black, fontStyle = FontStyle.Italic))
-            }
-            Text(
-                "Chat  ✦  Play  ✦  Connect",
-                color = Gold, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, fontStyle = FontStyle.Italic
-            )
-            Spacer(Modifier.height(10.dp))
-            Text(
-                "More Than Chat…\nA Complete Universe!",
-                color = Color(0xFFFFE9A8), fontSize = 13.sp, fontStyle = FontStyle.Italic, textAlign = TextAlign.Center
-            )
-        }
-
-        // The mascot floats gently
-        if (robotId != 0) {
-            Image(
-                painterResource(robotId), null,
-                Modifier.align(Alignment.BottomEnd).padding(bottom = h * 0.2f, end = w * 0.06f).size(w * 0.38f)
-                    .graphicsLayer { translationY = -float.value * 16f }
-            )
-        } else {
-            Canvas(
-                Modifier.align(Alignment.BottomEnd).padding(bottom = h * 0.21f, end = w * 0.1f).size(w * 0.3f, w * 0.38f)
-                    .graphicsLayer { translationY = -float.value * 16f }
-            ) { drawRobot(glow.value) }
-        }
-
-        // Loading text, bar, percent
-        Column(
-            Modifier.align(Alignment.BottomCenter).padding(bottom = h * 0.115f).fillMaxWidth().padding(horizontal = 36.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            Text(
-                "$status 🚀",
-                color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Medium,
-                modifier = Modifier.clip(RoundedCornerShape(50)).background(Color(0x99070B20)).padding(horizontal = 18.dp, vertical = 6.dp)
-            )
-            Spacer(Modifier.height(10.dp))
-            val p = progress.coerceIn(0f, 1f)
-            Box(Modifier.fillMaxWidth().height(12.dp).clip(RoundedCornerShape(50)).background(Color(0x66FFFFFF).copy(alpha = 0.12f))) {
-                Box(
-                    Modifier.fillMaxWidth(p.coerceAtLeast(0.03f)).fillMaxHeight().clip(RoundedCornerShape(50))
-                        .background(Brush.horizontalGradient(listOf(Purple, Color(0xFFB86BFF), Gold)))
-                )
-            }
-            Spacer(Modifier.height(4.dp))
-            Text("${(p * 100).toInt()}%", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium)
-        }
-
-        // Five promises
-        Row(
-            Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(bottom = 14.dp, start = 6.dp, end = 6.dp),
-            horizontalArrangement = Arrangement.SpaceEvenly
-        ) {
-            listOf(
-                "🛡️" to "Secure\n& Private", "⚡" to "Ultra Fast\nChat", "🎁" to "Amazing\nGifts",
-                "🎮" to "Fun\nGames", "👑" to "Premium\nExperience"
-            ).forEach { (icon, label) ->
-                Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(icon, fontSize = 24.sp)
-                    Text(label, color = Color(0xFFF5F5FF), fontSize = 10.sp, textAlign = TextAlign.Center, lineHeight = 12.sp)
+                    canvas.restore()
                 }
             }
+
+            // 2. The golden light over the crown gets stronger and weaker
+            drawCircle(
+                Brush.radialGradient(
+                    listOf(Color(0xFFFFC23A).copy(alpha = crown.value), Color.Transparent),
+                    center = p(420f, 105f), radius = 120f * s
+                ),
+                radius = 120f * s, center = p(420f, 105f), blendMode = BlendMode.Plus
+            )
+
+            // 3. GalaxyOra shines: a bright band sweeps over the letters (through the letters' own shape)
+            run {
+                val u = shine.value
+                if (u < 0.55f) {
+                    val x0 = 140f
+                    val y0 = 315f
+                    val bounds = Rect(p(x0, y0), Size(660f * s, 185f * s))
+                    val bx = bounds.left + (u / 0.55f) * (bounds.width + 240f * s) - 120f * s
+                    drawIntoCanvas { canvas ->
+                        canvas.saveLayer(bounds, Paint())
+                        drawImage(
+                            mask, dstOffset = IntOffset(bounds.left.roundToInt(), bounds.top.roundToInt()),
+                            dstSize = IntSize(bounds.width.roundToInt(), bounds.height.roundToInt()),
+                            colorFilter = ColorFilter.tint(Color.White, BlendMode.SrcIn)
+                        )
+                        drawRect(
+                            Brush.linearGradient(
+                                listOf(Color.Transparent, Color.White.copy(alpha = 0.85f), Color.Transparent),
+                                start = Offset(bx - 70f * s, bounds.top), end = Offset(bx + 70f * s, bounds.top + 60f * s)
+                            ),
+                            topLeft = bounds.topLeft, size = bounds.size, blendMode = BlendMode.DstIn
+                        )
+                        canvas.restore()
+                    }
+                }
+            }
+
+            // 4. The castle's lights breathe
+            for ((x, y) in listOf(700f to 640f, 748f to 590f, 790f to 560f, 835f to 575f, 868f to 520f, 905f to 640f)) {
+                drawCircle(
+                    Brush.radialGradient(listOf(Color(0xFFFFB347).copy(alpha = 0.35f * lights.value), Color.Transparent), center = p(x, y), radius = 34f * s),
+                    radius = 34f * s, center = p(x, y), blendMode = BlendMode.Plus
+                )
+            }
+
+            // 5. Water falls slowly down the castle's cliffs
+            for (r in listOf(Rect(668f, 752f, 712f, 860f), Rect(792f, 760f, 834f, 1020f), Rect(836f, 760f, 872f, 1010f))) {
+                clipRect(ox + r.left * s, oy + r.top * s, ox + r.right * s, oy + r.bottom * s) {
+                    val streaks = 5
+                    for (i in 0 until streaks) {
+                        val phase = (flow.value + i / streaks.toFloat()) % 1f
+                        val len = 46f
+                        val y = r.top - len + phase * (r.height + len)
+                        val x = r.left + (i + 0.5f) / streaks * r.width + sin(i * 2.3f) * 2f
+                        val a = 0.45f * sin(phase * PI.toFloat())
+                        drawLine(
+                            Brush.verticalGradient(listOf(Color.Transparent, Color(0xFFDDEEFF).copy(alpha = a), Color.Transparent), p(x, y).y, p(x, y + len).y),
+                            p(x, y), p(x, y + len), strokeWidth = 3f * s
+                        )
+                    }
+                }
+            }
+
+            // 6. The robot blinks: its smiling eyes flatten for a moment
+            run {
+                val b = blink.value
+                if (b in 0.90f..0.97f) {
+                    val dark = Color(0xFF02020F)
+                    val lineColor = Color(0xFF39D5FF)
+                    drawRoundRect(dark, p(596f, 912f), Size(58f * s, 34f * s), CornerRadius(10f * s))
+                    drawRoundRect(dark, p(672f, 906f), Size(38f * s, 34f * s), CornerRadius(10f * s))
+                    drawLine(lineColor, p(606f, 937f), p(644f, 937f), 4f * s)
+                    drawLine(lineColor, p(678f, 933f), p(704f, 933f), 4f * s)
+                }
+            }
+
+            // 7. The girl's hair moves in the wind: thin strips of the picture are shifted a little
+            if (hair) {
+                val t = wind.value * 2f * PI.toFloat()
+                val strip = 6
+                var y = 800
+                while (y < 1170) {
+                    val rise = ((y - 800) / 150f).coerceIn(0f, 1f)
+                    val fall = (1f - (y - 1100) / 70f).coerceIn(0f, 1f)
+                    val amp = 4.5f * rise * fall
+                    for ((x0, x1, k) in listOf(Triple(40, 140, 1f), Triple(140, 230, 0.5f))) {
+                        val shift = amp * k * sin(t + y * 0.021f + x0 * 0.01f)
+                        drawImage(
+                            picture,
+                            srcOffset = IntOffset(x0, y), srcSize = IntSize(x1 - x0, strip),
+                            dstOffset = IntOffset((ox + (x0 + shift) * s).roundToInt(), (oy + y * s).roundToInt()),
+                            dstSize = IntSize(((x1 - x0) * s).roundToInt(), (strip * s).roundToInt() + 1),
+                            filterQuality = FilterQuality.Medium
+                        )
+                    }
+                    y += strip
+                }
+            }
+
+            // The loading panel covers the drawn bar and its text, and shows the real progress
+            drawRoundRect(Color(0xF2090D28), p(135f, 1332f), Size(690f * s, 158f * s), CornerRadius(30f * s))
+            drawRoundRect(Purple.copy(alpha = 0.7f), p(135f, 1332f), Size(690f * s, 158f * s), CornerRadius(30f * s), style = Stroke(2f * s))
+            val barLeft = 175f
+            val barWidth = 590f
+            val barTop = 1404f
+            val barH = 26f
+            drawRoundRect(Color(0x33FFFFFF), p(barLeft, barTop), Size(barWidth * s, barH * s), CornerRadius(barH * s / 2f))
+            val fill = (progress.coerceIn(0f, 1f) * barWidth).coerceAtLeast(barH)
+            drawRoundRect(
+                Brush.horizontalGradient(
+                    listOf(Purple, Color(0xFFB86BFF), Gold),
+                    startX = p(barLeft, 0f).x, endX = p(barLeft + barWidth, 0f).x
+                ),
+                p(barLeft, barTop), Size(fill * s, barH * s), CornerRadius(barH * s / 2f)
+            )
+            // a little star at the tip of the bar
+            val tip = p(barLeft + fill - 6f, barTop + barH / 2f)
+            val star = Path()
+            for (i in 0 until 10) {
+                val rr = (if (i % 2 == 0) 17f else 7f) * s
+                val ang = -PI.toFloat() / 2f + i * PI.toFloat() / 5f
+                val px = tip.x + kotlin.math.cos(ang) * rr
+                val py = tip.y + kotlin.math.sin(ang) * rr
+                if (i == 0) star.moveTo(px, py) else star.lineTo(px, py)
+            }
+            star.close()
+            drawPath(star, Gold)
         }
-    }
-}
 
-private fun DrawScope.drawStars(clock: State<Float>) {
-    stars.forEach { s ->
-        val a = 0.35f + 0.65f * (0.5f + 0.5f * sin(2f * PI.toFloat() * (clock.value * s.speed + s.phase)))
-        drawCircle(Color.White.copy(alpha = a), s.r, Offset(s.x * size.width, s.y * size.height))
+        // The words of the loading panel
+        val textWidth = with(density) { (690f * s).toDp() }
+        Text(
+            "$status 🚀",
+            color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Medium, textAlign = TextAlign.Center,
+            modifier = Modifier.width(textWidth).offset { IntOffset((ox + 135f * s).roundToInt(), (oy + 1346f * s).roundToInt()) }
+        )
+        Text(
+            "${(progress.coerceIn(0f, 1f) * 100).toInt()}%",
+            color = Color(0xFFFFF1C2), fontSize = 14.sp, fontWeight = FontWeight.Medium, textAlign = TextAlign.Center,
+            modifier = Modifier.width(textWidth).offset { IntOffset((ox + 135f * s).roundToInt(), (oy + 1446f * s).roundToInt()) }
+        )
     }
-}
-
-private fun DrawScope.drawPlanet(clock: State<Float>, float: State<Float>) {
-    val r = size.width * 0.22f
-    val c = Offset(size.width * 0.04f, size.height * 0.1f + float.value * 10f)
-    drawCircle(Brush.radialGradient(listOf(Color(0xFFB79BFF), Color(0xFF5A3BB0), Color(0xFF1B1250)), c - Offset(r * 0.3f, r * 0.3f), r * 1.4f), r, c)
-    // Surface craters drift slowly: that is the rotation
-    val drift = clock.value * r * 2f
-    for (i in 0 until 7) {
-        val x = ((i * 0.37f * r * 2f + drift) % (r * 2f)) - r
-        val y = (i * 0.29f % 1f - 0.5f) * r * 1.5f
-        if (x * x + y * y < r * r * 0.7f) drawCircle(Color(0x33200A60), r * (0.08f + 0.02f * (i % 3)), c + Offset(x, y))
-    }
-    drawCircle(Color(0x33B79BFF), r * 1.06f, c, style = Stroke(3f))
-}
-
-private fun DrawScope.drawRingedPlanet(float: State<Float>) {
-    val c = Offset(size.width * 0.84f, size.height * 0.09f + float.value * 6f)
-    val r = size.width * 0.05f
-    drawCircle(Brush.radialGradient(listOf(Color(0xFFD9C7FF), Color(0xFF6E4BD0)), c, r), r, c)
-    rotate(-18f, c) {
-        drawOval(Color(0xFFCDB6FF), c - Offset(r * 2f, r * 0.55f), Size(r * 4f, r * 1.1f), style = Stroke(3f))
-    }
-}
-
-private fun DrawScope.drawCastle(float: State<Float>, glow: State<Float>) {
-    val dy = float.value * 8f
-    val baseX = size.width * 0.52f
-    val baseY = size.height * 0.46f + dy
-    val islandW = size.width * 0.46f
-    // Waterfall
-    drawRect(Brush.verticalGradient(listOf(Color(0xCC9FD8FF), Color.Transparent), baseY, baseY + size.height * 0.13f),
-        Offset(baseX + islandW * 0.38f, baseY), Size(islandW * 0.07f, size.height * 0.13f))
-    drawRect(Brush.verticalGradient(listOf(Color(0xCC9FD8FF), Color.Transparent), baseY, baseY + size.height * 0.1f),
-        Offset(baseX + islandW * 0.55f, baseY), Size(islandW * 0.05f, size.height * 0.1f))
-    // Island underside
-    val rock = Path().apply {
-        moveTo(baseX, baseY); lineTo(baseX + islandW, baseY)
-        lineTo(baseX + islandW * 0.8f, baseY + size.height * 0.05f); lineTo(baseX + islandW * 0.55f, baseY + size.height * 0.07f)
-        lineTo(baseX + islandW * 0.25f, baseY + size.height * 0.045f); close()
-    }
-    drawPath(rock, Brush.verticalGradient(listOf(Color(0xFF3B2F6E), Color(0xFF15103A)), baseY, baseY + size.height * 0.07f))
-    // Towers: x, width, height as fractions of the island
-    val towers = listOf(
-        Triple(0.05f, 0.1f, 0.07f), Triple(0.18f, 0.12f, 0.12f), Triple(0.35f, 0.14f, 0.2f),
-        Triple(0.55f, 0.1f, 0.15f), Triple(0.7f, 0.12f, 0.1f), Triple(0.84f, 0.1f, 0.06f)
-    )
-    towers.forEachIndexed { i, (fx, fw, fh) ->
-        val x = baseX + islandW * fx
-        val tw = islandW * fw
-        val th = size.height * fh
-        drawRect(Brush.verticalGradient(listOf(Color(0xFFC9C3F4), Color(0xFF6A63B8)), baseY - th, baseY), Offset(x, baseY - th), Size(tw, th))
-        val roof = Path().apply { moveTo(x - tw * 0.1f, baseY - th); lineTo(x + tw / 2f, baseY - th - th * 0.7f); lineTo(x + tw * 1.1f, baseY - th); close() }
-        drawPath(roof, Brush.verticalGradient(listOf(Blue, Color(0xFF1B3F9A)), baseY - th * 1.7f, baseY - th))
-        // Lit windows pulse
-        for (j in 0 until 3) {
-            val wy = baseY - th * (0.25f + 0.25f * j)
-            val a = (glow.value * (0.7f + 0.3f * sin(i * 1.7f + j))).coerceIn(0f, 1f)
-            drawRoundRect(Gold.copy(alpha = a), Offset(x + tw * 0.38f, wy), Size(tw * 0.22f, th * 0.1f), CornerRadius(2f))
-        }
-    }
-    drawCircle(Gold.copy(alpha = 0.10f * glow.value), size.width * 0.2f, Offset(baseX + islandW * 0.5f, baseY - size.height * 0.1f))
-}
-
-private fun DrawScope.drawRock() {
-    val top = size.height * 0.8f
-    val rock = Path().apply {
-        moveTo(0f, size.height); lineTo(0f, top + size.height * 0.05f)
-        quadraticTo(size.width * 0.25f, top - size.height * 0.02f, size.width * 0.5f, top + size.height * 0.015f)
-        quadraticTo(size.width * 0.8f, top - size.height * 0.015f, size.width, top + size.height * 0.04f)
-        lineTo(size.width, size.height); close()
-    }
-    drawPath(rock, Brush.verticalGradient(listOf(Color(0xFF2A2A44), Color(0xFF080A1C)), top, size.height))
-    // Crystals
-    fun crystal(x: Float, h: Float, w: Float) {
-        val b = size.height * 0.93f
-        val p = Path().apply { moveTo(x, b); lineTo(x + w * 0.2f, b - h); lineTo(x + w * 0.6f, b - h * 0.8f); lineTo(x + w, b); close() }
-        drawPath(p, Brush.verticalGradient(listOf(Color(0xFFE0B8FF), Purple), b - h, b))
-    }
-    crystal(size.width * 0.01f, size.height * 0.07f, size.width * 0.08f)
-    crystal(size.width * 0.07f, size.height * 0.045f, size.width * 0.05f)
-    crystal(size.width * 0.88f, size.height * 0.075f, size.width * 0.09f)
-    crystal(size.width * 0.82f, size.height * 0.04f, size.width * 0.05f)
-}
-
-private fun DrawScope.drawCrown(cx: Float, topY: Float, width: Float) {
-    val l = cx - width / 2f
-    val h = width * 0.5f
-    val p = Path().apply {
-        moveTo(l, topY + h); lineTo(l, topY + h * 0.35f); lineTo(l + width * 0.25f, topY + h * 0.65f)
-        lineTo(cx, topY); lineTo(l + width * 0.75f, topY + h * 0.65f); lineTo(l + width, topY + h * 0.35f)
-        lineTo(l + width, topY + h); close()
-    }
-    drawPath(p, goldBrush)
-    drawCircle(Gold, width * 0.05f, Offset(l, topY + h * 0.3f))
-    drawCircle(Gold, width * 0.06f, Offset(cx, topY - width * 0.02f))
-    drawCircle(Gold, width * 0.05f, Offset(l + width, topY + h * 0.3f))
-    drawCircle(Color(0xFFB86BFF), width * 0.05f, Offset(cx, topY + h * 0.65f))
-}
-
-private fun DrawScope.drawRobot(glow: Float) {
-    val w = size.width
-    val h = size.height
-    // Cape
-    val cape = Path().apply { moveTo(w * 0.2f, h * 0.5f); lineTo(w * 0.95f, h * 0.72f); lineTo(w * 0.75f, h * 0.92f); lineTo(w * 0.2f, h * 0.8f); close() }
-    drawPath(cape, Brush.linearGradient(listOf(Gold, GoldDeep)))
-    // Body and feet
-    drawRoundRect(Brush.verticalGradient(listOf(Color.White, Color(0xFFC9CEE8))), Offset(w * 0.22f, h * 0.45f), Size(w * 0.5f, h * 0.42f), CornerRadius(w * 0.2f))
-    drawRoundRect(Color(0xFF278CFF).copy(alpha = glow), Offset(w * 0.37f, h * 0.55f), Size(w * 0.2f, h * 0.14f), CornerRadius(8f))
-    drawCircle(Color(0xFFE8EAF7), w * 0.1f, Offset(w * 0.32f, h * 0.9f))
-    drawCircle(Color(0xFFE8EAF7), w * 0.1f, Offset(w * 0.62f, h * 0.9f))
-    // Head with visor and smiling eyes
-    drawCircle(Brush.radialGradient(listOf(Color.White, Color(0xFFBFC4E6)), Offset(w * 0.45f, h * 0.2f), w * 0.4f), w * 0.36f, Offset(w * 0.47f, h * 0.27f))
-    drawRoundRect(Color(0xFF0A0E2E), Offset(w * 0.2f, h * 0.17f), Size(w * 0.55f, h * 0.2f), CornerRadius(w * 0.1f))
-    val eye = Stroke(5f, cap = androidx.compose.ui.graphics.StrokeCap.Round)
-    drawArc(Blue, 200f, 140f, false, Offset(w * 0.3f, h * 0.2f), Size(w * 0.14f, h * 0.1f), style = eye)
-    drawArc(Blue, 200f, 140f, false, Offset(w * 0.52f, h * 0.2f), Size(w * 0.14f, h * 0.1f), style = eye)
-    // Star in the raised hand
-    drawCircle(Color(0xFFE8EAF7), w * 0.06f, Offset(w * 0.8f, h * 0.38f))
-    val star = Path()
-    for (i in 0 until 10) {
-        val r = if (i % 2 == 0) w * 0.12f else w * 0.05f
-        val a = -PI.toFloat() / 2f + i * PI.toFloat() / 5f
-        val pt = Offset(w * 0.86f + cos(a) * r, h * 0.27f + sin(a) * r)
-        if (i == 0) star.moveTo(pt.x, pt.y) else star.lineTo(pt.x, pt.y)
-    }
-    star.close()
-    drawPath(star, Gold)
 }
