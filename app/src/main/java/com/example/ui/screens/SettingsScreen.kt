@@ -30,6 +30,9 @@ fun SettingsScreen(onBack: () -> Unit, onOpenProfile: () -> Unit) {
 
     var dialog by remember { mutableStateOf<String?>(null) }
     val current = settings
+    fun saveSettings(s: PrivateSettings) {
+        viewModel.runAction("Saved") { me -> viewModel.account.saveSettings(me, s) }
+    }
 
     ListPage(title = "Settings", onBack = onBack) {
         if (current == null) {
@@ -39,9 +42,6 @@ fun SettingsScreen(onBack: () -> Unit, onOpenProfile: () -> Unit) {
         fun savePrivacy(p: PrivacySettings) {
             val me = myUid ?: return
             viewModel.runAction("Saved") { viewModel.social.savePrivacy(me, p) }
-        }
-        fun saveSettings(s: PrivateSettings) {
-            viewModel.runAction("Saved") { me -> viewModel.account.saveSettings(me, s) }
         }
 
         item {
