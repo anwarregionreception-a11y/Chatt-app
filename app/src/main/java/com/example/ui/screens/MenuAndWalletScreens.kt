@@ -83,7 +83,7 @@ fun MenuTab(
                             RolePill(currentUser)
                         }
                     }
-                    GalaxyIconButton(onOpenProfile) { Text("\uD83D\uDEE1\uFE0F", fontSize = 20.sp) }
+                    GalaxyIconButton(onOpenProfile) { GalaxyPic("gz_security", 28.dp, emojiSp = 20) }
                 }
 
                 Row(
@@ -96,9 +96,7 @@ fun MenuTab(
                             .padding(horizontal = 10.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Box(Modifier.size(26.dp).clip(CircleShape).background(Galaxy.gold), contentAlignment = Alignment.Center) {
-                            Text("$", color = Color(0xFF6B4300), fontWeight = FontWeight.Black, fontSize = 15.sp)
-                        }
+                        GalaxyPic("gz_coins", 28.dp)
                         Column {
                             Text(
                                 text = if (currentUser.showCoinsOnProfile) coinText(currentUser.walletCoins) else "Hidden (${coinText(currentUser.walletCoins)})",
@@ -127,8 +125,8 @@ fun MenuTab(
                 MenuBlock(ShopBlock("Support", "gx_menu_support", null, Color(0xFF3DDC84), "Contact or apply", "menu_support"), onOpenSupport),
                 MenuBlock(ShopBlock("ID Switch", "gx_menu_idswitch", null, Color(0xFF5C7CFF), "Add or switch IDs", "menu_accounts"), onOpenAccounts),
                 MenuBlock(ShopBlock("Top-up", "gx_menu_topup", null, Color(0xFFFFB300), "Buy coins", "menu_buy_coins"), onOpenBuyCoins),
-                MenuBlock(ShopBlock("Authority Levels", "\uD83C\uDFC5", null, Color(0xFFFF7A29), "16 levels and benefits", "menu_authority_guide"), onOpenAuthorityGuide),
-                MenuBlock(ShopBlock("FAQ", "\u2753", null, Color(0xFF8FA3B8), "Questions and answers", "menu_faq"), onOpenFaq)
+                MenuBlock(ShopBlock("Authority Levels", "gz_silverstar", null, Color(0xFFFF7A29), "16 levels and benefits", "menu_authority_guide"), onOpenAuthorityGuide),
+                MenuBlock(ShopBlock("FAQ", "gz_help", null, Color(0xFF8FA3B8), "Questions and answers", "menu_faq"), onOpenFaq)
             )
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 blocks.chunked(2).forEachIndexed { r, row ->
@@ -173,7 +171,7 @@ fun MenuTab(
                     .clickable(onClick = onLogout).testTag("logout_button"),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center
             ) {
-                Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = null, tint = Color(0xFFFF6FB0))
+                GalaxyPic("gz_logout", 26.dp, emojiSp = 18)
                 Spacer(Modifier.width(8.dp))
                 Text("Logout", color = Color(0xFFFF6FB0), fontWeight = FontWeight.Bold, fontSize = 16.sp)
             }

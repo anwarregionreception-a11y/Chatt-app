@@ -254,7 +254,7 @@ fun OnlineGroupScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                GalaxyIconButton(onBack, 38.dp) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = Galaxy.Text) }
+                GalaxyIconButton(onBack, 38.dp) { GalaxyPic("gz_t_back", 22.dp, emojiSp = 16) }
                 Box(
                     Modifier.size(50.dp).border(2.dp, Galaxy.gold, androidx.compose.foundation.shape.CircleShape).padding(3.dp)
                         .clip(androidx.compose.foundation.shape.CircleShape).background(Color(0x66813FFF)).clickable { onOpenInfo() },
@@ -272,15 +272,15 @@ fun OnlineGroupScreen(
                         }
                     }
                 }
-                GalaxyIconButton({ showSwitcher = true }, 38.dp) { Icon(Icons.Filled.RocketLaunch, "Group Switcher", tint = Galaxy.Text) }
+                GalaxyIconButton({ showSwitcher = true }, 38.dp) { GalaxyPic("gz_t_rocket", 24.dp, emojiSp = 16) }
                 if (room?.groupId == groupId) {
                     GalaxyIconButton({
                         StageRoom.leave(context)
                         onBack()
-                    }, 38.dp) { Icon(Icons.AutoMirrored.Filled.ExitToApp, "Leave room", tint = Galaxy.Text) }
+                    }, 38.dp) { GalaxyPic("gz_t_exit", 22.dp, emojiSp = 16) }
                 }
                 if (member != null || isAppOwner || isModerator) {
-                    GalaxyIconButton({ showMembers = true }, 38.dp) { Icon(Icons.Filled.Group, "Members", tint = Galaxy.Text) }
+                    GalaxyIconButton({ showMembers = true }, 38.dp) { GalaxyPic("gz_t_addfriend", 24.dp, emojiSp = 16) }
                 }
             }
         }

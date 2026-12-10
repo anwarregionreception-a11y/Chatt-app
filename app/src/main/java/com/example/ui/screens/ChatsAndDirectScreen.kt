@@ -102,7 +102,7 @@ fun ChatsTab(
                 val entries = listOfNotNull(
                     ChatEntry(
                         ShopBlock(
-                            "(System) Official", "gx_admin_message", null, Color(0xFFFFB300),
+                            "(System) Official", "gz_messages", null, Color(0xFFFFB300),
                             "From the Owner", "chat_official"
                         ),
                         onOpenSystemInbox

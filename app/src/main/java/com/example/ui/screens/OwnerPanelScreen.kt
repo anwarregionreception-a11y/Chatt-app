@@ -346,13 +346,15 @@ private fun PresenceDetails(person: PresenceUser) {
 /** The 3D icon of an admin module (the emoji where there is no drawn icon yet). */
 private fun adminPic(section: PanelSection): String = when (section.title) {
     "Users" -> "gx_admin_users"; "Reports" -> "gx_admin_reports"; "Staff" -> "gx_admin_staff"
-    "Top-up" -> "gx_admin_topup"; "Message" -> "gx_admin_message"; "Groups" -> "gx_admin_groups"
-    "Backgrounds" -> "gx_admin_backgrounds"; "Costumes" -> "gx_admin_costumes"; "Gifts" -> "gx_admin_gifts"
-    "My Wallet" -> "gx_admin_wallet"; "Vaults" -> "gx_admin_vaults"; "Cannon" -> "gx_admin_cannon"
-    "Game Shop" -> "gx_admin_gameshop"; "App Control" -> "gx_admin_appcontrol"; "Audit Log" -> "gx_admin_auditlog"
-    "Word Filter" -> "gx_admin_wordfilter"; "Claw Machine" -> "gx_admin_claw"; "Basketball" -> "gx_admin_basketball"
-    "Test accounts" -> "gx_admin_tests"; "Verification" -> "gx_admin_verification"; "Ads" -> "gx_admin_ads"
-    "Themes" -> "gx_admin_themes"; "Premium Wheel" -> "gx_admin_wheel"; "Donors and VIP" -> "gx_admin_vip"
-    "Animated Rings" -> "gx_admin_rings"; "Titles" -> "gx_admin_titles"
+    "Top-up" -> "gx_admin_topup"; "Message" -> "gz_messages"; "Groups" -> "gz_groups"
+    "Backgrounds" -> "gz_backgrounds"; "Costumes" -> "gz_costumes"; "Gifts" -> "gz_gifts"
+    "My Wallet" -> "gz_wallet"; "Vaults" -> "gz_vaults"; "Cannon" -> "gz_cannon"
+    "Game Shop" -> "gz_gameshop"; "App Control" -> "gz_appcontrol"; "Audit Log" -> "gz_auditlog"
+    "Word Filter" -> "gz_wordfilter"; "Statistics" -> "gz_statistics"; "Bonus" -> "gz_bonus"
+    "Daily Check-in" -> "gz_daily"; "Leaderboard" -> "gz_leaderboard"
+    "Claw Machine" -> "gz_claw"; "Basketball" -> "gz_basketball"
+    "Test accounts" -> "gz_tests"; "Verification" -> "gz_verification"; "Ads" -> "gz_ads"
+    "Themes" -> "gz_themes"; "Premium Wheel" -> "gz_wheel"; "Donors and VIP" -> "gz_vip"
+    "Animated Rings" -> "gz_rings"; "Titles" -> "gz_titles"
     else -> section.picture
 }

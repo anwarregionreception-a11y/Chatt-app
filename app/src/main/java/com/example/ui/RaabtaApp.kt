@@ -162,7 +162,13 @@ fun RaabtaAppRoot(viewModel: RaabtaViewModel) {
             viewModel.gameShop.observe().collect { live -> live.data?.let { map -> value = map.mapValues { it.value.image } } }
         }
     }
-    CompositionLocalProvider(LocalAppViewModel provides viewModel, LocalCoinCents provides walletCents, LocalShopImages provides shopImages) {
+    val waterClock = androidx.compose.animation.core.rememberInfiniteTransition(label = "water").animateFloat(
+        0f, 1f, androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(9000, easing = androidx.compose.animation.core.LinearEasing)), label = "waterClock"
+    )
+    CompositionLocalProvider(
+        LocalAppViewModel provides viewModel, LocalCoinCents provides walletCents, LocalShopImages provides shopImages,
+        com.example.ui.screens.LocalWaterClock provides waterClock
+    ) {
     if (currentUser != null) KickNoticePopup()
     Scaffold(
         snackbarHost = { SnackbarHost(snackbarHostState, Modifier.imePadding()) },
@@ -379,7 +385,7 @@ private fun AuthenticatedNavHost(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        com.example.ui.screens.GalaxyLogo(size = 20)
+                        com.example.ui.screens.GalaxyLogo(height = 46.dp)
                         Spacer(Modifier.weight(1f))
                         com.example.ui.screens.GalaxyCoinPill(coinText(user.walletCoins)) { navController.navigate(Routes.TOP_UP) }
                         com.example.ui.screens.GalaxyBell(36.dp) { navController.navigate(Routes.ANNOUNCEMENTS) }

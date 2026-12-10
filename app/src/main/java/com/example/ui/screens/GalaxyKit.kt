@@ -24,6 +24,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -77,67 +79,157 @@ fun GalaxyBackdrop(modifier: Modifier = Modifier, content: @Composable BoxScope.
     )
 }
 
+/** One clock for the water feel of every glass card, button and pill (read only while drawing). */
+val LocalWaterClock = androidx.compose.runtime.staticCompositionLocalOf<State<Float>> { mutableStateOf(0f) }
+
+private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawWater(t: Float, phase: Float) {
+    val w = size.width
+    val h = size.height
+    if (w <= 0f || h <= 0f) return
+    val tau = (2 * Math.PI).toFloat()
+    fun wave(base: Float, amp: Float, freq: Float, speed: Float, alpha: Float) {
+        val path = androidx.compose.ui.graphics.Path()
+        val step = (w / 14f).coerceAtLeast(6f)
+        var x = 0f
+        path.moveTo(0f, h)
+        while (x <= w + step) {
+            val y = h * base + h * amp * kotlin.math.sin(x / w * tau * freq + (t * speed) * tau + phase)
+            path.lineTo(x, y)
+            x += step
+        }
+        path.lineTo(w + step, h)
+        path.close()
+        drawPath(path, Brush.verticalGradient(listOf(Color.White.copy(alpha = alpha), Color.White.copy(alpha = alpha * 0.2f)), h * (base - amp), h))
+    }
+    wave(0.62f, 0.05f, 1.4f, 1f, 0.07f)
+    wave(0.78f, 0.04f, 2.1f, -1f, 0.06f)
+    // a soft glint drifting across, like light on moving water
+    val gx = ((t + phase / tau) % 1f) * (w * 2.2f) - w * 0.6f
+    drawRect(
+        Brush.linearGradient(
+            listOf(Color.Transparent, Color.White.copy(alpha = 0.09f), Color.Transparent),
+            androidx.compose.ui.geometry.Offset(gx, 0f), androidx.compose.ui.geometry.Offset(gx + w * 0.5f, h)
+        )
+    )
+}
+
+/** Makes a rounded thing feel like it holds clear moving water. Put it after the clip and background. */
+fun Modifier.waterFeel(): Modifier = composed {
+    val clock = LocalWaterClock.current
+    val phase = remember { (Math.random() * 6.28).toFloat() }
+    this.drawBehind { drawWater(clock.value, phase) }
+}
+
+private const val RING_CX = 400f
+private const val RING_CY = 160f
+private const val RING_RX = 384f
+private const val RING_RY = 92f
+private const val RING_TILT = -8.4f
+private const val STAR_HOME = -35f
+
+/** How much of the ring can be seen at this angle (in degrees); behind the letters it is hidden. */
+private fun ringVisible(deg: Float): Float {
+    var a = deg % 360f
+    if (a > 180f) a -= 360f
+    if (a < -180f) a += 360f
+    fun bump(lo: Float, hi: Float): Float {
+        val d = when { a < lo -> lo - a; a > hi -> a - hi; else -> 0f }
+        return (1f - d / 14f).coerceIn(0f, 1f)
+    }
+    return maxOf(bump(-180f, -152f), bump(-108f, 25f), bump(115f, 180f))
+}
+
+private fun ringPoint(deg: Float, scale: Float): androidx.compose.ui.geometry.Offset {
+    val a = Math.toRadians(deg.toDouble())
+    val t = Math.toRadians(RING_TILT.toDouble())
+    val x = RING_RX * kotlin.math.cos(a)
+    val y = RING_RY * kotlin.math.sin(a)
+    return androidx.compose.ui.geometry.Offset(
+        ((RING_CX + x * kotlin.math.cos(t) - y * kotlin.math.sin(t)) * scale).toFloat(),
+        ((RING_CY + x * kotlin.math.sin(t) + y * kotlin.math.cos(t)) * scale).toFloat()
+    )
+}
+
 /**
- * "Galaxy" in silver and "Ora" in gold. A golden swoosh circles the name and shines as it turns, and a
- * small star travels round it. One light animation, no recomposition (it only redraws the swoosh).
+ * The GalaxyOra logo. Its golden ring does not turn: a shine runs along it, and a golden star travels
+ * round it, comes back to its own place, twinkles and goes again.
  */
 @Composable
-fun GalaxyLogo(modifier: Modifier = Modifier, size: Int = 26, tagline: Boolean = true) {
+fun GalaxyLogo(modifier: Modifier = Modifier, height: Dp = 48.dp) {
     val clock = androidx.compose.animation.core.rememberInfiniteTransition(label = "logo").animateFloat(
-        initialValue = 0f, targetValue = 1f, animationSpec =
-        androidx.compose.animation.core.infiniteRepeatable(
-            androidx.compose.animation.core.tween(4200, easing = androidx.compose.animation.core.LinearEasing)
+        initialValue = 0f, targetValue = 1f,
+        animationSpec = androidx.compose.animation.core.infiniteRepeatable(
+            androidx.compose.animation.core.tween(9000, easing = androidx.compose.animation.core.LinearEasing)
         ),
         label = "logoClock"
     )
-    Box(modifier.padding(horizontal = (size / 4).dp, vertical = (size / 6).dp)) {
-        androidx.compose.foundation.Canvas(Modifier.matchParentSize()) {
+    Box(modifier.height(height).aspectRatio(800f / 300f)) {
+        androidx.compose.foundation.Image(
+            androidx.compose.ui.res.painterResource(com.rabbta.chatapp.v1.R.drawable.gx_logo), "GalaxyOra",
+            Modifier.fillMaxSize()
+        )
+        androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
             val t = clock.value
-            val w = this.size.width
-            val h = this.size.height
-            val cx = w / 2f
-            val cy = h * 0.46f
-            val rx = w * 0.56f
-            val ry = h * 0.42f
-            val tilt = -7f
-            rotate(tilt, androidx.compose.ui.geometry.Offset(cx, cy)) {
-                // The swoosh: a gold ellipse whose bright spot slides round it
-                rotate(t * 360f, androidx.compose.ui.geometry.Offset(cx, cy)) {
-                    drawOval(
-                        Brush.sweepGradient(
-                            0.00f to Color.Transparent, 0.25f to Color(0x66FFC857), 0.45f to Color(0xFFFFF2B0),
-                            0.55f to Color(0xFFFFC857), 0.80f to Color(0x33FFC857), 1.00f to Color.Transparent,
-                            center = androidx.compose.ui.geometry.Offset(cx, cy)
-                        ),
-                        topLeft = androidx.compose.ui.geometry.Offset(cx - rx, cy - ry),
-                        size = androidx.compose.ui.geometry.Size(rx * 2f, ry * 2f),
-                        style = androidx.compose.ui.graphics.drawscope.Stroke(2.2f * density)
-                    )
+            val scale = size.width / 800f
+            val gold = Color(0xFFFFD87A)
+            val white = Color(0xFFFFF7D6)
+            var starDeg = STAR_HOME
+            var twinkle = 0.55f
+            when {
+                t < 0.40f -> {   // the star goes once round the ring
+                    val u = t / 0.40f
+                    val e = u * u * (3f - 2f * u)
+                    starDeg = STAR_HOME + 360f * e
+                    twinkle = 0.7f
+                    // a short tail behind it
+                    for (k in 1..9) {
+                        val d = starDeg - k * 3.2f
+                        val vis = ringVisible(d)
+                        if (vis > 0f) drawCircle(gold.copy(alpha = 0.5f * vis * (1f - k / 10f)), (5f - k * 0.4f) * scale * 1.6f, ringPoint(d, scale))
+                    }
                 }
-                // The star goes round the same ellipse
-                val a = t * 2f * Math.PI.toFloat()
-                val sx = cx + rx * kotlin.math.cos(a)
-                val sy = cy + ry * kotlin.math.sin(a)
-                val r = 5.5f * density
-                drawCircle(Color(0x44FFC857), r * 1.8f, androidx.compose.ui.geometry.Offset(sx, sy))
+                t < 0.55f -> {   // back home: it flashes
+                    val u = (t - 0.40f) / 0.15f
+                    twinkle = 0.55f + 0.9f * kotlin.math.sin(u * Math.PI.toFloat())
+                }
+                else -> twinkle = 0.55f + 0.12f * kotlin.math.sin(t * 40f)
+            }
+            // the ring's shine: a bright spot running along the visible ring
+            if (t in 0.55f..0.88f) {
+                val u = (t - 0.55f) / 0.33f
+                val centre = 115f + 270f * u
+                for (i in -10..10) {
+                    val d0 = centre + i * 1.8f
+                    val d1 = centre + (i + 1) * 1.8f
+                    val fall = 1f - kotlin.math.abs(i) / 10.5f
+                    val vis = minOf(ringVisible(d0), ringVisible(d1))
+                    if (vis > 0f) {
+                        val a = ringPoint(d0, scale)
+                        val b = ringPoint(d1, scale)
+                        drawLine(gold.copy(alpha = 0.35f * fall * vis), a, b, 7f * scale * fall + 1f)
+                        drawLine(white.copy(alpha = 0.9f * fall * vis), a, b, 2.6f * scale)
+                    }
+                }
+            }
+            // the star
+            val vis = if (t < 0.40f) ringVisible(starDeg) else 1f
+            if (vis > 0f) {
+                val c = ringPoint(starDeg, scale)
+                val r = 19f * scale * twinkle
+                drawCircle(gold.copy(alpha = 0.28f * vis * twinkle), r * 1.5f, c)
                 val star = androidx.compose.ui.graphics.Path()
+                val inner = r * 0.2f
                 for (i in 0 until 8) {
-                    val rr = if (i % 2 == 0) r else r * 0.28f
-                    val ang = i * Math.PI.toFloat() / 4f
-                    val x = sx + kotlin.math.cos(ang) * rr
-                    val y = sy + kotlin.math.sin(ang) * rr
+                    val rr = if (i % 2 == 0) (if (i % 4 == 0) r else r * 0.62f) else inner
+                    val ang = i * Math.PI.toFloat() / 4f - Math.PI.toFloat() / 2f
+                    val x = c.x + kotlin.math.cos(ang) * rr
+                    val y = c.y + kotlin.math.sin(ang) * rr
                     if (i == 0) star.moveTo(x, y) else star.lineTo(x, y)
                 }
                 star.close()
-                drawPath(star, Color(0xFFFFF2B0))
+                drawPath(star, white.copy(alpha = vis))
+                drawCircle(Color.White.copy(alpha = vis), r * 0.14f, c)
             }
-        }
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Row(verticalAlignment = Alignment.Bottom) {
-                Text("Galaxy", softWrap = false, maxLines = 1, style = TextStyle(brush = Galaxy.silver, fontSize = size.sp, fontWeight = FontWeight.Black, fontStyle = FontStyle.Italic))
-                Text("Ora", softWrap = false, maxLines = 1, style = TextStyle(brush = Galaxy.gold, fontSize = size.sp, fontWeight = FontWeight.Black, fontStyle = FontStyle.Italic))
-            }
-            if (tagline) Text("Chat \u2022 Play \u2022 Connect", softWrap = false, maxLines = 1, color = Galaxy.Text, fontSize = (size / 2.3f).sp, fontStyle = FontStyle.Italic)
         }
     }
 }
@@ -153,15 +245,13 @@ fun Modifier.pressScale(source: MutableInteractionSource): Modifier = composed {
 @Composable
 fun GalaxyCoinPill(text: String, onClick: () -> Unit) {
     Row(
-        Modifier.clip(RoundedCornerShape(50)).background(Color(0x66101936))
+        Modifier.clip(RoundedCornerShape(50)).background(Color(0x66101936)).waterFeel()
             .border(1.dp, Brush.horizontalGradient(listOf(Galaxy.Purple, Galaxy.Blue)), RoundedCornerShape(50))
             .clickable(onClick = onClick).padding(start = 5.dp, end = 3.dp, top = 3.dp, bottom = 3.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        Box(Modifier.size(22.dp).clip(CircleShape).background(Galaxy.gold), contentAlignment = Alignment.Center) {
-            Text("$", color = Color(0xFF6B4300), fontWeight = FontWeight.Black, fontSize = 15.sp)
-        }
+        GalaxyPic("gz_coins", 24.dp)
         Text(text, color = Galaxy.Text, fontWeight = FontWeight.Bold, fontSize = 12.sp, maxLines = 1, softWrap = false)
         Box(Modifier.size(24.dp).clip(CircleShape).background(Galaxy.purpleButton), contentAlignment = Alignment.Center) {
             Text("+", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 20.sp)
@@ -173,6 +263,7 @@ fun GalaxyCoinPill(text: String, onClick: () -> Unit) {
 fun GalaxyIconButton(onClick: () -> Unit, size: Dp = 44.dp, content: @Composable () -> Unit) {
     Box(
         Modifier.size(size).clip(CircleShape).background(Color(0x66101936))
+            .waterFeel()
             .border(1.dp, Brush.linearGradient(listOf(Galaxy.Purple, Galaxy.Blue.copy(alpha = 0.5f))), CircleShape)
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center
@@ -181,7 +272,7 @@ fun GalaxyIconButton(onClick: () -> Unit, size: Dp = 44.dp, content: @Composable
 
 @Composable
 fun GalaxyBell(size: Dp = 44.dp, onClick: () -> Unit) {
-    GalaxyIconButton(onClick, size) { Icon(Icons.Filled.Notifications, "Notifications", tint = Galaxy.Text) }
+    GalaxyIconButton(onClick, size) { GalaxyPic("gz_bell", size * 0.62f, emojiSp = 18) }
 }
 
 /** The search bar of the home page. */
@@ -189,7 +280,7 @@ fun GalaxyBell(size: Dp = 44.dp, onClick: () -> Unit) {
 fun GalaxySearchBar(value: String, onChange: (String) -> Unit, hint: String, modifier: Modifier = Modifier) {
     val shape = RoundedCornerShape(50)
     Row(
-        modifier.fillMaxWidth().height(52.dp).clip(shape).background(Color(0x99101936))
+        modifier.fillMaxWidth().height(52.dp).clip(shape).background(Color(0x99101936)).waterFeel()
             .border(1.dp, Brush.horizontalGradient(listOf(Galaxy.Purple.copy(alpha = 0.8f), Galaxy.Blue.copy(alpha = 0.5f))), shape)
             .padding(horizontal = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -241,6 +332,7 @@ fun GalaxyButton(text: String, primary: Boolean, onClick: () -> Unit, modifier: 
     Box(
         modifier.pressScale(source).height(40.dp).clip(shape)
             .then(if (primary) Modifier.background(Galaxy.purpleButton) else Modifier.background(Color(0x99070B20)))
+            .waterFeel()
             .border(1.dp, if (primary) Color(0xFFC9A6FF) else Galaxy.Blue.copy(alpha = 0.7f), shape)
             .clickable(interactionSource = source, indication = null, onClick = onClick)
             .padding(horizontal = 18.dp),
@@ -293,14 +385,14 @@ fun GalaxyAdminHeader(title: String, onBack: () -> Unit, onRefresh: () -> Unit) 
         verticalAlignment = Alignment.CenterVertically
     ) {
         GalaxyIconButton(onBack) {
-            Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = Galaxy.Text)
+            GalaxyPic("gz_t_back", 24.dp, emojiSp = 18)
         }
         Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
             Text(title, color = Galaxy.Text, fontWeight = FontWeight.Bold, fontSize = 20.sp, maxLines = 1)
             Box(Modifier.padding(top = 3.dp).width(36.dp).height(3.dp).clip(RoundedCornerShape(50)).background(Galaxy.gold))
         }
         GalaxyIconButton(onRefresh) {
-            Icon(Icons.Filled.Refresh, "Refresh", tint = Galaxy.Text)
+            GalaxyPic("gz_t_refresh", 24.dp, emojiSp = 18)
         }
     }
 }
@@ -323,7 +415,7 @@ fun GalaxyStatCard(picture: String, value: String, label: String, accent: Color,
 fun GalaxyPic(picture: String, size: Dp, modifier: Modifier = Modifier, emojiSp: Int = 36) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val id = remember(picture) {
-        if (picture.startsWith("gx_")) context.resources.getIdentifier(picture, "drawable", context.packageName) else 0
+        if (picture.startsWith("gx_") || picture.startsWith("gz_")) context.resources.getIdentifier(picture, "drawable", context.packageName) else 0
     }
     if (id != 0) {
         androidx.compose.foundation.Image(

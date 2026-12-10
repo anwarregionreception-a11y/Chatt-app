@@ -113,6 +113,7 @@ fun Modifier.glassBackground(accent: Color, strength: Float = 0.2f, radius: Dp =
                 listOf(lerp(BlockDark, accent, strength + 0.06f), BlockDark, lerp(BlockDark, Color(0xFF070B20), 0.5f))
             )
         )
+        .waterFeel()
         .border(
             1.dp,
             Brush.linearGradient(listOf(accent.copy(alpha = 0.75f), Color.White.copy(alpha = 0.07f), accent.copy(alpha = 0.35f))),
