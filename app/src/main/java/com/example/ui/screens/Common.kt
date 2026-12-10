@@ -137,6 +137,8 @@ fun PersonRow(
     onClick: () -> Unit,
     picture: String? = null,
     accent: Color = accentFor(name),
+    uid: String? = null,
+    authority: Long = 0L,
     trailing: @Composable RowScope.() -> Unit = {}
 ) {
     Row(
@@ -148,7 +150,9 @@ fun PersonRow(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        if (picture != null) BlockBadge(picture, accent) else UserAvatar(name, null, size = 40.dp)
+        if (picture != null) BlockBadge(picture, accent)
+        else if (uid != null) RingedPicture(uid, name, 48.dp, authority)
+        else UserAvatar(name, null, size = 40.dp)
         Column(modifier = Modifier.weight(1f)) {
             Text(name, style = MaterialTheme.typography.titleSmall)
             if (subtitle.isNotBlank()) {

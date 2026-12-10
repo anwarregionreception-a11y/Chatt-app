@@ -28,6 +28,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.remote.CloudProfileMediaService
 import com.example.data.remote.ProfilePics
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -259,5 +260,27 @@ fun PicturesRow(uid: String) {
                 if (bitmap != null) Image(bitmap.asImageBitmap(), null, modifier = Modifier.fillMaxWidth())
             }
         )
+    }
+}
+
+/** A small round picture with the person's ring: their own ring style, the VIP gold ring, or gold. */
+@Composable
+fun RingedPicture(uid: String, name: String, size: Dp, authority: Long = 0L) {
+    val isVip = rememberIsVip(uid)
+    val ring = com.example.data.remote.RingDirectory.rings.collectAsStateWithLifecycle().value[uid]
+    val color = when {
+        ring != null -> RingStyles.of(ring)?.main ?: VipGold
+        else -> VipGold
+    }
+    Box(
+        Modifier.size(size).clip(CircleShape)
+            .border(2.5.dp, color, CircleShape)
+            .animatedRing(ring)
+            .vipShine(isVip && ring == null)
+            .padding(3.dp)
+    ) {
+        ProfilePicture(uid, size - 6.dp) {
+            com.example.ui.components.UserAvatar(name, null, size = size - 6.dp, authorityCoins = authority)
+        }
     }
 }

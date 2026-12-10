@@ -53,6 +53,8 @@ fun PeopleScreen(
         liveStatus(users, "No user found")
         items(users.data.orEmpty(), key = { it.uid }) { card ->
             PersonRow(
+                uid = card.uid,
+                authority = card.authority,
                 name = "${card.name} ${Countries.flag(card.country)}",
                 subtitle = listOf(
                     card.userId.takeIf { it.isNotBlank() }?.let { "ID: $it" },
