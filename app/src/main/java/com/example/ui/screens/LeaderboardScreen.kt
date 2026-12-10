@@ -31,6 +31,9 @@ private val tabs = listOf(
     BlockTab("App Review", "\u2B50", Color(0xFFFF4F9A))
 )
 
+/** The order of the buttons: Authority users first, then Groups, then the rest. */
+private val tabOrder = listOf(1, 2, 0, 3, 4, 5)
+
 private val medals = listOf("\uD83E\uDD47", "\uD83E\uDD48", "\uD83E\uDD49")
 private val medalColors = listOf(Color(0xFFFFC400), Color(0xFFB8C4D6), Color(0xFFD07A3A))
 
@@ -42,10 +45,11 @@ fun LeaderboardTab(
     reviews: @Composable () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    var tab by remember { mutableIntStateOf(0) }
+    var position by remember { mutableIntStateOf(0) }
+    val tab = tabOrder[position]
     Column(modifier = modifier.fillMaxSize()) {
         Box(modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 12.dp)) {
-            BlockTabs(tabs, tab) { tab = it }
+            BlockTabs(tabOrder.map { tabs[it] }, position) { position = it }
         }
         if (tab == 5) {
             reviews()

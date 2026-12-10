@@ -36,6 +36,7 @@ import com.example.data.local.UserRoles
 import com.example.data.remote.CloudPresenceService
 import com.example.ui.screens.*
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import androidx.compose.animation.core.animateFloat
 import kotlinx.coroutines.flow.first
 
@@ -297,9 +298,13 @@ fun RaabtaAppRoot(viewModel: RaabtaViewModel) {
         !restoring || bootUsers.isNotEmpty()
     )
     val target = 0.08f + steps.drop(1).zip(listOf(0.30f, 0.34f, 0.28f)).sumOf { (done, w) -> if (done) w.toDouble() else 0.0 }.toFloat()
-    val shown by androidx.compose.animation.core.animateFloatAsState(
+    val realShown by androidx.compose.animation.core.animateFloatAsState(
         if (splash) target else 1f, androidx.compose.animation.core.tween(650), label = "boot"
     )
+    // The bar climbs 1% to 100% over the splash time, but never ahead of the real start-up
+    val timeBar = remember { androidx.compose.animation.core.Animatable(0f) }
+    var firstLaunch by remember { mutableStateOf(true) }
+    val shown = minOf(realShown, timeBar.value)
     val bootStatus = when {
         !steps[1] -> "Connecting to Firebase..."
         !steps[2] -> "Signing you in..."
@@ -310,12 +315,16 @@ fun RaabtaAppRoot(viewModel: RaabtaViewModel) {
     val latestReady by androidx.compose.runtime.rememberUpdatedState(bootReady)
     LaunchedEffect(currentUser?.id) {
         splash = true
-        val started = System.currentTimeMillis()
-        kotlinx.coroutines.withTimeoutOrNull(7000) {
+        // The first opening of the app shows the splash for 7 seconds; a later login only briefly
+        val total = if (firstLaunch) 7000 else 1800
+        timeBar.snapTo(0.01f)
+        val climb = launch { timeBar.animateTo(1f, androidx.compose.animation.core.tween(total, easing = androidx.compose.animation.core.LinearEasing)) }
+        kotlinx.coroutines.withTimeoutOrNull(total + 6000L) {
             androidx.compose.runtime.snapshotFlow { latestReady }.first { it }
         }
-        val minimum = 1600L - (System.currentTimeMillis() - started)
-        delay(if (minimum > 0) minimum + 700 else 700)
+        climb.join()
+        delay(600)
+        firstLaunch = false
         restoring = false
         splash = false
     }

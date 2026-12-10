@@ -28,6 +28,11 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.foundation.border
 import com.rabbta.chatapp.v1.R
 import com.example.data.SavedAccount
 import com.example.ui.AuthUiState
@@ -56,13 +61,29 @@ fun LoginScreen(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
+            .background(Galaxy.backdrop)
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp, vertical = 16.dp)
-            .windowInsetsPadding(WindowInsets.safeDrawing),
+            .windowInsetsPadding(WindowInsets.safeDrawing)
+            .padding(horizontal = 20.dp, vertical = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        // Hero Banner
+        // GalaxyOra picture at the top
+        Image(
+            painter = painterResource(id = R.drawable.login_top),
+            contentDescription = "GalaxyOra",
+            contentScale = ContentScale.FillWidth,
+            modifier = Modifier.fillMaxWidth().widthIn(max = 540.dp)
+                .graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen }
+                .drawWithContent {
+                    drawContent()
+                    drawRect(
+                        Brush.verticalGradient(0.75f to Color.Black, 1f to Color.Transparent),
+                        blendMode = androidx.compose.ui.graphics.BlendMode.DstIn
+                    )
+                }
+        )
+        if (false) {
+        // Hero Banner (the old picture)
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -114,16 +135,16 @@ fun LoginScreen(
             }
         }
 
-        Spacer(Modifier.height(18.dp))
+        }
 
-        // Main Login Card
+        // Main Login Card (no box now: the fields float on the night sky)
         Card(
             modifier = Modifier
                 .fillMaxWidth()
                 .widthIn(max = 540.dp),
             shape = RoundedCornerShape(22.dp),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-            elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+            colors = CardDefaults.cardColors(containerColor = Color.Transparent),
+            elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
         ) {
             Column(
                 modifier = Modifier.padding(20.dp),
@@ -131,7 +152,9 @@ fun LoginScreen(
             ) {
                 Text(
                     text = "Sign In to Continue",
-                    style = MaterialTheme.typography.headlineSmall
+                    style = TextStyle(brush = Galaxy.silver, fontSize = 28.sp, fontWeight = FontWeight.Black),
+                    modifier = Modifier.fillMaxWidth(),
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center
                 )
 
                 AnimatedVisibility(visible = authState.infoMessage != null) {
@@ -207,6 +230,15 @@ fun LoginScreen(
                     label = { Text("Email or User ID") },
                     leadingIcon = { Icon(Icons.Filled.Person, contentDescription = null) },
                     singleLine = true,
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedContainerColor = Color(0x99101936), unfocusedContainerColor = Color(0x99101936),
+                        focusedBorderColor = Galaxy.Purple, unfocusedBorderColor = Galaxy.Purple.copy(alpha = 0.55f),
+                        focusedTextColor = Galaxy.Text, unfocusedTextColor = Galaxy.Text, cursorColor = Galaxy.Gold,
+                        focusedLabelColor = Galaxy.Gold, unfocusedLabelColor = Galaxy.Muted,
+                        focusedLeadingIconColor = Galaxy.Gold, unfocusedLeadingIconColor = Color(0xFFC9A6FF),
+                        focusedTrailingIconColor = Galaxy.Text, unfocusedTrailingIconColor = Galaxy.Text
+                    ),
+                    shape = RoundedCornerShape(50),
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("identifier_input")
@@ -230,6 +262,15 @@ fun LoginScreen(
                     },
                     visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
                     singleLine = true,
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedContainerColor = Color(0x99101936), unfocusedContainerColor = Color(0x99101936),
+                        focusedBorderColor = Galaxy.Purple, unfocusedBorderColor = Galaxy.Purple.copy(alpha = 0.55f),
+                        focusedTextColor = Galaxy.Text, unfocusedTextColor = Galaxy.Text, cursorColor = Galaxy.Gold,
+                        focusedLabelColor = Galaxy.Gold, unfocusedLabelColor = Galaxy.Muted,
+                        focusedLeadingIconColor = Galaxy.Gold, unfocusedLeadingIconColor = Color(0xFFC9A6FF),
+                        focusedTrailingIconColor = Galaxy.Text, unfocusedTrailingIconColor = Galaxy.Text
+                    ),
+                    shape = RoundedCornerShape(50),
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("password_input")
@@ -241,6 +282,7 @@ fun LoginScreen(
                     Text(
                         "\uD83D\uDC65 $registered registered users",
                         style = MaterialTheme.typography.labelLarge,
+                        color = Galaxy.Text,
                         modifier = Modifier.fillMaxWidth(),
                         textAlign = androidx.compose.ui.text.style.TextAlign.Center
                     )
@@ -254,32 +296,37 @@ fun LoginScreen(
                         onClick = { showForgotDialog = true },
                         modifier = Modifier.testTag("forgot_password_button")
                     ) {
-                        Text("Forgot Password?")
+                        Text("Forgot Password?", color = Color(0xFFC9A6FF))
                     }
 
                     TextButton(
                         onClick = { showRegisterDialog = true },
                         modifier = Modifier.testTag("open_register_button")
                     ) {
-                        Text("Create Account")
+                        Text("Create Account", color = Color(0xFFC9A6FF))
                     }
                 }
 
-                Button(
-                    onClick = { onLogin(identifier, password) },
-                    enabled = !authState.isLoading,
+                Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(52.dp)
+                        .height(58.dp)
+                        .clip(RoundedCornerShape(50))
+                        .background(Galaxy.purpleButton)
+                        .waterFeel()
+                        .border(2.dp, Brush.horizontalGradient(listOf(Galaxy.Gold, Color(0xFFC9A6FF), Galaxy.Gold)), RoundedCornerShape(50))
+                        .clickable(enabled = !authState.isLoading) { onLogin(identifier, password) }
                         .testTag("login_button"),
-                    shape = RoundedCornerShape(14.dp)
+                    contentAlignment = Alignment.Center
                 ) {
                     if (authState.isLoading) {
-                        LoadingSpinner(Modifier.size(20.dp), MaterialTheme.colorScheme.onPrimary)
+                        LoadingSpinner(Modifier.size(22.dp), Color.White)
                     } else {
-                        Icon(Icons.Filled.Login, contentDescription = null)
-                        Spacer(Modifier.width(8.dp))
-                        Text("Login", style = MaterialTheme.typography.titleSmall)
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Icon(Icons.Filled.Login, contentDescription = null, tint = Color.White)
+                            Text("Login", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 20.sp)
+                        }
+                    }
                     }
                 }
             }
@@ -301,6 +348,21 @@ fun LoginScreen(
                 }
             }
         }
+        Spacer(Modifier.height(10.dp))
+        Image(
+            painter = painterResource(id = R.drawable.login_bottom),
+            contentDescription = null,
+            contentScale = ContentScale.FillWidth,
+            modifier = Modifier.fillMaxWidth().widthIn(max = 540.dp)
+                .graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen }
+                .drawWithContent {
+                    drawContent()
+                    drawRect(
+                        Brush.verticalGradient(0f to Color.Transparent, 0.25f to Color.Black),
+                        blendMode = androidx.compose.ui.graphics.BlendMode.DstIn
+                    )
+                }
+        )
     }
 
     if (showForgotDialog) {
