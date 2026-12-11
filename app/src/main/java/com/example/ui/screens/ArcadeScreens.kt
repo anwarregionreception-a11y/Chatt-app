@@ -155,6 +155,51 @@ private fun Audience(progress: Float, modifier: Modifier) {
     }
 }
 
+/** Every prize of the machines, floating and turning so people want to play. */
+@Composable
+private fun RewardsBanner(prizes: List<VaultPrize>, gifts: List<Gift>, title: String = "Win these rewards!") {
+    val distinct = prizes.filter { it.kind != VaultRules.NONE }
+        .distinctBy { Triple(it.kind, it.itemId, if (it.kind == VaultRules.COINS) it.amount else 0L) }
+    if (distinct.isEmpty()) return
+    val t by rememberInfiniteTransition(label = "rewards").animateFloat(
+        0f, (2 * PI).toFloat(), infiniteRepeatable(tween(2600, easing = LinearEasing)), label = "r"
+    )
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(containerColor = Color(0xFF241B45))
+    ) {
+        Box {
+            Twinkles(Modifier.matchParentSize(), 18)
+            Column(
+                modifier = Modifier.padding(12.dp).fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text("\u2728 $title \u2728", color = Color(0xFFFFD76A), style = MaterialTheme.typography.titleMedium)
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    distinct.forEachIndexed { i, prize ->
+                        val phase = t + i * 0.9f
+                        val bob = (sin(phase) * 6f).toFloat()
+                        val scale = 1f + 0.08f * sin(phase * 1.3f).toFloat()
+                        Box(
+                            modifier = Modifier.graphicsLayer {
+                                translationY = bob * density
+                                scaleX = scale; scaleY = scale
+                                rotationY = (sin(phase * 0.8f) * 25f).toFloat()
+                                cameraDistance = 12f * density
+                            }
+                        ) { PrizeChip(prize, gifts, 54.dp) }
+                    }
+                }
+            }
+        }
+    }
+}
+
 // ------------------------------------------------------------------------------------ Lobby
 
 @Composable
@@ -168,6 +213,7 @@ fun ArcadeLobbyScreen(game: String, onBack: () -> Unit, onOpen: (String) -> Unit
         if (vaults.error != null) item { Text(vaults.error, color = MaterialTheme.colorScheme.error) }
         if (vaults.data == null && vaults.error == null) item { LoadingBar() }
         if (vaults.data != null && shown.isEmpty()) item { Text("No machine is ready yet. The Owner will add them soon.") }
+        if (shown.isNotEmpty()) item { RewardsBanner(shown.flatMap { it.prizes }, gifts) }
         items(shown, key = { it.id }) { machine ->
             Card(
                 modifier = Modifier.fillMaxWidth().clickable { onOpen(machine.id) },
@@ -245,6 +291,7 @@ private fun PlayBar(
     onPlay: () -> Unit,
     onAction: () -> Unit,
     onPlayFree: (() -> Unit)? = null,
+    freeLabel: String = "\u25B6 Watch a video - play free (once an hour)",
     onCollectOther: () -> Unit
 ) {
     if (otherPending) {
@@ -263,7 +310,7 @@ private fun PlayBar(
             OutlinedButton(
                 onClick = onPlayFree, enabled = !busy, modifier = Modifier.fillMaxWidth().height(48.dp),
                 shape = RoundedCornerShape(16.dp)
-            ) { Text("\u25B6 Watch a video - play free (once an hour)") }
+            ) { Text(freeLabel) }
         }
     } else {
         Button(
@@ -524,6 +571,7 @@ fun HoopScreen(id: String, onBack: () -> Unit) {
     val play = rememberLive(me) { viewModel.vaults.observePlay(me) }.data
     val wallet = rememberLive(me) { viewModel.account.observeWallet(me) }.data
     val scope = rememberCoroutineScope()
+    val adGate = rememberAdGate(strict = true)
 
     var busy by remember { mutableStateOf(false) }
     var result by remember { mutableStateOf<VaultPlay?>(null) }
@@ -715,6 +763,20 @@ fun HoopScreen(id: String, onBack: () -> Unit) {
                         }
                     },
                     onAction = { shoot(0f) },
+                    freeLabel = "\uD83D\uDCFA Free play - watch an ad, then play",
+                    onPlayFree = {
+                        busy = true
+                        adGate({
+                            scope.launch {
+                                viewModel.vaults.open(me, machine, "ad")
+                                    .onFailure { viewModel.showMessage(it.message ?: "Could not start") }
+                                busy = false
+                            }
+                        }) {
+                            busy = false
+                            viewModel.showMessage("No video ad could be shown. ${com.example.ads.AdsManager.lastError}")
+                        }
+                    },
                     onCollectOther = {
                         busy = true
                         scope.launch {
@@ -725,12 +787,7 @@ fun HoopScreen(id: String, onBack: () -> Unit) {
                         }
                     }
                 )
-                SectionCard {
-                    Text("Prizes", style = MaterialTheme.typography.titleSmall)
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        machine.prizes.filter { it.kind != VaultRules.NONE }.forEach { PrizeChip(it, gifts, 44.dp) }
-                    }
-                }
+                RewardsBanner(machine.prizes, gifts, "Prizes you can win")
             }
         }
     }

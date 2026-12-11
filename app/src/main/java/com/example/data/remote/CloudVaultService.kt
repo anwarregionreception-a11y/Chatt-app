@@ -99,9 +99,10 @@ class CloudVaultService {
                         transaction.update(db.collection("vaultTokens").document(uid), vault.id, have - 1L)
                     }
                     "ad" -> {
-                        check(vault.id.startsWith("wheel")) { "A video ad can only be used on the Premium wheel" }
+                        check(vault.id.startsWith("wheel") || vault.id.startsWith("hoop")) { "A video ad can only be used on the Premium wheel or Basketball" }
                         transaction.set(
-                            db.collection("spinAds").document(uid + "_w"),
+                            if (vault.id.startsWith("hoop")) db.collection("hoopAds").document(uid)
+                            else db.collection("spinAds").document(uid + "_w"),
                             mapOf("at" to FieldValue.serverTimestamp())
                         )
                     }

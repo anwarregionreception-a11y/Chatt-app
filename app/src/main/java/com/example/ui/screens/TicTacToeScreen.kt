@@ -9,6 +9,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -47,7 +48,7 @@ fun TicTacToeScreen(currentUser: UserEntity, onBack: () -> Unit) {
                     me.isEmpty() || (seat.data == null && seat.error == null) -> LoadingBar()
                     mySeat == null && robot -> RobotGame { robot = false }
                     mySeat == null && earn -> EarnGame(me) { earn = false }
-                    mySeat == null -> Lobby(currentUser, me, { earn = true }) { robot = true }
+                    mySeat == null -> Lobby(currentUser, me) { earn = true }
                     mySeat.game.isEmpty() -> Searching(currentUser, me, mySeat)
                     else -> GameView(currentUser, me, mySeat)
                 }
@@ -56,51 +57,118 @@ fun TicTacToeScreen(currentUser: UserEntity, onBack: () -> Unit) {
     }
 }
 
+/** Spinning, bobbing coins that make the game look worth playing. */
 @Composable
-private fun Lobby(currentUser: UserEntity, me: String, onEarn: () -> Unit, onRobot: () -> Unit) {
+private fun CoinsBanner() {
+    val t by androidx.compose.animation.core.rememberInfiniteTransition(label = "ttt").animateFloat(
+        0f, (2 * Math.PI).toFloat(),
+        androidx.compose.animation.core.infiniteRepeatable(
+            androidx.compose.animation.core.tween(2400, easing = androidx.compose.animation.core.LinearEasing)
+        ), label = "t"
+    )
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(containerColor = Color(0xFF241B45))
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp).fillMaxWidth(),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                for (i in 0 until 3) {
+                    val ph = t + i * 1.4f
+                    val big = i == 1
+                    Box(
+                        modifier = Modifier.graphicsLayer {
+                            translationY = (kotlin.math.sin(ph) * 8f).toFloat() * density
+                            rotationY = ph * 57.2958f
+                            cameraDistance = 12f * density
+                            val sc = 1f + 0.08f * kotlin.math.sin(ph * 1.5f).toFloat()
+                            scaleX = sc; scaleY = sc
+                        }
+                    ) { GalaxyPic("gz_coins", if (big) 86.dp else 60.dp) }
+                }
+            }
+            Text("\u2728 Win coins at Tic-Tac-Toe \u2728", color = Color(0xFFFFD76A), fontWeight = FontWeight.Bold)
+        }
+    }
+}
+
+@Composable
+private fun Lobby(currentUser: UserEntity, me: String, onEarn: () -> Unit) {
     val viewModel = LocalAppViewModel.current
     val scope = rememberCoroutineScope()
-    var coinMode by remember { mutableStateOf(false) }
+    val adGate = rememberAdGate()
+    var choice by remember { mutableStateOf("") } // "", "coin" or "free"
     var stake by remember { mutableLongStateOf(CloudTttService.STAKES.first()) }
     var busy by remember { mutableStateOf(false) }
-    SectionCard {
-        Text("Play against a random player", fontWeight = FontWeight.Bold)
-        Text("Choose the game type, then find an opponent. Whoever is waiting at the same time plays with you.", style = MaterialTheme.typography.bodySmall)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilterChip(!coinMode, { coinMode = false }, label = { Text("Just for fun") })
-            FilterChip(coinMode, { coinMode = true }, label = { Text("With coins") })
-        }
-        if (coinMode) {
-            Text("Each player puts the same coins in. The winner takes all. A draw gives the coins back.", style = MaterialTheme.typography.bodySmall)
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                CloudTttService.STAKES.forEach { s ->
-                    FilterChip(stake == s, { stake = s }, label = { Text("$s") })
-                }
-            }
-            Text("Your coins: ${coinText(currentUser.walletCoins)}", style = MaterialTheme.typography.bodySmall)
+
+    fun enter(mode: String) {
+        busy = true
+        scope.launch {
+            viewModel.ttt.enter(me, currentUser.name, mode, stake)
+                .onFailure { viewModel.showMessage(it.message ?: "Could not start") }
+            busy = false
         }
     }
+
+    CoinsBanner()
     Spacer(Modifier.height(8.dp))
-    Button(
-        onClick = {
-            if (coinMode && currentUser.walletCoins < stake) {
-                viewModel.showMessage("You need $stake coins for this game")
-            } else {
-                busy = true
-                scope.launch {
-                    viewModel.ttt.enter(me, currentUser.name, if (coinMode) "coin" else "free", stake)
-                        .onFailure { viewModel.showMessage(it.message ?: "Could not start") }
-                    busy = false
+    when (choice) {
+        "coin" -> {
+            SectionCard {
+                Text("\uD83E\uDE99 Play with coins", fontWeight = FontWeight.Bold)
+                Text("Each player puts the same coins in. The winner takes all. A draw gives the coins back.", style = MaterialTheme.typography.bodySmall)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    CloudTttService.STAKES.forEach { s ->
+                        FilterChip(stake == s, { stake = s }, label = { Text("$s") })
+                    }
                 }
+                Text("Your coins: ${coinText(currentUser.walletCoins)}", style = MaterialTheme.typography.bodySmall)
             }
-        },
-        enabled = !busy,
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        if (busy) LoadingSpinner(Modifier.size(20.dp), MaterialTheme.colorScheme.onPrimary) else Text("Find an opponent")
+            Button(
+                onClick = {
+                    if (currentUser.walletCoins < stake) viewModel.showMessage("You need $stake coins for this game")
+                    else enter("coin")
+                },
+                enabled = !busy, modifier = Modifier.fillMaxWidth()
+            ) {
+                if (busy) LoadingSpinner(Modifier.size(20.dp), MaterialTheme.colorScheme.onPrimary) else Text("Find an opponent")
+            }
+            OutlinedButton(onClick = { choice = "" }, modifier = Modifier.fillMaxWidth()) { Text("Back") }
+        }
+        "free" -> {
+            SectionCard {
+                Text("\uD83D\uDCFA Play free", fontWeight = FontWeight.Bold)
+                Text(
+                    "A video ad plays before every new game, win or lose. Nothing to lose here.",
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
+            Button(onClick = onEarn, modifier = Modifier.fillMaxWidth()) { Text("\uD83D\uDCFA Watch ad, win and earn (vs robot)") }
+            OutlinedButton(
+                onClick = {
+                    busy = true
+                    adGate({ busy = false; enter("free") }) { busy = false; enter("free") }
+                },
+                enabled = !busy, modifier = Modifier.fillMaxWidth()
+            ) {
+                if (busy) LoadingSpinner(Modifier.size(20.dp)) else Text("Find a player (just for fun)")
+            }
+            OutlinedButton(onClick = { choice = "" }, modifier = Modifier.fillMaxWidth()) { Text("Back") }
+        }
+        else -> {
+            Text("How do you want to play?", fontWeight = FontWeight.Bold)
+            Button(onClick = { choice = "coin" }, modifier = Modifier.fillMaxWidth().height(54.dp)) {
+                Text("\uD83E\uDE99 Play with coins", style = MaterialTheme.typography.titleMedium)
+            }
+            Button(
+                onClick = { choice = "free" }, modifier = Modifier.fillMaxWidth().height(54.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2E9E5B))
+            ) { Text("\uD83D\uDCFA Play free", style = MaterialTheme.typography.titleMedium) }
+        }
     }
-    OutlinedButton(onClick = onRobot, modifier = Modifier.fillMaxWidth()) { Text("Play against the robot (free)") }
-    Button(onClick = onEarn, modifier = Modifier.fillMaxWidth()) { Text("\uD83D\uDCFA Watch ad, win and earn") }
 }
 
 @Composable
@@ -131,6 +199,7 @@ private fun Searching(currentUser: UserEntity, me: String, seat: TttSeat) {
 @Composable
 private fun GameView(currentUser: UserEntity, me: String, seat: TttSeat) {
     val viewModel = LocalAppViewModel.current
+    val adGate = rememberAdGate()
     val scope = rememberCoroutineScope()
     val live = rememberLive(seat.game) { viewModel.ttt.observeGame(seat.game) }
     val g = live.data?.value
@@ -216,8 +285,11 @@ private fun GameView(currentUser: UserEntity, me: String, seat: TttSeat) {
         when {
             g.winner == "cancel" -> {}
             g.rematchBy.isEmpty() -> Button(
-                onClick = { run { viewModel.ttt.askRematch(me, g) } }, modifier = Modifier.fillMaxWidth()
-            ) { Text("Play again") }
+                onClick = {
+                    if (g.mode == "free") adGate({ run { viewModel.ttt.askRematch(me, g) } }) { run { viewModel.ttt.askRematch(me, g) } }
+                    else run { viewModel.ttt.askRematch(me, g) }
+                }, modifier = Modifier.fillMaxWidth()
+            ) { Text(if (g.mode == "free") "\uD83D\uDCFA Play again (after an ad)" else "Play again") }
             g.rematchBy == me -> Text("Waiting for $opponent to accept…")
             else -> {
                 Text("$opponent wants to play again", fontWeight = FontWeight.Bold)
@@ -225,6 +297,8 @@ private fun GameView(currentUser: UserEntity, me: String, seat: TttSeat) {
                     onClick = {
                         if (g.mode == "coin" && currentUser.walletCoins < g.stake) {
                             viewModel.showMessage("You need ${g.stake} coins for this game")
+                        } else if (g.mode == "free") {
+                            adGate({ run { viewModel.ttt.acceptRematch(me, currentUser.name, g) } }) { run { viewModel.ttt.acceptRematch(me, currentUser.name, g) } }
                         } else run { viewModel.ttt.acceptRematch(me, currentUser.name, g) }
                     },
                     modifier = Modifier.fillMaxWidth()
