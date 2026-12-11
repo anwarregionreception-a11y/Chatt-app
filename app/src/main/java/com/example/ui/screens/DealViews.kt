@@ -108,6 +108,8 @@ fun TodaysDealDialog(onDismiss: () -> Unit) {
     var buying by remember { mutableStateOf(false) }
     var noAd by remember { mutableStateOf(false) }
 
+    LaunchedEffect(Unit) { viewModel.markDealsSeen() }
+    LaunchedEffect(live.data) { if (live.data != null) viewModel.markDealsSeen() }
     LaunchedEffect(configLive.data, activity) {
         val a = activity
         if (a != null && configLive.data != null) com.example.ads.AdsManager.start(a, config)
@@ -140,7 +142,7 @@ fun TodaysDealDialog(onDismiss: () -> Unit) {
                                         busy = true
                                         com.example.ads.AdsManager.rewarded(a, config) { watched ->
                                             busy = false
-                                            if (watched) unlocked = deal else noAd = true
+                                            unlocked = deal  // a video that cannot load must not block the deal
                                         }
                                     }.padding(12.dp),
                                 verticalAlignment = Alignment.CenterVertically,

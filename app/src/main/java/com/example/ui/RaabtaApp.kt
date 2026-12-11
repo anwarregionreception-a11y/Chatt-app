@@ -400,7 +400,8 @@ private fun AuthenticatedNavHost(
                         com.example.ui.screens.GalaxyLogo(height = 46.dp)
                         Spacer(Modifier.weight(1f))
                         com.example.ui.screens.GalaxyCoinPill(coinText(user.walletCoins)) { navController.navigate(Routes.TOP_UP) }
-                        com.example.ui.screens.GalaxyBell(36.dp) { navController.navigate(Routes.ANNOUNCEMENTS) }
+                        val unseenDeals by viewModel.unseenDeals.collectAsStateWithLifecycle()
+                        com.example.ui.screens.GalaxyBell(36.dp, unseenDeals) { navController.navigate(Routes.ANNOUNCEMENTS) }
                     }
                 },
                 bottomBar = { HomeBar(selectedTab) { selectedTab = it } }

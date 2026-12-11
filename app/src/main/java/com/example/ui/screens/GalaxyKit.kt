@@ -271,8 +271,21 @@ fun GalaxyIconButton(onClick: () -> Unit, size: Dp = 44.dp, content: @Composable
 }
 
 @Composable
-fun GalaxyBell(size: Dp = 44.dp, onClick: () -> Unit) {
-    GalaxyIconButton(onClick, size) { GalaxyPic("gz_bell", size * 0.62f, emojiSp = 18) }
+fun GalaxyBell(size: Dp = 44.dp, badge: Int = 0, onClick: () -> Unit) {
+    Box {
+        GalaxyIconButton(onClick, size) { GalaxyPic("gz_bell", size * 0.62f, emojiSp = 18) }
+        if (badge > 0) RedBadge(badge, Modifier.align(Alignment.TopEnd))
+    }
+}
+
+/** A small red circle with a number, for things nobody has read yet. */
+@Composable
+fun RedBadge(count: Int, modifier: Modifier = Modifier) {
+    Box(
+        modifier.defaultMinSize(minWidth = 18.dp, minHeight = 18.dp).clip(CircleShape).background(Color(0xFFFF1F1F))
+            .border(1.dp, Color.White, CircleShape).padding(horizontal = 4.dp),
+        contentAlignment = Alignment.Center
+    ) { Text(if (count > 9) "9+" else count.toString(), color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold) }
 }
 
 /** The search bar of the home page. */
@@ -304,14 +317,24 @@ fun GalaxySearchBar(value: String, onChange: (String) -> Unit, hint: String, mod
 @Composable
 fun GalaxyFeatureCard(
     title: String, note: String, picture: String, accent: Color,
-    modifier: Modifier = Modifier, tag: String? = null, onClick: () -> Unit
+    modifier: Modifier = Modifier, tag: String? = null, badge: Int = 0, pulse: Boolean = false, onClick: () -> Unit
 ) {
     val source = remember { MutableInteractionSource() }
+    val zoom = if (pulse) {
+        val t = androidx.compose.animation.core.rememberInfiniteTransition(label = "pulse")
+        t.animateFloat(
+            1f, 1.06f,
+            androidx.compose.animation.core.infiniteRepeatable(
+                androidx.compose.animation.core.tween(700), androidx.compose.animation.core.RepeatMode.Reverse
+            ), label = "zoom"
+        ).value
+    } else 1f
     Box(
-        modifier.height(118.dp).pressScale(source).glassBackground(accent, 0.34f, 24.dp)
+        modifier.height(118.dp).graphicsLayer { scaleX = zoom; scaleY = zoom }.pressScale(source).glassBackground(accent, 0.34f, 24.dp)
             .clickable(interactionSource = source, indication = null, onClick = onClick)
     ) {
         GalaxyPic(picture, 66.dp, Modifier.align(Alignment.TopCenter).padding(top = 6.dp), 44)
+        if (badge > 0) RedBadge(badge, Modifier.align(Alignment.TopEnd).padding(10.dp))
         Column(Modifier.align(Alignment.BottomStart).padding(start = 12.dp, bottom = 10.dp, end = 44.dp)) {
             Text(title, color = Galaxy.Text, fontWeight = FontWeight.Bold, fontSize = 15.sp, maxLines = 1)
             Text(note, color = Galaxy.Muted, fontSize = 12.sp, maxLines = 1)

@@ -33,6 +33,7 @@ fun TicTacToeScreen(currentUser: UserEntity, onBack: () -> Unit) {
     val stats = rememberLive(me) { viewModel.ttt.observeStats(me) }.data ?: TttStats()
     val mySeat = seat.data?.value
     var robot by remember { mutableStateOf(false) }
+    var earn by remember { mutableStateOf(false) }
 
     ListPage(title = "Tic-Tac-Toe", onBack = onBack) {
         item {
@@ -45,7 +46,8 @@ fun TicTacToeScreen(currentUser: UserEntity, onBack: () -> Unit) {
                 when {
                     me.isEmpty() || (seat.data == null && seat.error == null) -> LoadingBar()
                     mySeat == null && robot -> RobotGame { robot = false }
-                    mySeat == null -> Lobby(currentUser, me) { robot = true }
+                    mySeat == null && earn -> EarnGame(me) { earn = false }
+                    mySeat == null -> Lobby(currentUser, me, { earn = true }) { robot = true }
                     mySeat.game.isEmpty() -> Searching(currentUser, me, mySeat)
                     else -> GameView(currentUser, me, mySeat)
                 }
@@ -55,7 +57,7 @@ fun TicTacToeScreen(currentUser: UserEntity, onBack: () -> Unit) {
 }
 
 @Composable
-private fun Lobby(currentUser: UserEntity, me: String, onRobot: () -> Unit) {
+private fun Lobby(currentUser: UserEntity, me: String, onEarn: () -> Unit, onRobot: () -> Unit) {
     val viewModel = LocalAppViewModel.current
     val scope = rememberCoroutineScope()
     var coinMode by remember { mutableStateOf(false) }
@@ -98,6 +100,7 @@ private fun Lobby(currentUser: UserEntity, me: String, onRobot: () -> Unit) {
         if (busy) LoadingSpinner(Modifier.size(20.dp), MaterialTheme.colorScheme.onPrimary) else Text("Find an opponent")
     }
     OutlinedButton(onClick = onRobot, modifier = Modifier.fillMaxWidth()) { Text("Play against the robot (free)") }
+    Button(onClick = onEarn, modifier = Modifier.fillMaxWidth()) { Text("\uD83D\uDCFA Watch ad, win and earn") }
 }
 
 @Composable
@@ -360,5 +363,112 @@ private fun RobotGame(onExit: () -> Unit) {
         },
         modifier = Modifier.fillMaxWidth()
     ) { Text(if (over) "Play again" else "Restart") }
+    OutlinedButton(onClick = onExit, modifier = Modifier.fillMaxWidth()) { Text("Back to lobby") }
+}
+
+
+private fun centsText(cents: Long) = "${cents / 100}.${"%02d".format(cents % 100)}"
+
+/** Watch an ad before every game; every win against the robot earns 0.20 coin, a loss costs nothing. */
+@Composable
+private fun EarnGame(me: String, onExit: () -> Unit) {
+    val viewModel = LocalAppViewModel.current
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val activity = remember(context) {
+        var c = context
+        while (c is android.content.ContextWrapper && c !is android.app.Activity) c = c.baseContext
+        c as? android.app.Activity
+    }
+    val configLive = rememberLive("adsConfig_ttt") { viewModel.ads.observeConfig() }
+    val config = configLive.data ?: com.example.data.remote.AdsConfig()
+    LaunchedEffect(configLive.data, activity) {
+        val a = activity
+        if (a != null && configLive.data != null) com.example.ads.AdsManager.start(a, config)
+    }
+    val earned = rememberLive("ttt_earn_$me") { viewModel.tttEarn.observe(me) }.data ?: 0L
+
+    val board = remember { mutableStateListOf(*Array(9) { "" }) }
+    var started by remember { mutableStateOf(false) }
+    var loadingAd by remember { mutableStateOf(false) }
+    var humanStarts by remember { mutableStateOf(true) }
+    var round by remember { mutableIntStateOf(0) }
+    var counted by remember { mutableStateOf(false) }
+    var wins by remember { mutableIntStateOf(0) }
+    var losses by remember { mutableIntStateOf(0) }
+    val winner = winnerOf(board)
+    val over = started && (winner != null || board.none { it.isEmpty() })
+    val x = board.count { it == "X" }
+    val o = board.count { it == "O" }
+    val humanTurn = started && !over && ((humanStarts && x == o) || (!humanStarts && o == x + 1))
+    val robotTurn = started && !over && !humanTurn
+
+    LaunchedEffect(round, x, o, robotTurn) {
+        if (robotTurn) {
+            delay(550)
+            board[robotPick(board.toList(), 1)] = "O"
+        }
+    }
+    LaunchedEffect(round, over) {
+        if (over && !counted) {
+            counted = true
+            if (winner == "X") {
+                wins++
+                viewModel.runAction("+0.20 coin earned") { viewModel.tttEarn.addWin(me) }
+            } else if (winner == "O") losses++
+        }
+    }
+
+    fun begin() {
+        for (i in 0..8) board[i] = ""
+        if (round > 0) humanStarts = !humanStarts
+        round++
+        counted = false
+        started = true
+    }
+    fun watchThenPlay() {
+        if (loadingAd) return
+        val a = activity
+        if (a == null) { begin(); return }
+        loadingAd = true
+        com.example.ads.AdsManager.rewarded(a, config) { ok ->
+            loadingAd = false
+            if (!ok) viewModel.showMessage("No video ad is available now, the game starts anyway")
+            begin()
+        }
+    }
+
+    SectionCard {
+        Text("\uD83D\uDCFA Watch ad, win and earn", fontWeight = FontWeight.Bold)
+        Text(
+            "A short video plays before every game. Each win against the robot gives 0.20 coin. " +
+                "A loss costs you nothing and your earned coins stay safe. Claim them whenever you like.",
+            style = MaterialTheme.typography.bodySmall
+        )
+        Text("Earned and waiting: ${centsText(earned)} coins", fontWeight = FontWeight.Bold)
+        if (earned > 0) {
+            Button(
+                onClick = { viewModel.runAction("Coins added to your wallet") { viewModel.tttEarn.claim(me) } },
+                modifier = Modifier.fillMaxWidth()
+            ) { Text("Claim ${centsText(earned)} coins") }
+        }
+        Text("This session: Wins $wins   Losses $losses", style = MaterialTheme.typography.bodySmall)
+    }
+    Board(board, enabled = humanTurn) { board[it] = "X" }
+    Text(
+        when {
+            !started -> "Watch the video to start"
+            winner == "X" -> "You won! +0.20 coin"
+            winner == "O" -> "The robot won. Nothing lost."
+            over -> "Draw."
+            humanTurn -> "Your turn"
+            else -> "Robot is thinking\u2026"
+        },
+        style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold
+    )
+    if (!started || over) {
+        Button(onClick = { watchThenPlay() }, enabled = !loadingAd, modifier = Modifier.fillMaxWidth()) {
+            Text(if (loadingAd) "Loading video\u2026" else if (!started) "\uD83D\uDCFA Watch ad and start" else "\uD83D\uDCFA Watch ad and play again")
+        }
+    }
     OutlinedButton(onClick = onExit, modifier = Modifier.fillMaxWidth()) { Text("Back to lobby") }
 }

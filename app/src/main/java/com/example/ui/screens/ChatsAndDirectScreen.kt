@@ -1,6 +1,7 @@
 
 package com.example.ui.screens
 
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.rememberScrollState
@@ -69,6 +70,7 @@ fun ChatsTab(
     var showAddFriendDialog by remember { mutableStateOf(false) }
     var showFriendList by remember { mutableStateOf(false) }
     var showDeals by remember { mutableStateOf(false) }
+    val unseenDeals by LocalAppViewModel.current.unseenDeals.collectAsStateWithLifecycle()
     if (showDeals) TodaysDealDialog { showDeals = false }
     var selectedProfileUser by remember { mutableStateOf<UserEntity?>(null) }
 
@@ -124,8 +126,9 @@ fun ChatsTab(
                     ChatEntry(
                         ShopBlock(
                             "Today's Deal", "gz_gifts", null, Color(0xFFFF7A29),
-                            "Sale rates", "chat_deal"
-                        )
+                            if (unseenDeals > 0) "New deal!" else "Sale rates", "chat_deal"
+                        ),
+                        badge = unseenDeals
                     ) { showDeals = true },
                     if (complaints.isNotEmpty()) {
                         ChatEntry(
@@ -154,7 +157,8 @@ fun ChatsTab(
                                 val b = entry.block
                                 GalaxyFeatureCard(
                                     b.title, b.note ?: "", b.picture, b.accent,
-                                    Modifier.weight(1f).testTag(b.tag ?: "chat_card_${r * 2 + c}"), onClick = { entry.open() }
+                                    Modifier.weight(1f).testTag(b.tag ?: "chat_card_${r * 2 + c}"),
+                                    badge = entry.badge, pulse = entry.badge > 0, onClick = { entry.open() }
                                 )
                             }
                             if (row.size == 1) Spacer(Modifier.weight(1f))
@@ -603,4 +607,4 @@ fun formatTime(ts: Long): String {
 }
 
 /** A pinned block of the chat page and what tapping it does. */
-private class ChatEntry(val block: ShopBlock, val open: () -> Unit)
+private class ChatEntry(val block: ShopBlock, val badge: Int = 0, val open: () -> Unit)

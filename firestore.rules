@@ -237,7 +237,7 @@ service cloud.firestore {
                 || (request.resource.data.get('lastPurchase', '') == 'daily' && dailyCoins(userId))
                 || spending() || cannonCollected(userId) || adReward() || vaultCoinsPaid(userId)
                 || vaultAuthorityWon(userId) || lotteryTicketPaid(userId) || lotteryPrizePaid(userId) || knifeTokenPaid(userId) || knifeCollected(userId)
-                || spinReward(userId) || adsPaid(userId) || dealWalletPaid(userId)))
+                || spinReward(userId) || adsPaid(userId) || dealWalletPaid(userId) || tttWalletClaim(userId)))
         || referralPaid(userId);
     }
 
@@ -2081,6 +2081,38 @@ service cloud.firestore {
         && d.fire == o.fire + g.get('fire', 0)
         && d.explosive == o.explosive + g.get('explosive', 0)
         && d.green == o.green + g.get('green', 0);
+    }
+
+    // Tic-Tac-Toe "watch ad, win and earn": +0.20 coin per win (at most once every 30 seconds,
+    // up to 20 coins waiting), and a claim that moves exactly this amount into the wallet.
+    match /tttEarn/{userId} {
+      allow read: if isSelf(userId) || isOwner();
+      allow create: if isSelf(userId)
+        && request.resource.data.keys().hasOnly(['cents', 'at'])
+        && request.resource.data.cents == 20
+        && request.resource.data.at == request.time;
+      allow update: if isSelf(userId)
+        && request.resource.data.keys().hasOnly(['cents', 'at'])
+        && ((request.resource.data.cents == resource.data.cents + 20
+             && request.resource.data.cents <= 2000
+             && request.resource.data.at == request.time
+             && request.time > resource.data.at + duration.value(30, 's'))
+            || (request.resource.data.cents == 0
+                && resource.data.cents > 0
+                && request.resource.data.at == resource.data.at
+                && walletTotal(getAfter(/databases/$(database)/documents/wallets/$(userId)).data)
+                   == walletTotal(get(/databases/$(database)/documents/wallets/$(userId)).data) + resource.data.cents
+                && getAfter(/databases/$(database)/documents/wallets/$(userId)).data.authority
+                   == get(/databases/$(database)/documents/wallets/$(userId)).data.authority));
+    }
+
+    function tttWalletClaim(userId) {
+      let e = get(/databases/$(database)/documents/tttEarn/$(userId)).data;
+      return e.cents > 0
+        && getAfter(/databases/$(database)/documents/tttEarn/$(userId)).data.cents == 0
+        && walletTotal(request.resource.data) == walletTotal(resource.data) + e.cents
+        && request.resource.data.authority == resource.data.authority
+        && request.resource.data.get('lastAdAt', null) == resource.data.get('lastAdAt', null);
     }
 
     // The wallet of a deal: it pays the sale rate and gets the deal's authority (stars).

@@ -99,6 +99,7 @@ class RaabtaViewModel(application: Application) : AndroidViewModel(application) 
     val powers = com.example.data.remote.CloudPowerService()
     val social = com.example.data.remote.CloudSocialService()
     val deals = com.example.data.remote.CloudDealService()
+    val tttEarn = com.example.data.remote.CloudTttEarnService()
     private val accounts = AccountStore(application)
     private val notices = application.getSharedPreferences("notices", Context.MODE_PRIVATE)
     private var syncJob: Job? = null
@@ -129,6 +130,19 @@ class RaabtaViewModel(application: Application) : AndroidViewModel(application) 
 
     private val _myPrivacy = MutableStateFlow(com.example.data.remote.PrivacySettings())
     val myPrivacy: StateFlow<com.example.data.remote.PrivacySettings> = _myPrivacy.asStateFlow()
+
+    private val activeDealIds = MutableStateFlow<Set<String>>(emptySet())
+    private val _unseenDeals = MutableStateFlow(0)
+    /** Deals the user has not opened yet (shown in red on the bell and on the Today's Deal card). */
+    val unseenDeals: StateFlow<Int> = _unseenDeals.asStateFlow()
+
+    /** The user opened Today's Deal: everything that is there now counts as read. */
+    fun markDealsSeen() {
+        val uid = currentUserId.value ?: return
+        val seen = notices.getStringSet("dealsSeen_$uid", emptySet()).orEmpty()
+        notices.edit().putStringSet("dealsSeen_$uid", seen + activeDealIds.value).apply()
+        _unseenDeals.value = 0
+    }
 
     private val _invites = MutableStateFlow<List<com.example.data.remote.GroupInvite>>(emptyList())
     val invites: StateFlow<List<com.example.data.remote.GroupInvite>> = _invites.asStateFlow()
@@ -236,6 +250,27 @@ class RaabtaViewModel(application: Application) : AndroidViewModel(application) 
         refreshedPeers.clear()
         syncJob = viewModelScope.launch {
             launch { syncOwnProfile(user) }
+            launch {
+                deals.observe().collect { live ->
+                    val all = live.data ?: return@collect
+                    val now = System.currentTimeMillis()
+                    val active = all.filter { it.enabled && (it.until == 0L || it.until > now) }
+                    activeDealIds.value = active.map { it.id }.toSet()
+                    val seen = notices.getStringSet("dealsSeen_$uid", emptySet()).orEmpty()
+                    _unseenDeals.value = active.count { it.id !in seen }
+                    val key = "dealsNotified_$uid"
+                    val notified = notices.getStringSet(key, null)
+                    if (notified != null) {
+                        active.filter { it.id !in notified }.forEach {
+                            Notifier.show(
+                                getApplication<Application>(), 7100 + (it.id.hashCode() and 0xFF),
+                                "Today's Deal \uD83D\uDD25", "${it.title} - now ${it.salePrice} coins (was ${it.price})"
+                            )
+                        }
+                    }
+                    notices.edit().putStringSet(key, active.map { it.id }.toSet() + (notified ?: emptySet())).apply()
+                }
+            }
             launch { social.observePrivacy(uid).collect { l -> l.data?.let { _myPrivacy.value = it } } }
             launch {
                 social.observeInvites(uid).collect { l ->

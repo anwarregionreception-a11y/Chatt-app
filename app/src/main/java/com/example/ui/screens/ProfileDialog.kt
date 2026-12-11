@@ -198,6 +198,7 @@ fun ProfileDialog(
                                     AuthoritySection(card.authority)
                                     RankCard(uid, card.authority, isSelf)
                                     ProfileDetails(card)
+                                    if (isSelf) TttEarnRow()
                                     FriendsSection(uid, isSelf) { id, name -> friendInfo = id to name }
                                     GameItemsSection(uid)
                                     ProfileGifts(
@@ -873,4 +874,25 @@ private fun LastSeenLine(uid: String, activity: com.example.data.remote.Activity
         else -> "${minutes / (60 * 24)} days"
     }
     Text("\u26AB Offline since $text", color = Faded, style = MaterialTheme.typography.bodyMedium)
+}
+
+/** Coins won in Tic-Tac-Toe "watch ad, win and earn" that are waiting to be claimed. */
+@Composable
+private fun TttEarnRow() {
+    val viewModel = LocalAppViewModel.current
+    val me = viewModel.currentUserId.collectAsStateWithLifecycle().value.orEmpty()
+    val cents = rememberLive("info_ttt_$me") { viewModel.tttEarn.observe(me) }.data ?: 0L
+    if (cents <= 0L) return
+    SectionCard {
+        Row(
+            Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text("\uD83C\uDFAE Tic-Tac-Toe earnings", style = MaterialTheme.typography.titleSmall)
+                Text("${cents / 100}.${"%02d".format(cents % 100)} coins waiting", style = MaterialTheme.typography.bodySmall)
+            }
+            Button(onClick = { viewModel.runAction("Coins added to your wallet") { viewModel.tttEarn.claim(me) } }) { Text("Claim") }
+        }
+    }
 }
