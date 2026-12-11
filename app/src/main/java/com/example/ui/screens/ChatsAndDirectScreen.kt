@@ -127,9 +127,8 @@ fun ChatsTab(
                         ShopBlock(
                             "Today's Deal", "gz_gifts", null, Color(0xFFFF7A29),
                             if (unseenDeals > 0) "New deal!" else "Sale rates", "chat_deal"
-                        ),
-                        badge = unseenDeals
-                    ) { showDeals = true },
+                        )
+                    ) { showDeals = true }.apply { badge = unseenDeals },
                     if (complaints.isNotEmpty()) {
                         ChatEntry(
                             ShopBlock(
@@ -607,4 +606,6 @@ fun formatTime(ts: Long): String {
 }
 
 /** A pinned block of the chat page and what tapping it does. */
-private class ChatEntry(val block: ShopBlock, val badge: Int = 0, val open: () -> Unit)
+private class ChatEntry(val block: ShopBlock, val open: () -> Unit) {
+    var badge: Int = 0
+}
