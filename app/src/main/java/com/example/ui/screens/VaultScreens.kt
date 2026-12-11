@@ -502,7 +502,7 @@ fun WinnersBoard(game: String) {
         if (top.isNotEmpty()) {
             Text("\uD83C\uDFC6 Top winners", style = MaterialTheme.typography.titleSmall)
             top.forEachIndexed { i, w ->
-                WinnerLine("#${i + 1}", w, "won ${formatCoins(w.best)} coins")
+                WinnerLine("#${i + 1}", w, "won ${com.example.domain.formatCoins(w.best)} coins")
             }
             Spacer(Modifier.height(6.dp))
         }
