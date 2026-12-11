@@ -150,8 +150,8 @@ fun PersonRow(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        if (picture != null) BlockBadge(picture, accent)
-        else if (uid != null) RingedPicture(uid, name, 48.dp, authority)
+        if (uid != null) RingedPicture(uid, name, 48.dp, authority)
+        else if (picture != null) BlockBadge(picture, accent)
         else UserAvatar(name, null, size = 40.dp)
         Column(modifier = Modifier.weight(1f)) {
             Text(name, style = MaterialTheme.typography.titleSmall)

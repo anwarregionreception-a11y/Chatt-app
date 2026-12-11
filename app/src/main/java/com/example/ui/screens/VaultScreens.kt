@@ -488,3 +488,37 @@ private fun GameItemCell(id: String, label: String, image: ByteArray?, count: Lo
         Text(label, style = MaterialTheme.typography.labelSmall, maxLines = 2, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
     }
 }
+
+
+/** Who won most and who won last in a game, with picture, ring and the prize. */
+@Composable
+fun WinnersBoard(game: String) {
+    val viewModel = LocalAppViewModel.current
+    val list = rememberLive("winners_$game") { viewModel.wins.observe(game) }.data.orEmpty()
+    if (list.isEmpty()) return
+    val top = list.filter { it.best > 0L }.sortedByDescending { it.best }.take(5)
+    val last = list.sortedByDescending { it.at }.take(5)
+    SectionCard {
+        if (top.isNotEmpty()) {
+            Text("\uD83C\uDFC6 Top winners", style = MaterialTheme.typography.titleSmall)
+            top.forEachIndexed { i, w ->
+                WinnerLine("#${i + 1}", w, "won ${formatCoins(w.best)} coins")
+            }
+            Spacer(Modifier.height(6.dp))
+        }
+        Text("\uD83D\uDD52 Last winners", style = MaterialTheme.typography.titleSmall)
+        last.forEach { w -> WinnerLine(formatDateTime(w.at), w, "won ${w.prize}") }
+    }
+}
+
+@Composable
+private fun WinnerLine(tag: String, w: com.example.data.remote.WinEntry, text: String) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        RingedPicture(w.uid, w.name, 40.dp)
+        Column(Modifier.weight(1f)) {
+            Text(w.name, style = MaterialTheme.typography.titleSmall)
+            Text(text, style = MaterialTheme.typography.bodySmall, color = Color(0xFFFFD76A))
+        }
+        Text(tag, style = MaterialTheme.typography.labelSmall)
+    }
+}

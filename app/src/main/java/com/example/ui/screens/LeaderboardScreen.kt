@@ -99,6 +99,7 @@ private fun TopTen(tab: Int, onOpenGroup: (String) -> Unit, onOpenProfile: (Stri
                 subtitle = rank.detail,
                 // Gold, silver and bronze for the first three
                 picture = medals.getOrNull(place),
+                uid = if (rank.isGroup) null else rank.id,
                 accent = medalColors.getOrNull(place) ?: tabs[tab].accent,
                 onClick = {
                     if (rank.isGroup) onOpenGroup(rank.id) else onOpenProfile(rank.id, rank.name)
@@ -154,6 +155,7 @@ private fun CannonBoard(onOpenProfile: (String, String) -> Unit) {
                 name = "#${place + 1}  ${rank.name}",
                 subtitle = if (thisWeek) "${rank.score} barrels this week \u2022 ${rank.total} in all" else "${rank.score} barrels won",
                 picture = medals.getOrNull(place),
+                uid = rank.uid,
                 accent = medalColors.getOrNull(place) ?: tabs[3].accent,
                 onClick = { onOpenProfile(rank.uid, rank.name) }
             )
@@ -179,6 +181,7 @@ private fun TttBoard(onOpenProfile: (String, String) -> Unit) {
                 name = "#${place + 1}  $name",
                 subtitle = "${st.wins} wins \u2022 ${st.draws} draws \u2022 ${st.losses} losses",
                 picture = medals.getOrNull(place),
+                uid = uid,
                 accent = medalColors.getOrNull(place) ?: tabs[4].accent,
                 onClick = { onOpenProfile(uid, name) }
             )

@@ -168,6 +168,8 @@ private fun Lobby(currentUser: UserEntity, me: String, onEarn: () -> Unit) {
                 onClick = { choice = "free" }, modifier = Modifier.fillMaxWidth().height(54.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2E9E5B))
             ) { Text("\uD83D\uDCFA Play free", style = MaterialTheme.typography.titleMedium) }
+            Spacer(Modifier.height(4.dp))
+            WinnersBoard("ttt")
         }
     }
 }
@@ -236,6 +238,11 @@ private fun GameView(currentUser: UserEntity, me: String, seat: TttSeat) {
     LaunchedEffect(g.id, g.status, g.claimed(me)) {
         if (g.status == "done" && !g.claimed(me)) {
             viewModel.ttt.settle(me, g).onFailure { viewModel.showMessage(it.message ?: "Could not save the result") }
+                .onSuccess {
+                    if (g.mode == "coin" && g.winner == me && g.bothPaid) {
+                        viewModel.wins.record(me, currentUser.name, "ttt", "${2 * g.stake} coins", 2 * g.stake * 100L)
+                    }
+                }
         }
     }
     LaunchedEffect(g.id, g.next) {

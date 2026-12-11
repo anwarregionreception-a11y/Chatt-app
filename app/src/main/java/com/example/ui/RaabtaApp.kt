@@ -400,7 +400,7 @@ private fun AuthenticatedNavHost(
                         com.example.ui.screens.GalaxyLogo(height = 46.dp)
                         Spacer(Modifier.weight(1f))
                         com.example.ui.screens.GalaxyCoinPill(coinText(user.walletCoins)) { navController.navigate(Routes.TOP_UP) }
-                        val unseenDeals by viewModel.unseenDeals.collectAsStateWithLifecycle()
+                        val unseenDeals by viewModel.bellCount.collectAsStateWithLifecycle()
                         com.example.ui.screens.GalaxyBell(36.dp, unseenDeals) { navController.navigate(Routes.ANNOUNCEMENTS) }
                     }
                 },

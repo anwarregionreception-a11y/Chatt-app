@@ -61,6 +61,19 @@ fun SettingsScreen(onBack: () -> Unit, onOpenProfile: () -> Unit) {
             }
         }
         item {
+            val appContext = androidx.compose.ui.platform.LocalContext.current.applicationContext
+            var notifSound by remember { mutableStateOf(com.example.notify.Notifier.soundOn(appContext)) }
+            var msgSound by remember { mutableStateOf(com.example.notify.Notifier.messageSoundOn(appContext)) }
+            SettingsGroup("Notifications", Galaxy.Gold) {
+                SwitchSettingRow("\uD83D\uDD14", "Notification sound", notifSound) {
+                    notifSound = it; com.example.notify.Notifier.setSoundOn(appContext, it)
+                }
+                SwitchSettingRow("\uD83D\uDCAC", "Message sound", msgSound) {
+                    msgSound = it; com.example.notify.Notifier.setMessageSoundOn(appContext, it)
+                }
+            }
+        }
+        item {
             SettingsGroup("Privacy", Galaxy.Purple) {
                 SettingRow("💬", "Receive private messages", label(msgOptions, privacy.msgFrom)) { dialog = "msg" }
                 SwitchSettingRow("👁️", "Message seen status", privacy.seen) { savePrivacy(privacy.copy(seen = it)) }

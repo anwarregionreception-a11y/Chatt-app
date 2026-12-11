@@ -15,6 +15,15 @@ object Notifier {
     private const val CHANNEL = "announcements"
     // The soft two-note chime used for every notification of the app
     private const val SOFT = "soft_chime_v1"
+    private const val QUIET = "quiet_v1"
+
+    private fun prefs(context: Context) = context.getSharedPreferences("sound_prefs", Context.MODE_PRIVATE)
+    /** Sound of every notification except private messages. */
+    fun soundOn(context: Context) = prefs(context).getBoolean("notif", true)
+    fun setSoundOn(context: Context, on: Boolean) { prefs(context).edit().putBoolean("notif", on).apply() }
+    /** Sound of new private messages. */
+    fun messageSoundOn(context: Context) = prefs(context).getBoolean("msg", true)
+    fun setMessageSoundOn(context: Context, on: Boolean) { prefs(context).edit().putBoolean("msg", on).apply() }
 
     fun createChannel(context: Context) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -29,11 +38,15 @@ object Notifier {
                     .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SONIFICATION).build()
             )
             manager.createNotificationChannel(soft)
+            val quiet = NotificationChannel(QUIET, "Silent notifications", NotificationManager.IMPORTANCE_DEFAULT)
+            quiet.setSound(null, null)
+            manager.createNotificationChannel(quiet)
         }
     }
 
     /** The phone's notification sound, for a tag or a message while the app is open. */
     fun beep(context: Context) {
+        if (!soundOn(context)) return
         runCatching {
             val player = android.media.MediaPlayer.create(context, com.rabbta.chatapp.v1.R.raw.soft_chime)
             player?.setOnCompletionListener { it.release() }
@@ -42,22 +55,27 @@ object Notifier {
         }
     }
 
-    fun show(context: Context, id: Int, title: String, text: String) {
+    fun show(context: Context, id: Int, title: String, text: String, message: Boolean = false) {
         createChannel(context)
+        val sound = if (message) messageSoundOn(context) else soundOn(context)
         val open = PendingIntent.getActivity(
             context,
             0,
             Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
-        val notification = NotificationCompat.Builder(context, SOFT)
+        val notification = NotificationCompat.Builder(context, if (sound) SOFT else QUIET)
             .setSmallIcon(android.R.drawable.ic_dialog_email)
             .setContentTitle(title)
             .setContentText(text)
             .setStyle(NotificationCompat.BigTextStyle().bigText(text))
             .setPriority(NotificationCompat.PRIORITY_HIGH)
-            .setDefaults(NotificationCompat.DEFAULT_VIBRATE)
-            .setSound(android.net.Uri.parse("android.resource://${context.packageName}/${com.rabbta.chatapp.v1.R.raw.soft_chime}"))
+            .apply {
+                if (sound) {
+                    setDefaults(NotificationCompat.DEFAULT_VIBRATE)
+                    setSound(android.net.Uri.parse("android.resource://${context.packageName}/${com.rabbta.chatapp.v1.R.raw.soft_chime}"))
+                } else setSilent(true)
+            }
             .setContentIntent(open)
             .setAutoCancel(true)
             .build()

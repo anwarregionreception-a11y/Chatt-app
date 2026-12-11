@@ -100,6 +100,7 @@ class RaabtaViewModel(application: Application) : AndroidViewModel(application) 
     val social = com.example.data.remote.CloudSocialService()
     val deals = com.example.data.remote.CloudDealService()
     val tttEarn = com.example.data.remote.CloudTttEarnService()
+    val wins = com.example.data.remote.CloudWinService()
     private val accounts = AccountStore(application)
     private val notices = application.getSharedPreferences("notices", Context.MODE_PRIVATE)
     private var syncJob: Job? = null
@@ -142,6 +143,52 @@ class RaabtaViewModel(application: Application) : AndroidViewModel(application) 
         val seen = notices.getStringSet("dealsSeen_$uid", emptySet()).orEmpty()
         notices.edit().putStringSet("dealsSeen_$uid", seen + activeDealIds.value).apply()
         _unseenDeals.value = 0
+    }
+
+    /** Something new in the app (costume, gift, game, update) that the user has not looked at yet. */
+    data class NewsItem(val key: String, val kind: String, val title: String, val text: String)
+
+    private val newsFresh = MutableStateFlow<Map<String, List<NewsItem>>>(emptyMap())
+    private val newsAll = HashMap<String, Set<String>>()
+    private val _friendRequests = MutableStateFlow<List<String>>(emptyList())
+    /** Names of the people who asked to be my friend and wait for an answer. */
+    val friendRequests: StateFlow<List<String>> = _friendRequests.asStateFlow()
+    val news: StateFlow<List<NewsItem>> = kotlinx.coroutines.flow.combine(newsFresh, _friendRequests) { n, f ->
+        n.values.flatten() + f.map { NewsItem("fr_$it", "friend", "Friend request", "$it wants to be your friend. Open Friends to answer.") }
+    }.stateIn(viewModelScope, kotlinx.coroutines.flow.SharingStarted.Eagerly, emptyList())
+    /** Everything behind the red number on the bell. */
+    val bellCount: StateFlow<Int> = kotlinx.coroutines.flow.combine(news, _unseenDeals) { n, d -> n.size + d }
+        .stateIn(viewModelScope, kotlinx.coroutines.flow.SharingStarted.Eagerly, 0)
+
+    private fun trackNews(uid: String, cat: String, current: Map<String, NewsItem>) {
+        newsAll[cat] = current.keys
+        val knownKey = "newsKnown_${uid}_$cat"
+        val known = notices.getStringSet(knownKey, null)
+        if (known == null) {
+            notices.edit().putStringSet(knownKey, current.keys.toSet()).apply()
+            newsFresh.value = newsFresh.value + (cat to emptyList())
+            return
+        }
+        val fresh = current.filterKeys { it !in known }.values.toList()
+        val notifiedKey = "newsNotified_${uid}_$cat"
+        val notified = notices.getStringSet(notifiedKey, null) ?: known
+        fresh.filter { it.key !in notified }.forEach {
+            Notifier.show(getApplication<Application>(), 7200 + (it.key.hashCode() and 0xFFF), it.title, it.text)
+        }
+        notices.edit().putStringSet(notifiedKey, notified + fresh.map { it.key }).apply()
+        newsFresh.value = newsFresh.value + (cat to fresh)
+    }
+
+    /** The user opened the bell: what is new now counts as read (friend requests stay until answered). */
+    fun markNewsSeen() {
+        val uid = currentUserId.value ?: return
+        val edit = notices.edit()
+        newsAll.forEach { (cat, ids) ->
+            val key = "newsKnown_${uid}_$cat"
+            edit.putStringSet(key, (notices.getStringSet(key, emptySet()).orEmpty()) + ids)
+        }
+        edit.apply()
+        newsFresh.value = newsFresh.value.mapValues { emptyList() }
     }
 
     private val _invites = MutableStateFlow<List<com.example.data.remote.GroupInvite>>(emptyList())
@@ -271,6 +318,39 @@ class RaabtaViewModel(application: Application) : AndroidViewModel(application) 
                     notices.edit().putStringSet(key, active.map { it.id }.toSet() + (notified ?: emptySet())).apply()
                 }
             }
+            launch {
+                store.observeAvatarShop().collect { l ->
+                    val items = l.data ?: return@collect
+                    trackNews(uid, "costume", items.filter { it.enabled }.associate {
+                        it.id to NewsItem("c_${it.id}", "costume", "New costume \uD83D\uDC57", "${it.name} is now in the Avatar shop.")
+                    })
+                }
+            }
+            launch {
+                gifts.observeShop().collect { l ->
+                    val items = l.data ?: return@collect
+                    trackNews(uid, "gift", items.filter { it.enabled }.associate {
+                        it.id to NewsItem("g_${it.id}", "gift", "New gift \uD83C\uDF81", "${it.name} is now in the Gift shop.")
+                    })
+                }
+            }
+            launch {
+                vaults.observeVaults().collect { l ->
+                    val items = l.data ?: return@collect
+                    trackNews(uid, "game", items.filter { it.enabled }.associate {
+                        it.id to NewsItem("v_${it.id}", "game", "New game \uD83C\uDFAE", "${it.name} is ready to play.")
+                    })
+                }
+            }
+            launch {
+                appConfig.observe().collect { l ->
+                    val c = l.data ?: return@collect
+                    val text = listOf(c.updateText, c.banner, c.gameNotice).filter { it.isNotBlank() }
+                    trackNews(uid, "setting", text.associate {
+                        it.hashCode().toString() to NewsItem("s_${it.hashCode()}", "setting", "Update \uD83D\uDCE2", it.take(140))
+                    })
+                }
+            }
             launch { social.observePrivacy(uid).collect { l -> l.data?.let { _myPrivacy.value = it } } }
             launch {
                 social.observeInvites(uid).collect { l ->
@@ -292,6 +372,8 @@ class RaabtaViewModel(application: Application) : AndroidViewModel(application) 
                     .catch { _toastMessage.value = readableCloudError(it) }
                     .collect { online ->
                         repository.syncFriendships(uid, online)
+                        _friendRequests.value = online.items.filter { it.status == "PENDING" && it.requestedBy != uid }
+                            .map { f -> f.names[f.requestedBy] ?: "Someone" }
                         if (online.fromServer) {
                             val ids = online.items.filter { it.status == "ACCEPTED" }
                                 .flatMap { it.members }.filter { it != uid }.distinct().sorted()
@@ -318,7 +400,7 @@ class RaabtaViewModel(application: Application) : AndroidViewModel(application) 
                                 val first = messages.maxByOrNull { it.sentAt }!!
                                 Notifier.show(
                                     app, 7002, if (messages.size > 1) "${messages.size} new messages" else "New message",
-                                    first.text.take(120)
+                                    first.text.take(120), message = true
                                 )
                             }
                             messages.forEach { repository.saveMessage(uid, it) }

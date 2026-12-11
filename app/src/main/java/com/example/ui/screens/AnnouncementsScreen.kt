@@ -18,6 +18,12 @@ fun AnnouncementsScreen(onBack: () -> Unit) {
     val viewModel = LocalAppViewModel.current
     val live = rememberLive(Unit) { viewModel.community.observeAnnouncements(50) }
     val unseen by viewModel.unseenDeals.collectAsStateWithLifecycle()
+    val news by viewModel.news.collectAsStateWithLifecycle()
+    var shownNews by remember { mutableStateOf<List<com.example.ui.RaabtaViewModel.NewsItem>?>(null) }
+    LaunchedEffect(news.isNotEmpty()) {
+        if (shownNews == null || news.isNotEmpty()) shownNews = news
+        if (news.any { it.kind != "friend" }) viewModel.markNewsSeen()
+    }
     var showDeals by remember { mutableStateOf(false) }
     if (showDeals) TodaysDealDialog { showDeals = false }
     ListPage(title = "Owner Messages", onBack = onBack) {
@@ -37,6 +43,12 @@ fun AnnouncementsScreen(onBack: () -> Unit) {
                         Text("\u203A", style = MaterialTheme.typography.titleLarge)
                     }
                 }
+            }
+        }
+        items(shownNews.orEmpty(), key = { it.key }) { n ->
+            SectionCard {
+                Text(n.title, style = MaterialTheme.typography.titleMedium)
+                Text(n.text)
             }
         }
         liveStatus(live, "No messages yet")

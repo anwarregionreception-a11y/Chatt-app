@@ -283,7 +283,7 @@ fun OnlineGroupScreen(
                 if (member != null || isAppOwner || isModerator) {
                     GalaxyIconButton({ showMembers = true }, 34.dp) { GalaxyPic("gz_t_addfriend", 24.dp, emojiSp = 16) }
                 }
-                GalaxyBell(36.dp, viewModel.unseenDeals.collectAsStateWithLifecycle().value) { openRoute(com.example.ui.Routes.ANNOUNCEMENTS) }
+                GalaxyBell(36.dp, viewModel.bellCount.collectAsStateWithLifecycle().value) { openRoute(com.example.ui.Routes.ANNOUNCEMENTS) }
             }
         }
     ) { padding ->

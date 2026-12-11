@@ -214,6 +214,7 @@ fun ArcadeLobbyScreen(game: String, onBack: () -> Unit, onOpen: (String) -> Unit
         if (vaults.data == null && vaults.error == null) item { LoadingBar() }
         if (vaults.data != null && shown.isEmpty()) item { Text("No machine is ready yet. The Owner will add them soon.") }
         if (shown.isNotEmpty()) item { RewardsBanner(shown.flatMap { it.prizes }, gifts) }
+        item { WinnersBoard(game) }
         items(shown, key = { it.id }) { machine ->
             Card(
                 modifier = Modifier.fillMaxWidth().clickable { onOpen(machine.id) },
@@ -242,6 +243,15 @@ fun ArcadeLobbyScreen(game: String, onBack: () -> Unit, onOpen: (String) -> Unit
 @Composable
 private fun ArcadeResult(won: VaultPlay, gifts: List<Gift>, onDismiss: () -> Unit) {
     val lost = won.kind == VaultRules.NONE
+    val vm = LocalAppViewModel.current
+    val meId = vm.currentUserId.collectAsStateWithLifecycle().value
+    val meName = vm.currentUser.collectAsStateWithLifecycle().value?.name
+    LaunchedEffect(won) {
+        val game = listOf("hoop", "claw", "wheel").firstOrNull { won.vaultId.startsWith(it) }
+        if (!lost && game != null && meId != null && meName != null) {
+            vm.wins.record(meId, meName, game, prizeName(VaultPrize(won.kind, won.amount, won.itemId), gifts), 0L)
+        }
+    }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(if (lost) "Not this time" else "Congratulations!", color = Color(0xFFFFD76A)) },
