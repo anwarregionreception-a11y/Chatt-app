@@ -2,7 +2,7 @@ package com.example.ui.screens
 
 import androidx.compose.runtime.*
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.example.ui.LocalAppViewModel
+import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 
 /** A reward that is earned with video ads: the button text and what happens when it is pressed. */
