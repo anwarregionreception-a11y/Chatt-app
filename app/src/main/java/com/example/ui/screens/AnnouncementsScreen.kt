@@ -14,7 +14,7 @@ import androidx.compose.runtime.*
 
 /** Messages the Owner sent to everyone. */
 @Composable
-fun AnnouncementsScreen(onBack: () -> Unit) {
+fun AnnouncementsScreen(onBack: () -> Unit, onNavigate: (String) -> Unit = {}) {
     val viewModel = LocalAppViewModel.current
     val live = rememberLive(Unit) { viewModel.community.observeAnnouncements(50) }
     val unseen by viewModel.unseenDeals.collectAsStateWithLifecycle()
@@ -46,14 +46,22 @@ fun AnnouncementsScreen(onBack: () -> Unit) {
             }
         }
         items(shownNews.orEmpty(), key = { it.key }) { n ->
-            SectionCard {
+            SectionCard(modifier = Modifier.clickable(enabled = n.target.isNotEmpty()) { onNavigate(n.target) }) {
                 Text(n.title, style = MaterialTheme.typography.titleMedium)
                 Text(n.text)
             }
         }
         liveStatus(live, "No messages yet")
-        items(live.data.orEmpty(), key = { it.id }) { message ->
-            SectionCard {
+        // Old messages go away by themselves; a deal message goes with its deal
+        val dealsNow = rememberLive("ann_deals") { viewModel.deals.observe() }.data
+        val nowMs = System.currentTimeMillis()
+        val dealAlive = dealsNow?.any { it.enabled && (it.until == 0L || it.until > nowMs) } ?: true
+        items(live.data.orEmpty().filter { m ->
+            val isDeal = m.title.contains("deal", ignoreCase = true)
+            nowMs - m.createdAt < 7L * 24L * 3_600_000L && (!isDeal || dealAlive)
+        }, key = { it.id }) { message ->
+            val isDeal = message.title.contains("deal", ignoreCase = true)
+            SectionCard(modifier = Modifier.clickable(enabled = isDeal) { showDeals = true }) {
                 Text(message.title, style = MaterialTheme.typography.titleMedium)
                 Text(message.text)
                 Text(formatDateTime(message.createdAt), style = MaterialTheme.typography.labelSmall)

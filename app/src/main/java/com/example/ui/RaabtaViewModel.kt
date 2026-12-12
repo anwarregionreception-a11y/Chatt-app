@@ -147,7 +147,7 @@ class RaabtaViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     /** Something new in the app (costume, gift, game, update) that the user has not looked at yet. */
-    data class NewsItem(val key: String, val kind: String, val title: String, val text: String)
+    data class NewsItem(val key: String, val kind: String, val title: String, val text: String, val target: String = "")
 
     private val newsFresh = MutableStateFlow<Map<String, List<NewsItem>>>(emptyMap())
     private val newsAll = HashMap<String, Set<String>>()
@@ -155,7 +155,7 @@ class RaabtaViewModel(application: Application) : AndroidViewModel(application) 
     /** Names of the people who asked to be my friend and wait for an answer. */
     val friendRequests: StateFlow<List<String>> = _friendRequests.asStateFlow()
     val news: StateFlow<List<NewsItem>> = kotlinx.coroutines.flow.combine(newsFresh, _friendRequests) { n, f ->
-        n.values.flatten() + f.map { NewsItem("fr_$it", "friend", "Friend request", "$it wants to be your friend. Open Friends to answer.") }
+        n.values.flatten() + f.map { NewsItem("fr_$it", "friend", "Friend request", "$it wants to be your friend. Tap to answer.", "people") }
     }.stateIn(viewModelScope, kotlinx.coroutines.flow.SharingStarted.Eagerly, emptyList())
     /** Everything behind the red number on the bell. */
     val bellCount: StateFlow<Int> = kotlinx.coroutines.flow.combine(news, _unseenDeals) { n, d -> n.size + d }
@@ -323,7 +323,7 @@ class RaabtaViewModel(application: Application) : AndroidViewModel(application) 
                 store.observeAvatarShop().collect { l ->
                     val items = l.data ?: return@collect
                     trackNews(uid, "costume", items.filter { it.enabled }.associate {
-                        it.id to NewsItem("c_${it.id}", "costume", "New costume \uD83D\uDC57", "${it.name} is now in the Avatar shop.")
+                        it.id to NewsItem("c_${it.id}", "costume", "New costume \uD83D\uDC57", "${it.name} is now in the Avatar shop. Tap to see.", "avatar")
                     })
                 }
             }
@@ -331,7 +331,7 @@ class RaabtaViewModel(application: Application) : AndroidViewModel(application) 
                 gifts.observeShop().collect { l ->
                     val items = l.data ?: return@collect
                     trackNews(uid, "gift", items.filter { it.enabled }.associate {
-                        it.id to NewsItem("g_${it.id}", "gift", "New gift \uD83C\uDF81", "${it.name} is now in the Gift shop.")
+                        it.id to NewsItem("g_${it.id}", "gift", "New gift \uD83C\uDF81", "${it.name} is now in the Gift shop. Tap to see.", "avatar")
                     })
                 }
             }
@@ -339,7 +339,8 @@ class RaabtaViewModel(application: Application) : AndroidViewModel(application) 
                 vaults.observeVaults().collect { l ->
                     val items = l.data ?: return@collect
                     trackNews(uid, "game", items.filter { it.enabled }.associate {
-                        it.id to NewsItem("v_${it.id}", "game", "New game \uD83C\uDFAE", "${it.name} is ready to play.")
+                        it.id to NewsItem("v_${it.id}", "game", "New game \uD83C\uDFAE", "${it.name} is ready to play. Tap to play.",
+                            when { it.id.startsWith("claw") -> "claw"; it.id.startsWith("hoop") -> "hoop"; it.id.startsWith("wheel") -> "wheel"; else -> "vaults" })
                     })
                 }
             }

@@ -586,7 +586,19 @@ private fun AuthenticatedNavHost(
         }
 
         composable(Routes.ANNOUNCEMENTS) {
-            AnnouncementsScreen(onBack = { navController.popBackStack() })
+            AnnouncementsScreen(
+                onBack = { navController.popBackStack() },
+                onNavigate = { target ->
+                    when (target) {
+                        "people" -> navController.navigate(Routes.PEOPLE)
+                        "avatar" -> navController.navigate(Routes.AVATAR)
+                        "claw" -> navController.navigate(Routes.CLAW)
+                        "hoop" -> navController.navigate(Routes.HOOP)
+                        "wheel" -> navController.navigate(Routes.WHEEL)
+                        "vaults" -> navController.navigate(Routes.VAULTS)
+                    }
+                }
+            )
         }
 
         composable(Routes.TOP_UP) {

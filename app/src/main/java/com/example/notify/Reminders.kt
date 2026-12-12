@@ -11,6 +11,8 @@ object Reminders {
     private const val SPIN = 7001
 
     fun scheduleSpin(context: Context, at: Long) {
+        // Remembered so the reminder can be set again after the phone restarts
+        runCatching { context.getSharedPreferences("reminders", Context.MODE_PRIVATE).edit().putLong("spin_at", at).apply() }
         schedule(context, SPIN, at, "Spin ready! 🎡", "Your free spin is ready. Come and spin the wheel.")
     }
 
@@ -42,5 +44,14 @@ class ReminderReceiver : BroadcastReceiver() {
             context, intent.getIntExtra("id", 1),
             intent.getStringExtra("title").orEmpty(), intent.getStringExtra("text").orEmpty()
         )
+    }
+}
+
+/** Alarms are lost when the phone restarts: set the spin reminder again. */
+class BootReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action != Intent.ACTION_BOOT_COMPLETED) return
+        val at = context.getSharedPreferences("reminders", Context.MODE_PRIVATE).getLong("spin_at", 0L)
+        if (at > 0L) Reminders.scheduleSpin(context, at)
     }
 }
