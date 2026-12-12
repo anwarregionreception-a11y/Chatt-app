@@ -15,8 +15,11 @@ class LudoGame(
     val tokens: List<Int>, val turn: Int, val dice: Int, val roll: Int, val rollSeat: Int, val sixes: Int,
     val status: String, val winner: Int, val winnerUid: String, val claimed: Boolean,
     val proxy: Map<String, String>, val watchers: List<String>, val left: List<Int>,
-    val watch: Boolean, val at: Long, val turnAt: Long, val msg: String
+    val watch: Boolean, val at: Long, val turnAt: Long, val msg: String,
+    val rolls: Int = 0, val mate: String = "", val claimed2: Boolean = false
 ) {
+    /** The seat whose tokens move now (the partner's when the roller has finished in Team Up). */
+    fun acting(): Int = Ludo.acting(tokens, turn, mode)
     fun playing(s: Int) = seats[s] != "" && seats[s] != "x"
     fun active(s: Int) = playing(s) && s !in left
     val activeList: List<Boolean> get() = (0 until 4).map { active(it) }
@@ -54,7 +57,8 @@ class CloudLudoService {
             (get("proxy") as? Map<String, Any?>)?.mapValues { it.value?.toString().orEmpty() }.orEmpty(),
             strs("watchers"), ints("left"), getBoolean("watch") ?: true,
             getTimestamp("at")?.toDate()?.time ?: 0L, getTimestamp("turnAt")?.toDate()?.time ?: 0L,
-            getString("msg").orEmpty()
+            getString("msg").orEmpty(), (getLong("rolls") ?: 0L).toInt(), getString("mate").orEmpty(),
+            getBoolean("claimed2") ?: false
         )
     }
 
@@ -79,6 +83,8 @@ class CloudLudoService {
     ): Result<String> = cloudCall {
         withTimeout(CLOUD_TIMEOUT_MS * 2) {
             require(max in 2..4) { "2 to 4 players" }
+            require(mode in listOf(Ludo.QUICK, Ludo.CLASSIC, Ludo.TEAM, Ludo.ARROW)) { "Unknown game type" }
+            require(mode != Ludo.TEAM || max == 4) { "Team Up needs 4 players" }
             require(stake == 0L || stake in listOf(1L, 5L, 10L, 15L, 20L)) { "Stake must be 1, 5, 10, 15 or 20" }
             require(stake == 0L || !robotsNow) { "Robots only play for fun" }
             val ref = games().document()
@@ -97,7 +103,8 @@ class CloudLudoService {
                 "turn" to 0L, "dice" to 0L, "roll" to 0L, "rollSeat" to 0L, "sixes" to 0L,
                 "status" to (if (playNow) "play" else "wait"), "winner" to -1L, "winnerUid" to "", "claimed" to false,
                 "proxy" to emptyMap<String, String>(), "watchers" to emptyList<String>(), "left" to emptyList<Long>(),
-                "watch" to watch, "at" to FieldValue.serverTimestamp(), "turnAt" to FieldValue.serverTimestamp(), "msg" to ""
+                "watch" to watch, "at" to FieldValue.serverTimestamp(), "turnAt" to FieldValue.serverTimestamp(), "msg" to "",
+                "rolls" to 0L, "mate" to "", "claimed2" to false
             )
             db.runTransaction { tx ->
                 if (stake > 0L) debit(tx, uid, ref.id, stake)
@@ -153,6 +160,7 @@ class CloudLudoService {
                     if (robots && g.stake == 0L) { seats[i] = "bot"; names[i] = "Robot ${i + 1}" } else seats[i] = "x"
                 }
                 check(seats.count { it != "x" } >= 2) { "Wait for at least one more player or add robots" }
+                check(g.mode != Ludo.TEAM || seats.none { it == "x" }) { "Team Up needs all 4 players" }
                 val first = seats.indexOfFirst { it != "x" }
                 tx.update(
                     ref, mapOf(
@@ -175,9 +183,9 @@ class CloudLudoService {
                 check(g.status == "play" && g.turn == expectTurn && g.dice == 0) { "Not now" }
                 val d = (1..6).random()
                 val sixes = if (d == 6) g.sixes + 1 else 0
-                val legal = Ludo.legal(g.tokens, g.turn, d)
+                val legal = Ludo.legal(g.tokens, g.acting(), d)
                 val upd = hashMapOf<String, Any>(
-                    "roll" to d.toLong(), "rollSeat" to g.turn.toLong(), "turnAt" to FieldValue.serverTimestamp()
+                    "roll" to d.toLong(), "rollSeat" to g.turn.toLong(), "rolls" to (g.rolls + 1).toLong(), "turnAt" to FieldValue.serverTimestamp()
                 )
                 when {
                     sixes >= 3 || legal.isEmpty() -> {
@@ -200,15 +208,17 @@ class CloudLudoService {
             db.runTransaction { tx ->
                 val g = tx.get(ref).toGame() ?: error("Table not found")
                 check(g.status == "play" && g.turn == expectTurn && g.dice > 0) { "Not now" }
-                check(k in Ludo.legal(g.tokens, g.turn, g.dice)) { "That token cannot move" }
-                val m = Ludo.move(g.tokens, g.turn, k, g.dice)
+                val mover = g.acting()
+                check(k in Ludo.legal(g.tokens, mover, g.dice)) { "That token cannot move" }
+                val m = Ludo.move(g.tokens, mover, k, g.dice, g.mode)
                 val upd = hashMapOf<String, Any>(
                     "tokens" to m.tokens.map { it.toLong() }, "dice" to 0L, "turnAt" to FieldValue.serverTimestamp(),
                     "msg" to (if (m.killed) "${g.names[g.turn]} sent a token home!" else if (m.home) "${g.names[g.turn]} reached home!" else "")
                 )
                 if (Ludo.won(m.tokens, g.turn, g.mode)) {
                     upd["status"] = "done"; upd["winner"] = g.turn.toLong(); upd["winnerUid"] = g.seats[g.turn]
-                    upd["msg"] = "${g.names[g.turn]} wins!"
+                    upd["mate"] = if (g.mode == Ludo.TEAM) g.seats[Ludo.partner(g.turn)] else ""
+                    upd["msg"] = if (g.mode == Ludo.TEAM) "${g.names[g.turn]} & ${g.names[Ludo.partner(g.turn)]} win!" else "${g.names[g.turn]} wins!"
                 } else if (!(g.dice == 6 || m.killed || m.home)) {
                     upd["turn"] = nextActiveSeat(g, g.turn, g.left).toLong(); upd["sixes"] = 0L
                 }
@@ -248,7 +258,11 @@ class CloudLudoService {
                             "left" to left.map { it.toLong() }, "turnAt" to FieldValue.serverTimestamp(),
                             "msg" to "${g.names[seat]} left the game"
                         )
-                        if (humansLeft.size <= 1) {
+                        if (g.mode == Ludo.TEAM) {
+                            val w = (seat + 1) % 4
+                            upd["status"] = "done"; upd["winner"] = w.toLong(); upd["winnerUid"] = g.seats[w]
+                            upd["mate"] = g.seats[Ludo.partner(w)]
+                        } else if (humansLeft.size <= 1) {
                             val w = humansLeft.firstOrNull() ?: remaining.firstOrNull() ?: seat
                             upd["status"] = "done"; upd["winner"] = w.toLong(); upd["winnerUid"] = g.seats[w]
                         } else if (g.turn == seat) {
@@ -269,13 +283,15 @@ class CloudLudoService {
             val ref = games().document(gid)
             val pot = db.runTransaction { tx ->
                 val g = tx.get(ref).toGame() ?: error("Table not found")
-                check(g.status == "done" && g.winnerUid == uid && !g.claimed) { "Nothing to collect" }
-                val pot = g.stake * g.paid.size
+val first = g.winnerUid == uid && !g.claimed
+                val second = g.mate == uid && g.mate.isNotEmpty() && !g.claimed2
+                check(g.status == "done" && (first || second)) { "Nothing to collect" }
+                val pot = if (g.mode == Ludo.TEAM) g.stake * 2 else g.stake * g.paid.size
                 if (pot > 0L) {
                     val w = tx.get(wallet(uid))
                     credit(tx, uid, gid, pot, w)
                 }
-                tx.update(ref, "claimed", true)
+                tx.update(ref, if (first) "claimed" else "claimed2", true)
                 pot
             }.await()
             if (pot > 0L) CloudWinService().record(uid, name, "ludo", "$pot coins", pot * 100L)

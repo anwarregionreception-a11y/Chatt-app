@@ -14,6 +14,22 @@ object Ludo {
     const val HOME = 56
     const val QUICK = "quick"
     const val CLASSIC = "classic"
+    const val TEAM = "team"
+    const val ARROW = "arrow"
+
+    fun modeName(m: String) = when (m) { QUICK -> "Quick"; TEAM -> "Team Up 2v2"; ARROW -> "Arrow"; else -> "Classic" }
+    fun modeRule(m: String) = when (m) {
+        QUICK -> "Quick: the first player to get 1 token home wins."
+        TEAM -> "Team Up: 4 players, partners sit opposite (Red+Yellow vs Green+Blue). Both partners must bring all 4 tokens home. " +
+            "You cannot send your partner home. When a partner has finished, your rolls move the other partner's tokens."
+        ARROW -> "Arrow: like Classic (all 4 tokens home), but landing exactly on an arrow square throws your token 8 squares ahead."
+        else -> "Classic: all 4 of your tokens must reach home."
+    }
+
+    /** Arrow squares (absolute track cells) and how far they throw a token. */
+    val arrowCells = intArrayOf(3, 16, 29, 42)
+    const val ARROW_JUMP = 8
+    fun partner(seat: Int) = (seat + 2) % 4
     val startCell = intArrayOf(0, 13, 26, 39)
     val seatName = listOf("Red", "Green", "Yellow", "Blue")
 
@@ -35,19 +51,24 @@ object Ludo {
             }
         }
 
+    /** In Team Up a partner who has finished lets his partner use his rolls. */
+    fun acting(tokens: List<Int>, turn: Int, mode: String): Int =
+        if (mode == TEAM && (0 until 4).all { tokens[turn * 4 + it] == HOME }) partner(turn) else turn
+
     class Moved(val tokens: List<Int>, val killed: Boolean, val home: Boolean)
 
-    fun move(tokens: List<Int>, seat: Int, k: Int, dice: Int): Moved {
+    fun move(tokens: List<Int>, seat: Int, k: Int, dice: Int, mode: String = CLASSIC): Moved {
         val t = tokens.toMutableList()
         val i = seat * 4 + k
-        val np = if (t[i] == YARD) 0 else t[i] + dice
+        var np = if (t[i] == YARD) 0 else t[i] + dice
+        if (mode == ARROW && np in 1..50 - ARROW_JUMP && cellOf(seat, np) in arrowCells) np += ARROW_JUMP
         t[i] = np
         var killed = false
         if (np <= 50) {
             val cell = cellOf(seat, np)
             if (!isSafe(cell)) {
                 for (s in 0 until 4) {
-                    if (s == seat) continue
+                    if (s == seat || (mode == TEAM && s == partner(seat))) continue
                     for (j in 0 until 4) {
                         val q = t[s * 4 + j]
                         if (q in 0..50 && cellOf(s, q) == cell) { t[s * 4 + j] = YARD; killed = true }
@@ -59,6 +80,7 @@ object Ludo {
     }
 
     fun won(tokens: List<Int>, seat: Int, mode: String): Boolean {
+        if (mode == TEAM) return (0 until 4).all { tokens[seat * 4 + it] == HOME && tokens[partner(seat) * 4 + it] == HOME }
         val home = (0 until 4).count { tokens[seat * 4 + it] == HOME }
         return if (mode == QUICK) home >= 1 else home == 4
     }
@@ -70,9 +92,9 @@ object Ludo {
     }
 
     /** A sensible robot move: win, kill, leave the yard, advance the lead token, keep safe. */
-    fun pick(tokens: List<Int>, seat: Int, dice: Int, options: List<Int>): Int {
+    fun pick(tokens: List<Int>, seat: Int, dice: Int, options: List<Int>, mode: String = CLASSIC): Int {
         fun score(k: Int): Int {
-            val m = move(tokens, seat, k, dice)
+            val m = move(tokens, seat, k, dice, mode)
             val p = tokens[seat * 4 + k]
             val np = m.tokens[seat * 4 + k]
             var s = np

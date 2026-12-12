@@ -8,6 +8,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -130,17 +131,14 @@ private fun LudoLobby(onBack: () -> Unit, onOpen: (String) -> Unit) {
                 Text("New table", style = MaterialTheme.typography.titleMedium)
                 Text("Game type", style = MaterialTheme.typography.labelMedium)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(mode == Ludo.QUICK, { mode = Ludo.QUICK }, label = { Text("Quick") })
-                    FilterChip(mode == Ludo.CLASSIC, { mode = Ludo.CLASSIC }, label = { Text("Classic") })
+                    listOf(Ludo.QUICK, Ludo.CLASSIC, Ludo.TEAM, Ludo.ARROW).forEach { m ->
+                        FilterChip(mode == m, { mode = m; if (m == Ludo.TEAM) max = 4 }, label = { Text(if (m == Ludo.TEAM) "Team Up" else Ludo.modeName(m)) })
+                    }
                 }
-                Text(
-                    if (mode == Ludo.QUICK) "Quick: the first player to get 1 token home wins."
-                    else "Classic: all 4 of your tokens must reach home.",
-                    style = MaterialTheme.typography.bodySmall
-                )
+                Text(Ludo.modeRule(mode), style = MaterialTheme.typography.bodySmall)
                 Text("Players", style = MaterialTheme.typography.labelMedium)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf(2, 3, 4).forEach { n -> FilterChip(max == n, { max = n }, label = { Text("$n") }) }
+                    listOf(2, 3, 4).forEach { n -> FilterChip(max == n, { max = n }, enabled = mode != Ludo.TEAM || n == 4, label = { Text("$n") }) }
                 }
                 Text("Play for", style = MaterialTheme.typography.labelMedium)
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -176,7 +174,7 @@ private fun LudoLobby(onBack: () -> Unit, onOpen: (String) -> Unit) {
             SectionCard {
                 Text("${g.names[0]}'s table", fontWeight = FontWeight.Bold)
                 Text(
-                    "${if (g.mode == Ludo.QUICK) "Quick" else "Classic"} - " +
+                    "${Ludo.modeName(g.mode)} - " +
                         (if (g.stake == 0L) "free" else "${g.stake} coins") +
                         " - ${g.seats.count { it != "" && it != "x" }}/${g.max} players",
                     style = MaterialTheme.typography.bodySmall
@@ -190,7 +188,7 @@ private fun LudoLobby(onBack: () -> Unit, onOpen: (String) -> Unit) {
             SectionCard {
                 Text(g.names.filterIndexed { i, _ -> g.seats[i] != "" && g.seats[i] != "x" }.joinToString(" vs "), fontWeight = FontWeight.Bold)
                 Text(
-                    (if (g.mode == Ludo.QUICK) "Quick" else "Classic") + (if (g.stake > 0) " - ${g.stake * g.paid.size} coins pot" else " - free"),
+                    Ludo.modeName(g.mode) + (if (g.stake > 0) " - ${g.stake * g.paid.size} coins pot" else " - free"),
                     style = MaterialTheme.typography.bodySmall
                 )
                 OutlinedButton(onClick = { onOpen(g.id) }) { Text("Watch") }
@@ -387,7 +385,8 @@ private fun GameBody(
 
     val proxyFor = g.proxy[g.turn.toString()]
     val iControl = g.status == "play" && ((g.seats[g.turn] == me && g.turn !in g.left) || proxyFor == me)
-    val legal = if (g.dice > 0) Ludo.legal(g.tokens, g.turn, g.dice) else emptyList()
+    val mover = g.acting()
+    val legal = if (g.dice > 0) Ludo.legal(g.tokens, mover, g.dice) else emptyList()
 
     // The robots and idle players are moved by the first human at the table
     val driver = g.driver() == me
@@ -404,7 +403,7 @@ private fun GameBody(
         if (bot && driver) {
             delay(1100)
             if (g.dice == 0) vm.ludo.roll(g.id, seat)
-            else vm.ludo.moveToken(g.id, seat, Ludo.pick(g.tokens, seat, g.dice, legal))
+            else vm.ludo.moveToken(g.id, seat, Ludo.pick(g.tokens, g.acting(), g.dice, legal, g.mode))
             return@LaunchedEffect
         }
         // An idle player (or one who left the app) is played automatically after 40 seconds
@@ -412,7 +411,7 @@ private fun GameBody(
             val wait = g.turnAt + 41_000L - System.currentTimeMillis()
             if (wait > 0) delay(wait)
             if (g.dice == 0) vm.ludo.roll(g.id, seat)
-            else vm.ludo.moveToken(g.id, seat, Ludo.pick(g.tokens, seat, g.dice, legal))
+            else vm.ludo.moveToken(g.id, seat, Ludo.pick(g.tokens, g.acting(), g.dice, legal, g.mode))
         }
     }
     // My own turn that I left idle: the driver is me, so play it after 40 seconds
@@ -421,12 +420,14 @@ private fun GameBody(
             val wait = g.turnAt + 41_000L - System.currentTimeMillis()
             if (wait > 0) delay(wait)
             if (g.dice == 0) vm.ludo.roll(g.id, g.turn)
-            else vm.ludo.moveToken(g.id, g.turn, Ludo.pick(g.tokens, g.turn, g.dice, legal))
+            else vm.ludo.moveToken(g.id, g.turn, Ludo.pick(g.tokens, g.acting(), g.dice, legal, g.mode))
         }
     }
     // The winner collects the pot once
-    LaunchedEffect(g.status, g.claimed) {
-        if (g.status == "done" && g.winnerUid == me && g.stake > 0L && !g.claimed) {
+    LaunchedEffect(g.status, g.claimed, g.claimed2) {
+        val mine1 = g.winnerUid == me && !g.claimed
+        val mine2 = g.mate.isNotEmpty() && g.mate == me && !g.claimed2
+        if (g.status == "done" && g.stake > 0L && (mine1 || mine2)) {
             vm.ludo.claim(me, myName, g.id)
                 .onSuccess { vm.showMessage("You won $it coins!") }
                 .onFailure { vm.showMessage(it.message ?: "Could not collect the coins") }
@@ -439,15 +440,17 @@ private fun GameBody(
     ) {
         val pot = g.stake * g.paid.size
         Text(
-            (if (g.mode == Ludo.QUICK) "Quick" else "Classic") + (if (pot > 0) " - pot $pot coins" else " - free") +
+            Ludo.modeName(g.mode) + (if (pot > 0) " - pot $pot coins" else " - free") +
                 (if (g.watchers.isNotEmpty()) " - 👁 ${g.watchers.size}" else ""),
             color = Galaxy.Muted, style = MaterialTheme.typography.labelMedium
         )
+        if (g.mode == Ludo.TEAM) Text("Team A: Red + Yellow   -   Team B: Green + Blue", color = Galaxy.Muted, style = MaterialTheme.typography.labelSmall)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             SeatBadge(g, 0, onInfo); SeatBadge(g, 1, onInfo)
         }
         LudoBoard(
-            tokens = g.tokens, legal = legal.toSet(), tapSeat = if (iControl && g.dice > 0) g.turn else null,
+            tokens = g.tokens, legal = legal.toSet(), tapSeat = if (iControl && g.dice > 0) mover else null,
+            arrows = g.mode == Ludo.ARROW,
             onTap = { k -> scope.launch { vm.ludo.moveToken(g.id, g.turn, k).onFailure { vm.showMessage(it.message ?: "") } } }
         )
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -455,10 +458,15 @@ private fun GameBody(
         }
 
         if (g.status == "done") {
-            val winName = g.names.getOrNull(g.winner).orEmpty()
+            val winName = if (g.mode == Ludo.TEAM) "Team ${if (g.winner % 2 == 0) "A" else "B"} (${g.names[g.winner]} & ${g.names[Ludo.partner(g.winner)]})"
+            else g.names.getOrNull(g.winner).orEmpty()
             SectionCard {
                 Text("🏆 $winName wins!", style = MaterialTheme.typography.titleLarge, color = LudoColors.getOrElse(g.winner) { Galaxy.Gold })
-                if (g.stake > 0L) Text("Pot: ${g.stake * g.paid.size} coins", style = MaterialTheme.typography.bodyMedium)
+                if (g.stake > 0L) Text(
+                    if (g.mode == Ludo.TEAM) "Pot: ${g.stake * g.paid.size} coins, shared by the team (${g.stake * 2} each)"
+                    else "Pot: ${g.stake * g.paid.size} coins",
+                    style = MaterialTheme.typography.bodyMedium
+                )
                 Button(onClick = onClose) { Text("Back to lobby") }
             }
         } else {
@@ -466,10 +474,7 @@ private fun GameBody(
             if (g.msg.isNotBlank()) Text(g.msg, color = Galaxy.Gold, style = MaterialTheme.typography.bodyMedium)
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                 val shown = if (g.dice > 0) g.dice else g.roll
-                Box(
-                    Modifier.size(72.dp).clip(RoundedCornerShape(16.dp)).background(Color.White),
-                    contentAlignment = Alignment.Center
-                ) { Text(DiceFaces[shown.coerceIn(0, 6)].ifEmpty { "🎲" }, fontSize = 52.sp, color = Color(0xFF222244)) }
+                RollingDice(shown, g.rolls)
                 Column {
                     Text(
                         if (iControl) (if (g.dice == 0) "Your turn - roll!" else "Tap a glowing token")
@@ -505,7 +510,7 @@ private fun WaitingRoom(g: LudoGame, me: String, onInfo: (String, String) -> Uni
             return@Column
         }
         Text(
-            "${if (g.mode == Ludo.QUICK) "Quick" else "Classic"} - " + (if (g.stake == 0L) "free" else "${g.stake} coins each"),
+            "${Ludo.modeName(g.mode)} - " + (if (g.stake == 0L) "free" else "${g.stake} coins each"),
             color = Galaxy.Text, style = MaterialTheme.typography.titleMedium
         )
         Text("Waiting for players ($joined/${g.max})", color = Galaxy.Muted)
@@ -513,6 +518,7 @@ private fun WaitingRoom(g: LudoGame, me: String, onInfo: (String, String) -> Uni
             if (g.seats[s] == "x") continue
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Box(Modifier.size(14.dp).clip(CircleShape).background(LudoColors[s]))
+                if (g.mode == Ludo.TEAM) Text(if (s % 2 == 0) "Team A" else "Team B", color = Galaxy.Muted, style = MaterialTheme.typography.labelSmall)
                 if (g.seats[s] == "") Text("open seat", color = Galaxy.Muted)
                 else Row(Modifier.clickable { onInfo(g.seats[s], g.names[s]) }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     RingedPicture(g.seats[s], g.names[s], 40.dp)
@@ -537,4 +543,23 @@ private fun WaitingRoom(g: LudoGame, me: String, onInfo: (String, String) -> Uni
             onClick = { scope.launch { vm.ludo.leave(me, g.id); onClose() } }, modifier = Modifier.fillMaxWidth()
         ) { Text(if (isHost) "Close table" + (if (g.stake > 0L) " (coins come back)" else "") else "Leave table") }
     }
+}
+
+/** The dice: it tumbles for a moment each time somebody rolls, then shows the number. */
+@Composable
+private fun RollingDice(value: Int, rolls: Int) {
+    var shown by remember { mutableIntStateOf(value) }
+    val first = remember { rolls }
+    val spin = remember { androidx.compose.animation.core.Animatable(0f) }
+    LaunchedEffect(rolls) {
+        if (rolls == first) { shown = value; return@LaunchedEffect }
+        launch { spin.snapTo(0f); spin.animateTo(360f, androidx.compose.animation.core.tween(560)) }
+        repeat(7) { shown = (1..6).random(); delay(75) }
+        shown = value
+    }
+    LaunchedEffect(value) { if (spin.value == 0f || spin.value >= 360f) shown = value }
+    Box(
+        Modifier.size(72.dp).graphicsLayer { rotationZ = spin.value }.clip(RoundedCornerShape(16.dp)).background(Color.White),
+        contentAlignment = Alignment.Center
+    ) { Text(DiceFaces[shown.coerceIn(0, 6)].ifEmpty { "\uD83C\uDFB2" }, fontSize = 52.sp, color = Color(0xFF222244)) }
 }

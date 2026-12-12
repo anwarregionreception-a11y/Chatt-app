@@ -1,5 +1,7 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -10,10 +12,13 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.util.lerp
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -45,6 +50,16 @@ private fun spot(seat: Int, p: Int, k: Int): Offset {
     return Offset(c + 0.5f, r + 0.5f)
 }
 
+/** Like [spot] for a position that is between two squares while a token is walking. */
+private fun walkSpot(seat: Int, pf: Float, k: Int): Offset {
+    val lo = kotlin.math.floor(pf.toDouble()).toInt().coerceIn(-1, 56)
+    val hi = (lo + 1).coerceAtMost(56)
+    val f = pf - lo
+    val a = spot(seat, lo, k)
+    val b = spot(seat, hi, k)
+    return Offset(lerp(a.x, b.x, f), lerp(a.y, b.y, f))
+}
+
 private fun DrawScope.star(center: Offset, radius: Float, color: Color) {
     val path = Path()
     for (i in 0 until 10) {
@@ -60,7 +75,19 @@ private fun DrawScope.star(center: Offset, radius: Float, color: Color) {
 
 /** The GalaxyOra Ludo board. Tap a glowing token to move it when [tapSeat] is the seat that may move. */
 @Composable
-fun LudoBoard(tokens: List<Int>, legal: Set<Int>, tapSeat: Int?, onTap: (Int) -> Unit, modifier: Modifier = Modifier) {
+fun LudoBoard(
+    tokens: List<Int>, legal: Set<Int>, tapSeat: Int?, onTap: (Int) -> Unit, modifier: Modifier = Modifier,
+    arrows: Boolean = false
+) {
+    // Each token walks square by square to its new place (and snaps home when it is sent back)
+    val walk = remember { List(16) { Animatable(tokens[it].toFloat()) } }
+    tokens.forEachIndexed { i, target ->
+        LaunchedEffect(i, target) {
+            val a = walk[i]
+            if (target < a.value || target == Ludo.YARD) a.snapTo(target.toFloat())
+            else a.animateTo(target.toFloat(), tween(((target - a.value) * 130).toInt().coerceIn(160, 1100), easing = LinearEasing))
+        }
+    }
     val pulse by rememberInfiniteTransition(label = "ludo").animateFloat(
         0.35f, 1f, infiniteRepeatable(tween(650), RepeatMode.Reverse), label = "p"
     )
@@ -101,6 +128,26 @@ fun LudoBoard(tokens: List<Int>, legal: Set<Int>, tapSeat: Int?, onTap: (Int) ->
             if (start < 0 && Ludo.isSafe(i)) star(Offset((c + 0.5f) * cell, (r + 0.5f) * cell), cell * 0.32f, Color(0xFFFFE08A))
             if (start >= 0) star(Offset((c + 0.5f) * cell, (r + 0.5f) * cell), cell * 0.28f, Color.White)
         }
+        // Arrow squares (Arrow mode)
+        if (arrows) for (cellNo in Ludo.arrowCells) {
+            val (c, r) = Ludo.track[cellNo]
+            val (nc, nr) = Ludo.track[(cellNo + 1) % 52]
+            val cx = (c + 0.5f) * cell
+            val cy = (r + 0.5f) * cell
+            val dx = (nc - c).toFloat()
+            val dy = (nr - r).toFloat()
+            val len = hypot(dx, dy).coerceAtLeast(1f)
+            val ux = dx / len
+            val uy = dy / len
+            val path = Path().apply {
+                moveTo(cx + ux * cell * 0.36f, cy + uy * cell * 0.36f)
+                lineTo(cx - ux * cell * 0.25f - uy * cell * 0.3f, cy - uy * cell * 0.25f + ux * cell * 0.3f)
+                lineTo(cx - ux * cell * 0.25f + uy * cell * 0.3f, cy - uy * cell * 0.25f - ux * cell * 0.3f)
+                close()
+            }
+            drawRoundRect(Color(0xFF3A2A70), Offset(c * cell + 2, r * cell + 2), Size(cell - 4, cell - 4), CornerRadius(cell * 0.2f))
+            drawPath(path, Color(0xFFFFE08A))
+        }
         // Home columns
         for (s in 0 until 4) for (p in 51..55) {
             val (c, r) = Ludo.column(s, p)
@@ -124,8 +171,7 @@ fun LudoBoard(tokens: List<Int>, legal: Set<Int>, tapSeat: Int?, onTap: (Int) ->
         // Tokens, sharing a square are spread a little
         val seen = HashMap<Pair<Int, Int>, Int>()
         for (s in 0 until 4) for (k in 0 until 4) {
-            val p = tokens[s * 4 + k]
-            val o = spot(s, p, k)
+            val o = walkSpot(s, walk[s * 4 + k].value, k)
             val key = (o.x * 10).toInt() to (o.y * 10).toInt()
             val n = seen.getOrDefault(key, 0)
             seen[key] = n + 1
