@@ -1,0 +1,538 @@
+package com.example.ui.screens
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.draw.alpha
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.data.remote.LudoGame
+import com.example.domain.Ludo
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+private val DiceFaces = listOf("", "⚀", "⚁", "⚂", "⚃", "⚄", "⚅")
+
+/** Shows the Ludo video ads the Owner set (Ad Goals, "ludo") and then runs [proceed]. */
+@Composable
+private fun rememberLudoAdGate(): (proceed: () -> Unit) -> Unit {
+    val vm = LocalAppViewModel.current
+    val goals = rememberLive("adGoals_ludo") { vm.adGoals.observeGoals() }.data.orEmpty()
+    val gate = rememberAdGate(strict = false)
+    val n = goals["ludo"]?.ads ?: 0L
+    return { proceed ->
+        fun step(left: Long) {
+            if (left <= 0L) proceed()
+            else gate({ step(left - 1) }, { vm.showMessage("No video ad could be shown"); proceed() })
+        }
+        step(n)
+    }
+}
+
+/** Ludo: lobby with open tables, and the game itself once a table is chosen. */
+@Composable
+fun LudoScreen(onBack: () -> Unit) {
+    var gid by rememberSaveable { mutableStateOf<String?>(null) }
+    val id = gid
+    if (id == null) LudoLobby(onBack = onBack, onOpen = { gid = it })
+    else {
+        BackHandler { gid = null }
+        LudoGameView(id, onClose = { gid = null })
+    }
+}
+
+@Composable
+private fun LudoLobby(onBack: () -> Unit, onOpen: (String) -> Unit) {
+    val vm = LocalAppViewModel.current
+    val me = vm.currentUserId.collectAsStateWithLifecycle().value.orEmpty()
+    val myName = vm.mySettings.collectAsStateWithLifecycle().value?.name.orEmpty().ifBlank { "Player" }
+    val lobby = rememberLive("ludo_lobby") { vm.ludo.observeLobby() }
+    val invites = rememberLive("ludo_inv_$me") { vm.ludo.observeInvites(me) }.data.orEmpty()
+    val adGate = rememberLudoAdGate()
+    val scope = rememberCoroutineScope()
+    val now = System.currentTimeMillis()
+    val all = lobby.data.orEmpty().filter {
+        (it.status == "wait" && now - it.at < 30 * 60_000L) || (it.status == "play" && now - it.turnAt < 20 * 60_000L)
+    }
+    val mine = all.firstOrNull { me in it.seats && it.seatOf(me) !in it.left }
+
+    var mode by rememberSaveable { mutableStateOf(Ludo.QUICK) }
+    var max by rememberSaveable { mutableIntStateOf(2) }
+    var stake by rememberSaveable { mutableLongStateOf(0L) }
+    var watch by rememberSaveable { mutableStateOf(true) }
+    var busy by remember { mutableStateOf(false) }
+
+    fun create(robots: Boolean) {
+        if (busy) return
+        adGate {
+            busy = true
+            scope.launch {
+                vm.ludo.create(me, myName, mode, stake, max, watch, robots)
+                    .onSuccess { onOpen(it) }
+                    .onFailure { vm.showMessage(it.message ?: "Could not make the table") }
+                busy = false
+            }
+        }
+    }
+    fun join(g: LudoGame) {
+        if (busy) return
+        adGate {
+            busy = true
+            scope.launch {
+                vm.ludo.join(me, myName, g.id).onSuccess { onOpen(g.id) }
+                    .onFailure { vm.showMessage(it.message ?: "Could not join") }
+                busy = false
+            }
+        }
+    }
+
+    ListPage(title = "Ludo", onBack = onBack) {
+        item { WinnersBoard("ludo") }
+        if (mine != null) item {
+            SectionCard {
+                Text("Your game is still on", style = MaterialTheme.typography.titleSmall)
+                Button(onClick = { onOpen(mine.id) }, modifier = Modifier.fillMaxWidth()) { Text("Back to my game") }
+            }
+        }
+        items(invites, key = { it.id }) { inv ->
+            SectionCard {
+                Text("${inv.fromName.ifBlank { "A friend" }} invited you to Ludo", fontWeight = FontWeight.Bold)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(onClick = {
+                        vm.runAction { vm.ludo.deleteInvite(inv.id) }
+                        onOpen(inv.gid)
+                    }) { Text("Open table") }
+                    OutlinedButton(onClick = { vm.runAction { vm.ludo.deleteInvite(inv.id) } }) { Text("Dismiss") }
+                }
+            }
+        }
+        item {
+            SectionCard {
+                Text("New table", style = MaterialTheme.typography.titleMedium)
+                Text("Game type", style = MaterialTheme.typography.labelMedium)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(mode == Ludo.QUICK, { mode = Ludo.QUICK }, label = { Text("Quick") })
+                    FilterChip(mode == Ludo.CLASSIC, { mode = Ludo.CLASSIC }, label = { Text("Classic") })
+                }
+                Text(
+                    if (mode == Ludo.QUICK) "Quick: the first player to get 1 token home wins."
+                    else "Classic: all 4 of your tokens must reach home.",
+                    style = MaterialTheme.typography.bodySmall
+                )
+                Text("Players", style = MaterialTheme.typography.labelMedium)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(2, 3, 4).forEach { n -> FilterChip(max == n, { max = n }, label = { Text("$n") }) }
+                }
+                Text("Play for", style = MaterialTheme.typography.labelMedium)
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(stake == 0L, { stake = 0L }, label = { Text("Free") })
+                    listOf(1L, 5L, 10L, 15L, 20L).forEach { c ->
+                        FilterChip(stake == c, { stake = c }, label = { Text("$c coins") })
+                    }
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Watch my game (viewers can look, not play)", Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+                    Switch(watch, { watch = it })
+                }
+                if (stake == 0L) {
+                    Button(onClick = { create(true) }, enabled = !busy, modifier = Modifier.fillMaxWidth()) { Text("Play with robots") }
+                    OutlinedButton(onClick = { create(false) }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
+                        Text("Play with friends (open table)")
+                    }
+                } else {
+                    Button(onClick = { create(false) }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
+                        Text("Open table for $stake coins")
+                    }
+                    Text(
+                        "Everyone pays $stake coins. The winner takes all. A player who leaves gives his coins to the others.",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
+            }
+        }
+        val waiting = all.filter { it.status == "wait" && me !in it.seats }
+        item { Text("Open tables", style = MaterialTheme.typography.titleMedium) }
+        if (waiting.isEmpty()) item { Text(if (lobby.data == null) "Loading..." else "No open tables. Make one!", style = MaterialTheme.typography.bodySmall) }
+        items(waiting, key = { "w_" + it.id }) { g ->
+            SectionCard {
+                Text("${g.names[0]}'s table", fontWeight = FontWeight.Bold)
+                Text(
+                    "${if (g.mode == Ludo.QUICK) "Quick" else "Classic"} - " +
+                        (if (g.stake == 0L) "free" else "${g.stake} coins") +
+                        " - ${g.seats.count { it != "" && it != "x" }}/${g.max} players",
+                    style = MaterialTheme.typography.bodySmall
+                )
+                Button(onClick = { join(g) }, enabled = !busy) { Text("Join") }
+            }
+        }
+        val live = all.filter { it.status == "play" && it.watch && me !in it.seats }
+        if (live.isNotEmpty()) item { Text("Live games - watch", style = MaterialTheme.typography.titleMedium) }
+        items(live, key = { "l_" + it.id }) { g ->
+            SectionCard {
+                Text(g.names.filterIndexed { i, _ -> g.seats[i] != "" && g.seats[i] != "x" }.joinToString(" vs "), fontWeight = FontWeight.Bold)
+                Text(
+                    (if (g.mode == Ludo.QUICK) "Quick" else "Classic") + (if (g.stake > 0) " - ${g.stake * g.paid.size} coins pot" else " - free"),
+                    style = MaterialTheme.typography.bodySmall
+                )
+                OutlinedButton(onClick = { onOpen(g.id) }) { Text("Watch") }
+            }
+        }
+        item {
+            Text(
+                "Rules: 6 opens a token and gives another roll. Three 6s in a row cancel your turn. Sending an opponent " +
+                    "home or reaching home gives another roll. Start squares and stars are safe.",
+                style = MaterialTheme.typography.bodySmall
+            )
+        }
+    }
+}
+
+@Composable
+private fun SeatBadge(g: LudoGame, seat: Int, onInfo: (String, String) -> Unit, modifier: Modifier = Modifier) {
+    val uid = g.seats[seat]
+    if (uid == "x" || uid == "") {
+        Box(modifier.size(64.dp), contentAlignment = Alignment.Center) {
+            Text(if (uid == "") "open" else "", style = MaterialTheme.typography.labelSmall, color = Galaxy.Muted)
+        }
+        return
+    }
+    val mine = g.turn == seat && g.status == "play"
+    val gone = seat in g.left
+    Column(
+        modifier.width(92.dp).alpha(if (gone) 0.4f else 1f),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Box(
+            Modifier.clip(RoundedCornerShape(50)).background(if (mine) LudoColors[seat].copy(alpha = 0.35f) else Color.Transparent)
+                .padding(3.dp)
+                .clickable(enabled = uid != "bot") { onInfo(uid, g.names[seat]) }
+        ) {
+            if (uid == "bot") {
+                Box(Modifier.size(52.dp).clip(CircleShape).background(LudoColors[seat].copy(alpha = 0.5f)), contentAlignment = Alignment.Center) {
+                    Text("🤖", fontSize = 26.sp)
+                }
+            } else RingedPicture(uid, g.names[seat], 52.dp)
+        }
+        Text(
+            g.names[seat], maxLines = 1, style = MaterialTheme.typography.labelSmall,
+            color = LudoColors[seat], fontWeight = FontWeight.Bold, textAlign = TextAlign.Center
+        )
+        val home = (0 until 4).count { g.tokens[seat * 4 + it] == Ludo.HOME }
+        Text("$home/4 home", style = MaterialTheme.typography.labelSmall, color = Galaxy.Muted)
+    }
+}
+
+@Composable
+private fun LudoGameView(gid: String, onClose: () -> Unit) {
+    val vm = LocalAppViewModel.current
+    val me = vm.currentUserId.collectAsStateWithLifecycle().value.orEmpty()
+    val myName = vm.mySettings.collectAsStateWithLifecycle().value?.name.orEmpty().ifBlank { "Player" }
+    val live = rememberLive(gid) { vm.ludo.observeGame(gid) }
+    val g = live.data
+    val scope = rememberCoroutineScope()
+    var info by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var confirmExit by remember { mutableStateOf(false) }
+    var invite by remember { mutableStateOf(false) }
+    var pickProxy by remember { mutableStateOf(false) }
+
+    Scaffold(
+        containerColor = Galaxy.Navy, contentColor = Galaxy.Text,
+        topBar = {
+            TopAppBar(
+                title = { Text("Ludo") },
+                navigationIcon = { TextButton(onClick = onClose) { Text("Back") } },
+                actions = {
+                    if (g != null && g.status != "done") TextButton(onClick = { confirmExit = true }) { Text("Exit game") }
+                }
+            )
+        }
+    ) { pad ->
+        Box(Modifier.padding(pad).fillMaxSize()) {
+            when {
+                g == null && live.error != null -> Text(live.error.orEmpty(), Modifier.padding(16.dp), color = MaterialTheme.colorScheme.error)
+                g == null -> LoadingBar()
+                else -> GameBody(g, me, myName, onInfo = { u, n -> info = u to n }, onInvite = { invite = true }, onProxy = { pickProxy = true }, onClose = onClose)
+            }
+        }
+    }
+
+    info?.let { (u, n) -> ProfileDialog(uid = u, fallbackName = n, onDismiss = { info = null }, isFriend = false) }
+
+    if (confirmExit && g != null) {
+        val playing = g.status == "play"
+        AlertDialog(
+            onDismissRequest = { confirmExit = false },
+            title = { Text("Exit game?") },
+            text = {
+                Text(
+                    if (playing && g.stake > 0L) "If you exit now your ${g.stake} coins stay in the pot for the others."
+                    else if (!playing && g.stake > 0L) "Your ${g.stake} coins come back to you."
+                    else "You leave the table."
+                )
+            },
+            confirmButton = {
+                Button(onClick = {
+                    confirmExit = false
+                    scope.launch { vm.ludo.leave(me, gid).onFailure { vm.showMessage(it.message ?: "Could not leave") } }
+                    onClose()
+                }) { Text("Exit") }
+            },
+            dismissButton = { TextButton(onClick = { confirmExit = false }) { Text("Stay") } }
+        )
+    }
+    if (invite && g != null) InviteDialog(g, me, myName) { invite = false }
+    if (pickProxy && g != null) {
+        val seat = g.seatOf(me)
+        AlertDialog(
+            onDismissRequest = { pickProxy = false },
+            title = { Text("Let a viewer play for you") },
+            text = {
+                Column {
+                    if (g.watchers.isEmpty()) Text("Nobody is watching yet.")
+                    LazyColumn(Modifier.heightIn(max = 280.dp)) {
+                        items(g.watchers, key = { it }) { w ->
+                            val name = rememberLive(w) { vm.account.observeCard(w) }.data?.name ?: "Viewer"
+                            TextButton(onClick = {
+                                pickProxy = false
+                                scope.launch { vm.ludo.setProxy(gid, seat, w).onSuccess { vm.showMessage("$name plays for you") } }
+                            }) { Text(name) }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    pickProxy = false
+                    scope.launch { vm.ludo.setProxy(gid, seat, "") }
+                }) { Text("Take my turns back") }
+            },
+            dismissButton = { TextButton(onClick = { pickProxy = false }) { Text("Close") } }
+        )
+    }
+}
+
+@Composable
+private fun InviteDialog(g: LudoGame, me: String, myName: String, onDone: () -> Unit) {
+    val vm = LocalAppViewModel.current
+    val relations by vm.friendRelations.collectAsStateWithLifecycle()
+    val users by vm.allUsers.collectAsStateWithLifecycle()
+    val ids = relations.filter { it.status == "ACCEPTED" }.map { if (it.userA == me) it.userB else it.userA }.toSet()
+    val friends = users.filter { it.id in ids && it.id != me }.sortedBy { it.name.lowercase() }
+    var picked by remember { mutableStateOf(setOf<String>()) }
+    AlertDialog(
+        onDismissRequest = onDone,
+        title = { Text("Invite friends to Ludo") },
+        text = {
+            if (friends.isEmpty()) Text("You have no friends to invite yet.")
+            else LazyColumn(Modifier.heightIn(max = 360.dp)) {
+                items(friends, key = { it.id }) { f ->
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(f.id in picked, { on -> picked = if (on) picked + f.id else picked - f.id })
+                        Text(f.name)
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(enabled = picked.isNotEmpty(), onClick = {
+                val list = picked.toList()
+                onDone()
+                vm.runAction { vm.ludo.invite(me, myName, g.id, list).onSuccess { vm.showMessage("Invitation sent") } }
+            }) { Text("Send") }
+        },
+        dismissButton = { TextButton(onClick = onDone) { Text("Cancel") } }
+    )
+}
+
+@Composable
+private fun GameBody(
+    g: LudoGame, me: String, myName: String,
+    onInfo: (String, String) -> Unit, onInvite: () -> Unit, onProxy: () -> Unit, onClose: () -> Unit
+) {
+    val vm = LocalAppViewModel.current
+    val scope = rememberCoroutineScope()
+    val mySeat = g.seatOf(me)
+    val isPlayer = mySeat >= 0 && mySeat !in g.left
+    val canWatch = !isPlayer && me !in g.watchers
+
+    // A viewer is counted once
+    LaunchedEffect(g.id, canWatch, g.watch) {
+        if (canWatch && g.watch && g.status != "gone") vm.ludo.addWatcher(me, g.id)
+    }
+
+    if (g.status == "wait" || g.status == "gone") {
+        WaitingRoom(g, me, onInfo, onInvite, onClose)
+        return
+    }
+
+    val proxyFor = g.proxy[g.turn.toString()]
+    val iControl = g.status == "play" && ((g.seats[g.turn] == me && g.turn !in g.left) || proxyFor == me)
+    val legal = if (g.dice > 0) Ludo.legal(g.tokens, g.turn, g.dice) else emptyList()
+
+    // The robots and idle players are moved by the first human at the table
+    val driver = g.driver() == me
+    LaunchedEffect(g.id, g.turn, g.dice, g.status, g.turnAt, g.left.size) {
+        if (g.status != "play") return@LaunchedEffect
+        val seat = g.turn
+        val bot = g.seats[seat] == "bot"
+        val mineToPlay = iControl
+        if (mineToPlay && g.dice > 0 && legal.size == 1) {
+            delay(600)
+            vm.ludo.moveToken(g.id, seat, legal.first())
+            return@LaunchedEffect
+        }
+        if (bot && driver) {
+            delay(1100)
+            if (g.dice == 0) vm.ludo.roll(g.id, seat)
+            else vm.ludo.moveToken(g.id, seat, Ludo.pick(g.tokens, seat, g.dice, legal))
+            return@LaunchedEffect
+        }
+        // An idle player (or one who left the app) is played automatically after 40 seconds
+        if (!bot && driver && g.seats[seat] != me) {
+            val wait = g.turnAt + 41_000L - System.currentTimeMillis()
+            if (wait > 0) delay(wait)
+            if (g.dice == 0) vm.ludo.roll(g.id, seat)
+            else vm.ludo.moveToken(g.id, seat, Ludo.pick(g.tokens, seat, g.dice, legal))
+        }
+    }
+    // My own turn that I left idle: the driver is me, so play it after 40 seconds
+    LaunchedEffect(g.id, g.turn, g.dice, g.status, g.turnAt) {
+        if (g.status == "play" && iControl && driver && g.seats[g.turn] == me) {
+            val wait = g.turnAt + 41_000L - System.currentTimeMillis()
+            if (wait > 0) delay(wait)
+            if (g.dice == 0) vm.ludo.roll(g.id, g.turn)
+            else vm.ludo.moveToken(g.id, g.turn, Ludo.pick(g.tokens, g.turn, g.dice, legal))
+        }
+    }
+    // The winner collects the pot once
+    LaunchedEffect(g.status, g.claimed) {
+        if (g.status == "done" && g.winnerUid == me && g.stake > 0L && !g.claimed) {
+            vm.ludo.claim(me, myName, g.id)
+                .onSuccess { vm.showMessage("You won $it coins!") }
+                .onFailure { vm.showMessage(it.message ?: "Could not collect the coins") }
+        }
+    }
+
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(10.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp), horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        val pot = g.stake * g.paid.size
+        Text(
+            (if (g.mode == Ludo.QUICK) "Quick" else "Classic") + (if (pot > 0) " - pot $pot coins" else " - free") +
+                (if (g.watchers.isNotEmpty()) " - 👁 ${g.watchers.size}" else ""),
+            color = Galaxy.Muted, style = MaterialTheme.typography.labelMedium
+        )
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            SeatBadge(g, 0, onInfo); SeatBadge(g, 1, onInfo)
+        }
+        LudoBoard(
+            tokens = g.tokens, legal = legal.toSet(), tapSeat = if (iControl && g.dice > 0) g.turn else null,
+            onTap = { k -> scope.launch { vm.ludo.moveToken(g.id, g.turn, k).onFailure { vm.showMessage(it.message ?: "") } } }
+        )
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            SeatBadge(g, 3, onInfo); SeatBadge(g, 2, onInfo)
+        }
+
+        if (g.status == "done") {
+            val winName = g.names.getOrNull(g.winner).orEmpty()
+            SectionCard {
+                Text("🏆 $winName wins!", style = MaterialTheme.typography.titleLarge, color = LudoColors.getOrElse(g.winner) { Galaxy.Gold })
+                if (g.stake > 0L) Text("Pot: ${g.stake * g.paid.size} coins", style = MaterialTheme.typography.bodyMedium)
+                Button(onClick = onClose) { Text("Back to lobby") }
+            }
+        } else {
+            val turnName = g.names[g.turn]
+            if (g.msg.isNotBlank()) Text(g.msg, color = Galaxy.Gold, style = MaterialTheme.typography.bodyMedium)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                val shown = if (g.dice > 0) g.dice else g.roll
+                Box(
+                    Modifier.size(72.dp).clip(RoundedCornerShape(16.dp)).background(Color.White),
+                    contentAlignment = Alignment.Center
+                ) { Text(DiceFaces[shown.coerceIn(0, 6)].ifEmpty { "🎲" }, fontSize = 52.sp, color = Color(0xFF222244)) }
+                Column {
+                    Text(
+                        if (iControl) (if (g.dice == 0) "Your turn - roll!" else "Tap a glowing token")
+                        else "$turnName is playing...",
+                        color = LudoColors[g.turn], fontWeight = FontWeight.Bold
+                    )
+                    if (iControl && g.dice == 0) {
+                        Button(onClick = { scope.launch { vm.ludo.roll(g.id, g.turn).onFailure { vm.showMessage(it.message ?: "") } } }) {
+                            Text("🎲 Roll")
+                        }
+                    }
+                }
+            }
+            if (isPlayer && g.watch) OutlinedButton(onClick = onProxy) { Text("Let a viewer play for me") }
+            if (!isPlayer) Text("You are watching. Viewers cannot join the game.", color = Galaxy.Muted, style = MaterialTheme.typography.bodySmall)
+        }
+    }
+}
+
+@Composable
+private fun WaitingRoom(g: LudoGame, me: String, onInfo: (String, String) -> Unit, onInvite: () -> Unit, onClose: () -> Unit) {
+    val vm = LocalAppViewModel.current
+    val scope = rememberCoroutineScope()
+    val isHost = g.host == me
+    val joined = g.seats.count { it != "" && it != "x" }
+    var busy by remember { mutableStateOf(false) }
+    Column(Modifier.fillMaxSize().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        if (g.status == "gone") {
+            Text("The host closed this table.", color = Galaxy.Text)
+            Button(onClick = {
+                scope.launch { vm.ludo.leave(me, g.id); onClose() }
+            }) { Text("OK" + if (g.stake > 0L && me in g.paid) " (take my ${g.stake} coins back)" else "") }
+            return@Column
+        }
+        Text(
+            "${if (g.mode == Ludo.QUICK) "Quick" else "Classic"} - " + (if (g.stake == 0L) "free" else "${g.stake} coins each"),
+            color = Galaxy.Text, style = MaterialTheme.typography.titleMedium
+        )
+        Text("Waiting for players ($joined/${g.max})", color = Galaxy.Muted)
+        for (s in 0 until 4) {
+            if (g.seats[s] == "x") continue
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Box(Modifier.size(14.dp).clip(CircleShape).background(LudoColors[s]))
+                if (g.seats[s] == "") Text("open seat", color = Galaxy.Muted)
+                else Row(Modifier.clickable { onInfo(g.seats[s], g.names[s]) }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    RingedPicture(g.seats[s], g.names[s], 40.dp)
+                    Text(g.names[s], color = Galaxy.Text)
+                }
+            }
+        }
+        if (isHost) {
+            Button(onClick = onInvite, modifier = Modifier.fillMaxWidth()) { Text("📨 Invite friends") }
+            if (g.stake == 0L) {
+                Button(
+                    enabled = !busy, modifier = Modifier.fillMaxWidth(),
+                    onClick = { busy = true; scope.launch { vm.ludo.start(me, g.id, true).onFailure { vm.showMessage(it.message ?: "") }; busy = false } }
+                ) { Text("Start now (robots fill open seats)") }
+            }
+            Button(
+                enabled = !busy && joined >= 2, modifier = Modifier.fillMaxWidth(),
+                onClick = { busy = true; scope.launch { vm.ludo.start(me, g.id, false).onFailure { vm.showMessage(it.message ?: "") }; busy = false } }
+            ) { Text(if (g.stake == 0L) "Start with the players here" else "Start") }
+        } else Text("The host will start the game.", color = Galaxy.Muted)
+        OutlinedButton(
+            onClick = { scope.launch { vm.ludo.leave(me, g.id); onClose() } }, modifier = Modifier.fillMaxWidth()
+        ) { Text(if (isHost) "Close table" + (if (g.stake > 0L) " (coins come back)" else "") else "Leave table") }
+    }
+}

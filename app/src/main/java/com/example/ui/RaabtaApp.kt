@@ -59,6 +59,8 @@ object Routes {
     const val GAME_SHOP = "game_shop"
     const val DAILY = "game_daily"
     const val TTT = "game_ttt"
+    const val LUDO = "game_ludo"
+    const val LUDO = "game_ludo"
     const val CLAW = "game_claw"
     const val HOOP = "game_hoop"
     const val CLAW_MACHINE = "claw/{machineId}"
@@ -642,6 +644,7 @@ private fun AuthenticatedNavHost(
                 onOpenGameShop = { open("shop", Routes.GAME_SHOP) },
                 onOpenDaily = { open("daily", Routes.DAILY) },
                 onOpenTtt = { open("ttt", Routes.TTT) },
+                onOpenLudo = { open("ludo", Routes.LUDO) },
                 onOpenClaw = { open("claw", Routes.CLAW) },
                 onOpenHoop = { open("hoop", Routes.HOOP) },
                 closed = config.closedGames
@@ -677,6 +680,10 @@ private fun AuthenticatedNavHost(
         ) { entry ->
             val id = entry.arguments?.getString("machineId") ?: return@composable
             HoopScreen(id, onBack = { navController.popBackStack() })
+        }
+
+        composable(Routes.LUDO) {
+            LudoScreen(onBack = { navController.popBackStack() })
         }
 
         composable(Routes.TTT) {

@@ -74,7 +74,8 @@ fun AdGoalsAdmin() {
         GoalSection("\uD83C\uDFAE", "Daily & Games", false, "Free spin, Crazy Knife tokens and Lottery tickets.", listOf(
             GoalRow("spin.free", "Free Spin (daily wheel)"),
             GoalRow("knife", "Crazy Knife - 1 token"),
-            GoalRow("lottery", "Lottery - 1 ticket")
+            GoalRow("lottery", "Lottery - 1 ticket"),
+            GoalRow("ludo", "Ludo - video ads shown before each game (0 = none)")
         )),
         GoalSection("\uD83D\uDD10", "Vaults", false, "Opening a vault with video ads.", vaultRows(null)),
         GoalSection("\uD83C\uDFA1", "Wheels", false, "Premium wheel plays.", vaultRows("wheel")),

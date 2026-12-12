@@ -1,0 +1,141 @@
+package com.example.ui.screens
+
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
+import com.example.domain.Ludo
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.hypot
+import kotlin.math.sin
+
+val LudoColors = listOf(Color(0xFFFF4D6D), Color(0xFF2ED573), Color(0xFFFFC312), Color(0xFF3A86FF))
+
+/** Where token [k] of [seat] at position [p] sits, in board squares (15 x 15). */
+private fun spot(seat: Int, p: Int, k: Int): Offset {
+    if (p == Ludo.YARD) {
+        val bx = if (seat == 1 || seat == 2) 9f else 0f
+        val by = if (seat == 2 || seat == 3) 9f else 0f
+        val dx = if (k % 2 == 0) 1.5f else 3.5f
+        val dy = if (k < 2) 1.5f else 3.5f
+        return Offset(bx + dx + 0.5f, by + dy + 0.5f)
+    }
+    if (p == Ludo.HOME) {
+        val o = listOf(Offset(-0.6f, 0f), Offset(0f, -0.6f), Offset(0.6f, 0f), Offset(0f, 0.6f))[seat]
+        return Offset(7.5f + o.x + (k - 1.5f) * 0.12f, 7.5f + o.y)
+    }
+    val (c, r) = if (p <= 50) Ludo.track[Ludo.cellOf(seat, p)] else Ludo.column(seat, p)
+    return Offset(c + 0.5f, r + 0.5f)
+}
+
+private fun DrawScope.star(center: Offset, radius: Float, color: Color) {
+    val path = Path()
+    for (i in 0 until 10) {
+        val rr = if (i % 2 == 0) radius else radius * 0.45f
+        val a = (-90.0 + i * 36.0) * PI / 180.0
+        val x = center.x + (cos(a) * rr).toFloat()
+        val y = center.y + (sin(a) * rr).toFloat()
+        if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+    }
+    path.close()
+    drawPath(path, color)
+}
+
+/** The GalaxyOra Ludo board. Tap a glowing token to move it when [tapSeat] is the seat that may move. */
+@Composable
+fun LudoBoard(tokens: List<Int>, legal: Set<Int>, tapSeat: Int?, onTap: (Int) -> Unit, modifier: Modifier = Modifier) {
+    val pulse by rememberInfiniteTransition(label = "ludo").animateFloat(
+        0.35f, 1f, infiniteRepeatable(tween(650), RepeatMode.Reverse), label = "p"
+    )
+    Canvas(
+        modifier.fillMaxWidth().aspectRatio(1f).pointerInput(tokens, legal, tapSeat) {
+            detectTapGestures { pos ->
+                val seat = tapSeat ?: return@detectTapGestures
+                val cell = size.width / 15f
+                var best = -1
+                var bestD = cell * 0.9f
+                for (k in legal) {
+                    val o = spot(seat, tokens[seat * 4 + k], k)
+                    val d = hypot(pos.x - o.x * cell, pos.y - o.y * cell)
+                    if (d < bestD) { bestD = d; best = k }
+                }
+                if (best >= 0) onTap(best)
+            }
+        }
+    ) {
+        val cell = size.width / 15f
+        drawRoundRect(Color(0xFF0B1030), size = size, cornerRadius = CornerRadius(cell))
+        // Yards
+        for (s in 0 until 4) {
+            val bx = if (s == 1 || s == 2) 9f else 0f
+            val by = if (s == 2 || s == 3) 9f else 0f
+            drawRoundRect(LudoColors[s].copy(alpha = 0.22f), Offset(bx * cell + 3, by * cell + 3), Size(6 * cell - 6, 6 * cell - 6), CornerRadius(cell * 0.8f))
+            drawRoundRect(LudoColors[s], Offset(bx * cell + 3, by * cell + 3), Size(6 * cell - 6, 6 * cell - 6), CornerRadius(cell * 0.8f), style = Stroke(3f))
+            for (k in 0 until 4) {
+                val o = spot(s, Ludo.YARD, k)
+                drawCircle(LudoColors[s].copy(alpha = 0.35f), cell * 0.42f, Offset(o.x * cell, o.y * cell))
+            }
+        }
+        // Track squares
+        Ludo.track.forEachIndexed { i, (c, r) ->
+            val start = Ludo.startCell.indexOf(i)
+            val col = if (start >= 0) LudoColors[start].copy(alpha = 0.85f) else Color(0xFF1B2450)
+            drawRoundRect(col, Offset(c * cell + 2, r * cell + 2), Size(cell - 4, cell - 4), CornerRadius(cell * 0.2f))
+            if (start < 0 && Ludo.isSafe(i)) star(Offset((c + 0.5f) * cell, (r + 0.5f) * cell), cell * 0.32f, Color(0xFFFFE08A))
+            if (start >= 0) star(Offset((c + 0.5f) * cell, (r + 0.5f) * cell), cell * 0.28f, Color.White)
+        }
+        // Home columns
+        for (s in 0 until 4) for (p in 51..55) {
+            val (c, r) = Ludo.column(s, p)
+            drawRoundRect(LudoColors[s].copy(alpha = 0.55f), Offset(c * cell + 2, r * cell + 2), Size(cell - 4, cell - 4), CornerRadius(cell * 0.2f))
+        }
+        // Centre
+        val mid = Offset(7.5f * cell, 7.5f * cell)
+        for (s in 0 until 4) {
+            // seat 0 = left triangle, 1 = top, 2 = right, 3 = bottom
+            val tri = when (s) {
+                0 -> listOf(Offset(6f, 6f), Offset(6f, 9f))
+                1 -> listOf(Offset(6f, 6f), Offset(9f, 6f))
+                2 -> listOf(Offset(9f, 6f), Offset(9f, 9f))
+                else -> listOf(Offset(6f, 9f), Offset(9f, 9f))
+            }
+            val path = Path().apply {
+                moveTo(mid.x, mid.y); lineTo(tri[0].x * cell, tri[0].y * cell); lineTo(tri[1].x * cell, tri[1].y * cell); close()
+            }
+            drawPath(path, LudoColors[s])
+        }
+        // Tokens, sharing a square are spread a little
+        val seen = HashMap<Pair<Int, Int>, Int>()
+        for (s in 0 until 4) for (k in 0 until 4) {
+            val p = tokens[s * 4 + k]
+            val o = spot(s, p, k)
+            val key = (o.x * 10).toInt() to (o.y * 10).toInt()
+            val n = seen.getOrDefault(key, 0)
+            seen[key] = n + 1
+            val center = Offset(o.x * cell + n * cell * 0.14f, o.y * cell - n * cell * 0.10f)
+            val isLegal = s == tapSeat && k in legal
+            if (isLegal) drawCircle(Color.White.copy(alpha = pulse), cell * 0.52f, center, style = Stroke(4f))
+            drawCircle(Color.Black.copy(alpha = 0.4f), cell * 0.38f, center + Offset(0f, 3f))
+            drawCircle(LudoColors[s], cell * 0.36f, center)
+            drawCircle(Color.White, cell * 0.36f, center, style = Stroke(3f))
+            drawCircle(Color.White.copy(alpha = 0.55f), cell * 0.12f, center - Offset(cell * 0.1f, cell * 0.1f))
+        }
+    }
+}
