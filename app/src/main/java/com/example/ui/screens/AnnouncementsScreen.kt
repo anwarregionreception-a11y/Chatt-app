@@ -24,6 +24,7 @@ fun AnnouncementsScreen(onBack: () -> Unit, onNavigate: (String) -> Unit = {}) {
         if (shownNews == null || news.isNotEmpty()) shownNews = news
         if (news.any { it.kind != "friend" }) viewModel.markNewsSeen()
     }
+    val dealsNow = rememberLive("ann_deals") { viewModel.deals.observe() }.data
     var showDeals by remember { mutableStateOf(false) }
     if (showDeals) TodaysDealDialog { showDeals = false }
     ListPage(title = "Owner Messages", onBack = onBack) {
@@ -53,7 +54,6 @@ fun AnnouncementsScreen(onBack: () -> Unit, onNavigate: (String) -> Unit = {}) {
         }
         liveStatus(live, "No messages yet")
         // Old messages go away by themselves; a deal message goes with its deal
-        val dealsNow = rememberLive("ann_deals") { viewModel.deals.observe() }.data
         val nowMs = System.currentTimeMillis()
         val dealAlive = dealsNow?.any { it.enabled && (it.until == 0L || it.until > nowMs) } ?: true
         items(live.data.orEmpty().filter { m ->
