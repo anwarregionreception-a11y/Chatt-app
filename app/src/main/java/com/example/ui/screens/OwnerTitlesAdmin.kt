@@ -63,26 +63,40 @@ fun RingsAdmin() {
             "Choosing for: $targetLabel   (current ring: ${rings[targetUid]?.let { "#$it" } ?: "none"})",
             fontWeight = FontWeight.Bold
         )
-        LazyVerticalGrid(
-            columns = GridCells.Fixed(5),
-            modifier = Modifier.fillMaxWidth().heightIn(max = 560.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-            userScrollEnabled = false
-        ) {
-            items(RingStyles.all, key = { it.id }) { style ->
-                Column(
-                    Modifier.clickable {
-                        viewModel.runAction("Ring ${style.id} given") { viewModel.titles.setRing(targetUid, style.id) }
-                    },
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    RingPreview(style.id, 52.dp)
-                    Text("${style.id}", style = MaterialTheme.typography.labelSmall)
+        val shop = rememberLive("admin_ring_shop") { viewModel.titles.observeRingShop() }.data.orEmpty()
+        Text(
+            "Tap a ring to give it to the person above. Tap the cart under it to put it in (or take it out of) the " +
+                "user shop - users only see the rings with a green cart.",
+            style = MaterialTheme.typography.bodySmall
+        )
+        RingStyles.everything.chunked(3).forEach { row ->
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                row.forEach { style ->
+                    Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Column(
+                            Modifier.clickable {
+                                viewModel.runAction("Ring ${style.id} given") { viewModel.titles.setRing(targetUid, style.id) }
+                            },
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            RingPreview(style.id, 60.dp)
+                            Text("${style.id}. ${style.name}", style = MaterialTheme.typography.labelSmall, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                        }
+                        val inShop = style.id in shop
+                        FilterChip(
+                            selected = inShop,
+                            onClick = {
+                                viewModel.runAction(if (inShop) "Removed from shop" else "Added to shop") {
+                                    viewModel.titles.setRingInShop(style.id, !inShop)
+                                }
+                            },
+                            label = { Text(if (inShop) "\uD83D\uDED2 In shop" else "\uD83D\uDED2 Add") }
+                        )
+                    }
                 }
+                repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
             }
         }
-        Text(RingStyles.all.joinToString("  ") { "${it.id} ${it.name}" }, style = MaterialTheme.typography.labelSmall)
     }
 }
 

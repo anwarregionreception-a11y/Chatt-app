@@ -77,7 +77,11 @@ class CloudTitleService {
 
     fun observeRings(): Flow<Live<Map<String, Int>>> =
         db.collection("rings").live { snap ->
-            snap.documents.mapNotNull { d -> d.getLong("ring")?.toInt()?.takeIf { it in 1..25 }?.let { d.id to it } }.toMap()
+            snap.documents.mapNotNull { d -> 
+                val until = d.getTimestamp("until")
+                if (until != null && until.seconds * 1000L <= System.currentTimeMillis()) null
+                else d.getLong("ring")?.toInt()?.takeIf { it in 1..55 }?.let { d.id to it }
+            }.toMap()
         }
 
     /** Owner only. Saves a title and refreshes the rights of those who hold it. */
@@ -133,7 +137,64 @@ class CloudTitleService {
     /** Owner only: ring 1 to 25, or 0 to remove. */
     suspend fun setRing(uid: String, ring: Int): Result<Unit> = timed {
         val ref = db.collection("rings").document(uid)
-        if (ring in 1..25) ref.set(mapOf("ring" to ring)).await() else ref.delete().await()
+        if (ring in 1..55) ref.set(mapOf("ring" to ring)).await() else ref.delete().await()
         Unit
+    }
+
+    /** The ring numbers the Owner put in the shop. */
+    fun observeRingShop(): Flow<Live<Set<Int>>> =
+        db.collection("ringShop").live { snap -> snap.documents.mapNotNull { it.id.toIntOrNull() }.toSet() }
+
+    /** Owner only: puts a ring in the shop or takes it out. */
+    suspend fun setRingInShop(ring: Int, on: Boolean): Result<Unit> = timed {
+        val ref = db.collection("ringShop").document(ring.toString())
+        if (on) ref.set(mapOf("on" to true)).await() else ref.delete().await()
+        Unit
+    }
+
+    /** The ring numbers this user got with ads, with their last day. */
+    fun observeMyRingBuys(uid: String): Flow<Live<List<Triple<String, Int, Long>>>> =
+        db.collection("avatars").document(uid).collection("ringBuys").live { snap ->
+            snap.documents.mapNotNull { d ->
+                val at = d.getTimestamp("boughtAt") ?: return@mapNotNull null
+                val ring = d.getLong("itemId")?.toInt() ?: return@mapNotNull null
+                Triple(d.id, ring, at.seconds * 1000L + (d.getLong("days") ?: 0L) * 86_400_000L)
+            }
+        }
+
+    /** A ring earned with video ads, for the days the Owner set; it is put on at once. */
+    suspend fun buyRingWithAds(uid: String, ring: Int): Result<Unit> = cloudCall {
+        withTimeout(CLOUD_TIMEOUT_MS * 3) {
+            val purchase = db.collection("avatars").document(uid).collection("ringBuys").document()
+            val ads = CloudAdGoalService()
+            db.runTransaction { tx ->
+                val ticket = AdTicket.read(tx, ads, uid, "ring.$ring")
+                check(ticket.days >= 1L) { "The Owner has not set the days yet" }
+                tx.set(
+                    purchase,
+                    mapOf("itemId" to ring.toLong(), "price" to 0L, "days" to ticket.days, "boughtAt" to FieldValue.serverTimestamp())
+                )
+                ticket.spendNow()
+            }.await()
+            putOnRing(uid, purchase.id)
+        }
+    }
+
+    suspend fun wearRing(uid: String, purchaseId: String): Result<Unit> = cloudCall {
+        withTimeout(CLOUD_TIMEOUT_MS * 2) { putOnRing(uid, purchaseId) }
+    }
+
+    suspend fun takeOffRing(uid: String): Result<Unit> = cloudCall {
+        withTimeout(CLOUD_TIMEOUT_MS) { db.collection("rings").document(uid).delete().await(); Unit }
+    }
+
+    private suspend fun putOnRing(uid: String, purchaseId: String) {
+        val doc = db.collection("avatars").document(uid).collection("ringBuys").document(purchaseId)
+            .get(com.google.firebase.firestore.Source.SERVER).await()
+        val ring = doc.getLong("itemId") ?: error("Purchase not found")
+        val boughtAt = doc.getTimestamp("boughtAt") ?: error("Purchase time not found")
+        val until = com.google.firebase.Timestamp(boughtAt.seconds + (doc.getLong("days") ?: 0L) * 86_400L, boughtAt.nanoseconds)
+        check(until.seconds * 1000L > System.currentTimeMillis()) { "This ring has expired" }
+        db.collection("rings").document(uid).set(mapOf("ring" to ring, "until" to until, "pid" to purchaseId)).await()
     }
 }

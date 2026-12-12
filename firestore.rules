@@ -2324,6 +2324,21 @@ service cloud.firestore {
     match /rings/{userId} {
       allow read: if signedIn();
       allow write: if isOwner();
+      // A ring bought with ads: only the one in your own purchase, until its last day
+      allow create, update: if isSelf(userId)
+        && request.resource.data.keys().hasOnly(['ring', 'until', 'pid'])
+        && request.resource.data.pid is string
+        && request.resource.data.ring == get(/databases/$(database)/documents/avatars/$(userId)/ringBuys/$(request.resource.data.pid)).data.itemId
+        && request.resource.data.until
+           == get(/databases/$(database)/documents/avatars/$(userId)/ringBuys/$(request.resource.data.pid)).data.boughtAt
+              + duration.value(get(/databases/$(database)/documents/avatars/$(userId)/ringBuys/$(request.resource.data.pid)).data.days, 'd');
+      allow delete: if isSelf(userId);
+    }
+
+    // The rings the Owner puts in the shop (document id = ring number)
+    match /ringShop/{ringId} {
+      allow read: if signedIn();
+      allow write: if isOwner();
     }
 
     // Titles the Owner makes (name, benefits, rights) and who holds them.
@@ -2490,6 +2505,21 @@ service cloud.firestore {
                   && existsAfter(/databases/$(database)/documents/groups/$(request.resource.data.groupId))
                   && getAfter(/databases/$(database)/documents/groups/$(request.resource.data.groupId)).data.ownerUid
                      == userId));
+      }
+
+      match /ringBuys/{purchaseId} {
+        allow read: if isSelf(userId) || isOwner();
+        allow create: if isSelf(userId)
+          && request.resource.data.keys().hasOnly(['itemId', 'price', 'days', 'boughtAt'])
+          && request.resource.data.boughtAt == request.time
+          && request.resource.data.price == 0
+          && request.resource.data.itemId is int
+          && request.resource.data.itemId >= 1 && request.resource.data.itemId <= 55
+          && exists(/databases/$(database)/documents/ringShop/$(string(request.resource.data.itemId)))
+          && request.resource.data.days >= 1
+          && request.resource.data.days
+             == get(/databases/$(database)/documents/adGoals/$('ring.' + string(request.resource.data.itemId))).data.days
+          && adTicketUsed(userId, 'ring.' + string(request.resource.data.itemId));
       }
 
       match /teleports/{purchaseId} {

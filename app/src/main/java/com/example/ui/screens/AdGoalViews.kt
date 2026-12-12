@@ -90,6 +90,8 @@ fun AdGoalsAdmin() {
             Teleports.shop.map { GoalRow("teleport.${it.id}", it.name) }),
         GoalSection("\uD83D\uDC51", "Crowns", false, "A crown for life.",
             Crowns.shop.map { GoalRow("crown.${it.id}", it.name) }),
+        GoalSection("\uD83D\uDCAB", "Rings", true, "Profile ring for the days you set (only rings you put in the shop show to users).",
+            RingStyles.everything.map { GoalRow("ring.${it.id}", "${it.id}. ${it.name}") }),
         GoalSection("\uD83C\uDF81", "Gifts", false, "1 gift for the ads.",
             gifts.map { GoalRow("gift.${it.id}", it.name) })
     )
@@ -149,8 +151,18 @@ fun AdGoalsAdmin() {
             }
         }
 
-        if (section.rows.isEmpty()) Text("Nothing here yet.", style = MaterialTheme.typography.bodySmall)
-        section.rows.forEach { row ->
+        var query by remember { mutableStateOf("") }
+        OutlinedTextField(
+            query, { query = it }, label = { Text("Search any item") }, singleLine = true,
+            modifier = Modifier.fillMaxWidth()
+        )
+        val q = query.trim()
+        val shown: List<Pair<GoalRow, Boolean>> = if (q.isEmpty()) section.rows.map { it to section.needsDays }
+        else sections.flatMap { sec ->
+            sec.rows.filter { it.title.contains(q, true) || it.key.contains(q, true) }.map { it to sec.needsDays }
+        }
+        if (shown.isEmpty()) Text(if (q.isEmpty()) "Nothing here yet." else "No match found.", style = MaterialTheme.typography.bodySmall)
+        shown.forEach { (row, needsDays) ->
             val goal = goals[row.key]
             var ads by remember(row.key, goal?.ads) { mutableStateOf((goal?.ads ?: 0L).toString()) }
             var days by remember(row.key, goal?.days) { mutableStateOf((goal?.days ?: 0L).toString()) }
@@ -161,14 +173,14 @@ fun AdGoalsAdmin() {
                         ads, { ads = it.filter(Char::isDigit).take(3) }, label = { Text("Ads") },
                         singleLine = true, modifier = Modifier.weight(1f)
                     )
-                    if (section.needsDays) OutlinedTextField(
+                    if (needsDays) OutlinedTextField(
                         days, { days = it.filter(Char::isDigit).take(4) }, label = { Text("Days") },
                         singleLine = true, modifier = Modifier.weight(1f)
                     )
                     Button(onClick = {
                         val a = ads.toLongOrNull() ?: 0L
                         val d = days.toLongOrNull() ?: 0L
-                        if (section.needsDays && a > 0L && d < 1L) vm.showMessage("Set the days for this costume")
+                        if (needsDays && a > 0L && d < 1L) vm.showMessage("Set the days first")
                         else scope.launch {
                             vm.adGoals.saveGoal(row.key, a, d)
                                 .onSuccess { vm.showMessage("Saved") }

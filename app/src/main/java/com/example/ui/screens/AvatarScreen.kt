@@ -84,7 +84,7 @@ fun AvatarScreen(currentUser: UserEntity, friends: List<UserEntity>, onBack: () 
     var giveGift by remember { mutableStateOf<OwnedGift?>(null) }
     var deleteGift by remember { mutableStateOf<OwnedGift?>(null) }
 
-    val title = listOf("Costume", "Gifts", "Teleportation", "Crown").getOrNull(section) ?: "Shop"
+    val title = listOf("Costume", "Gifts", "Teleportation", "Crown", "Profile Rings").getOrNull(section) ?: "Shop"
     // Each page keeps its own scroll position
     key(section) {
     ListPage(title = title, onBack = { if (section >= 0) section = -1 else onBack() }) {
@@ -100,10 +100,15 @@ fun AvatarScreen(currentUser: UserEntity, friends: List<UserEntity>, onBack: () 
                         ShopBlock("Costume", "\uD83D\uDC55", costumes, Color(0xFF3AA8FF)),
                         ShopBlock("Gifts", "\uD83C\uDF81", gifts, Color(0xFFFF4F9A)),
                         ShopBlock("Teleportation", "\uD83C\uDF00", Teleports.shop.size, Color(0xFFA24BFF)),
-                        ShopBlock("Crown", "\uD83D\uDC51", Crowns.shop.size, Color(0xFFFFB300))
+                        ShopBlock("Crown", "\uD83D\uDC51", Crowns.shop.size, Color(0xFFFFB300)),
+                        ShopBlock("Profile Rings", "\uD83D\uDCAB", null, Color(0xFF00C2A8))
                     )
                 ) { section = it }
             }
+            return@ListPage
+        }
+        if (section == 4) {
+            ringSection(me, now)
             return@ListPage
         }
         if (section == 3) {
