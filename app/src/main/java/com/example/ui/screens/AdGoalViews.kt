@@ -7,6 +7,8 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import com.example.domain.Crowns
+import com.example.domain.Teleports
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
@@ -59,6 +61,7 @@ fun AdGoalsAdmin() {
     val vaults = rememberLive("admin_goal_vaults") { vm.vaults.observeVaults() }.data.orEmpty().sortedBy { it.id }
     val costumes = rememberLive("admin_goal_costumes") { vm.store.observeAvatarShop() }.data.orEmpty()
     val gifts = rememberLive("admin_goal_gifts") { vm.gifts.observeShop() }.data.orEmpty()
+    val backgrounds = rememberLive("admin_goal_bgs") { vm.store.observeCatalog() }.data.orEmpty()
     val items = rememberLive("admin_goal_items") { vm.gameShop.observeCatalog() }.data?.items
         ?: com.example.data.remote.GameShop.ITEMS
 
@@ -81,6 +84,12 @@ fun AdGoalsAdmin() {
             items.map { GoalRow("item.${it.id}", it.title) }),
         GoalSection("\uD83D\uDC57", "Costumes", true, "Costume for the days you set.",
             costumes.map { GoalRow("costume.${it.id}", it.name) }),
+        GoalSection("\uD83D\uDDBC\uFE0F", "Backgrounds", true, "Group background for the days you set.",
+            backgrounds.filter { it.enabled }.map { GoalRow("background.${it.id}", it.name) }),
+        GoalSection("\uD83C\uDF00", "Teleports", true, "Teleport for the days you set.",
+            Teleports.shop.map { GoalRow("teleport.${it.id}", it.name) }),
+        GoalSection("\uD83D\uDC51", "Crowns", false, "A crown for life.",
+            Crowns.shop.map { GoalRow("crown.${it.id}", it.name) }),
         GoalSection("\uD83C\uDF81", "Gifts", false, "1 gift for the ads.",
             gifts.map { GoalRow("gift.${it.id}", it.name) })
     )

@@ -291,6 +291,27 @@ class CloudStoreService {
      * Buys a background for a group: takes the coins, records the purchase and the sale in one
      * write that the rules check, then makes it the active background.
      */
+    /** A group background earned with video ads, for the days the Owner set. */
+    suspend fun buyBackgroundWithAds(groupId: String, uid: String, item: BackgroundItem): Result<Unit> = cloudCall {
+        withTimeout(CLOUD_TIMEOUT_MS * 3) {
+            val purchase = purchases(groupId).document("ad_" + db.collection("x").document().id)
+            val ads = CloudAdGoalService()
+            db.runTransaction { tx ->
+                val ticket = AdTicket.read(tx, ads, uid, "background." + item.id)
+                check(ticket.days >= 1L) { "The Owner has not set the days yet" }
+                tx.set(
+                    purchase,
+                    mapOf(
+                        "bgId" to item.id, "bgName" to item.name.take(40), "userId" to uid,
+                        "price" to 0L, "days" to ticket.days, "boughtAt" to FieldValue.serverTimestamp()
+                    )
+                )
+                ticket.spendNow()
+            }.await()
+            Unit
+        }
+    }
+
     suspend fun buyBackground(
         groupId: String,
         groupName: String,
@@ -687,6 +708,24 @@ class CloudStoreService {
         }
     }
 
+    /** A teleport earned with video ads, for the days the Owner set. */
+    suspend fun buyTeleportWithAds(uid: String, style: TeleportStyle): Result<Unit> = cloudCall {
+        withTimeout(CLOUD_TIMEOUT_MS * 3) {
+            val purchase = db.collection("avatars").document(uid).collection("teleports").document()
+            val ads = CloudAdGoalService()
+            db.runTransaction { tx ->
+                val ticket = AdTicket.read(tx, ads, uid, "teleport." + style.id)
+                check(ticket.days >= 1L) { "The Owner has not set the days yet" }
+                tx.set(
+                    purchase,
+                    mapOf("itemId" to style.id, "price" to 0L, "days" to ticket.days, "boughtAt" to FieldValue.serverTimestamp())
+                )
+                ticket.spendNow()
+            }.await()
+            putOnTeleport(uid, purchase.id)
+        }
+    }
+
     suspend fun wearTeleport(uid: String, purchaseId: String): Result<Unit> = cloudCall {
         withTimeout(CLOUD_TIMEOUT_MS * 2) { putOnTeleport(uid, purchaseId) }
     }
@@ -757,6 +796,23 @@ class CloudStoreService {
                         "lastPurchase" to "crown/${crown.id}"
                     )
                 )
+            }.await()
+            avatar.update("crown", crown.id).await()
+            Unit
+        }
+    }
+
+    /** A crown (kept for life) earned with video ads. */
+    suspend fun buyCrownWithAds(uid: String, crown: CrownStyle): Result<Unit> = cloudCall {
+        withTimeout(CLOUD_TIMEOUT_MS * 3) {
+            val avatar = db.collection("avatars").document(uid)
+            val owned = avatar.collection("crowns").document(crown.id)
+            val ads = CloudAdGoalService()
+            db.runTransaction { tx ->
+                val ticket = AdTicket.read(tx, ads, uid, "crown." + crown.id)
+                check(!tx.get(owned).exists()) { "You already have this crown" }
+                tx.set(owned, mapOf("price" to 0L, "at" to FieldValue.serverTimestamp()))
+                ticket.spendNow()
             }.await()
             avatar.update("crown", crown.id).await()
             Unit

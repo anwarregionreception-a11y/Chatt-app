@@ -1408,13 +1408,21 @@ service cloud.firestore {
           && request.resource.data.bgName is string
           && request.resource.data.bgName.size() <= 40
           && get(/databases/$(database)/documents/backgrounds/$(request.resource.data.bgId)).data.enabled == true
-          && request.resource.data.price
-             == get(/databases/$(database)/documents/backgrounds/$(request.resource.data.bgId)).data.price
-          && request.resource.data.days
-             == get(/databases/$(database)/documents/backgrounds/$(request.resource.data.bgId)).data.days
-          && ((!('fromFund' in request.resource.data)
-               && paidFor('bg/' + groupId + '/' + purchaseId, request.resource.data.price))
-              || paidFromFund(groupId, purchaseId));
+          && ((request.resource.data.price
+               == get(/databases/$(database)/documents/backgrounds/$(request.resource.data.bgId)).data.price
+               && request.resource.data.days
+               == get(/databases/$(database)/documents/backgrounds/$(request.resource.data.bgId)).data.days
+               && ((!('fromFund' in request.resource.data)
+                    && paidFor('bg/' + groupId + '/' + purchaseId, request.resource.data.price))
+                   || paidFromFund(groupId, purchaseId)))
+              // Earned with video ads: free, for the days the Owner set
+              || (purchaseId.matches('ad_.*')
+                  && request.resource.data.price == 0
+                  && !('fromFund' in request.resource.data)
+                  && request.resource.data.days >= 1
+                  && request.resource.data.days
+                     == get(/databases/$(database)/documents/adGoals/$('background.' + request.resource.data.bgId)).data.days
+                  && adTicketUsed(request.auth.uid, 'background.' + request.resource.data.bgId)));
       }
 
       // Supervisors of the group and what each of them may do. Set by the group owner.
@@ -2470,6 +2478,10 @@ service cloud.firestore {
           && ((request.resource.data.keys().hasOnly(['price', 'at'])
                && request.resource.data.price == 1
                && paidFor('crown/' + crownId, 1))
+              // Earned with video ads (the Owner sets how many)
+              || (request.resource.data.keys().hasOnly(['price', 'at'])
+                  && request.resource.data.price == 0
+                  && adTicketUsed(userId, 'crown.' + crownId))
               // The free crown of a new group: created in the same write as the group itself
               || (request.resource.data.keys().hasOnly(['price', 'at', 'groupId'])
                   && request.resource.data.price == 0
@@ -2486,9 +2498,16 @@ service cloud.firestore {
           && exists(/databases/$(database)/documents/avatars/$(userId))
           && request.resource.data.keys().hasOnly(['itemId', 'price', 'days', 'boughtAt'])
           && request.resource.data.boughtAt == request.time
-          && teleportOffer(request.resource.data.itemId, request.resource.data.price,
-                           request.resource.data.days)
-          && paidFor('teleport/' + purchaseId, request.resource.data.price);
+          && ((teleportOffer(request.resource.data.itemId, request.resource.data.price,
+                             request.resource.data.days)
+               && paidFor('teleport/' + purchaseId, request.resource.data.price))
+              // Earned with video ads: free, for the days the Owner set
+              || (request.resource.data.price == 0
+                  && request.resource.data.itemId.matches('tp_(0[1-9]|1[0-9]|20)')
+                  && request.resource.data.days >= 1
+                  && request.resource.data.days
+                     == get(/databases/$(database)/documents/adGoals/$('teleport.' + request.resource.data.itemId)).data.days
+                  && adTicketUsed(userId, 'teleport.' + request.resource.data.itemId)));
       }
 
       match /purchases/{purchaseId} {

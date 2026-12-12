@@ -180,6 +180,22 @@ fun ShopScreen(currentUser: UserEntity, initialGroupId: String?, onBack: () -> U
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("${item.name}\n${item.price} Coin • ${item.days} Days\nGroup: ${target?.name.orEmpty()}")
+                    val free = rememberAdPlay("background." + item.id, "Get free") {
+                        confirm = null
+                        if (target != null && !busy) {
+                            busy = true
+                            viewModel.runAction { uid ->
+                                viewModel.store.buyBackgroundWithAds(target.id, uid, item)
+                                    .onSuccess { bought = item }
+                                    .also { busy = false }
+                            }
+                        }
+                    }
+                    if (free != null) {
+                        OutlinedButton(onClick = free.run, enabled = target != null, modifier = Modifier.fillMaxWidth()) {
+                            Text(free.label + if (free.days > 0) " • ${free.days} days" else "")
+                        }
+                    }
                     if (target != null && target.ownerUid == me) {
                         Text("Group Fund: ${target.fund} coins", color = ShopGold)
                         OutlinedButton(

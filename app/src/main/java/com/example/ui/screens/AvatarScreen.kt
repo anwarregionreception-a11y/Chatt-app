@@ -298,7 +298,21 @@ fun AvatarScreen(currentUser: UserEntity, friends: List<UserEntity>, onBack: () 
         AlertDialog(
             onDismissRequest = { buyCrown = null },
             title = { Text("Buy crown?") },
-            text = { Text("${crown.name}\n${Crowns.PRICE} Coin • Lifetime") },
+            text = {
+                val free = rememberAdPlay("crown." + crown.id, "Get free") {
+                    buyCrown = null
+                    if (!busy) {
+                        busy = true
+                        viewModel.runAction("Crown earned and put on") { uid ->
+                            viewModel.store.buyCrownWithAds(uid, crown).also { busy = false }
+                        }
+                    }
+                }
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("${crown.name}\n${Crowns.PRICE} Coin • Lifetime")
+                    if (free != null) OutlinedButton(onClick = free.run, modifier = Modifier.fillMaxWidth()) { Text(free.label) }
+                }
+            },
             confirmButton = {
                 Button(onClick = {
                     buyCrown = null
@@ -318,7 +332,25 @@ fun AvatarScreen(currentUser: UserEntity, friends: List<UserEntity>, onBack: () 
         AlertDialog(
             onDismissRequest = { buyTeleport = null },
             title = { Text("Buy teleport?") },
-            text = { Text("${style.name}\n${style.price} Coin • ${Teleports.DAYS} Days") },
+            text = {
+                val free = rememberAdPlay("teleport." + style.id, "Get free") {
+                    buyTeleport = null
+                    if (!busy) {
+                        busy = true
+                        viewModel.runAction("Teleport earned") { uid ->
+                            viewModel.store.buyTeleportWithAds(uid, style).also { busy = false }
+                        }
+                    }
+                }
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("${style.name}\n${style.price} Coin • ${Teleports.DAYS} Days")
+                    if (free != null) {
+                        OutlinedButton(onClick = free.run, modifier = Modifier.fillMaxWidth()) {
+                            Text(free.label + if (free.days > 0) " • ${free.days} days" else "")
+                        }
+                    }
+                }
+            },
             confirmButton = {
                 Button(onClick = {
                     buyTeleport = null
