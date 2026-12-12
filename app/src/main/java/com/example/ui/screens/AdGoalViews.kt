@@ -1,6 +1,12 @@
 package com.example.ui.screens
 
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
@@ -41,64 +47,130 @@ fun rememberAdPlay(key: String, title: String, onReward: () -> Unit): AdPlay? {
     }
 }
 
-/** Owner panel: how many video ads every reward needs (0 or empty = not offered with ads). */
+private class GoalRow(val key: String, val title: String)
+private class GoalSection(val icon: String, val name: String, val needsDays: Boolean, val note: String, val rows: List<GoalRow>)
+
+/** Owner panel: how many video ads every reward needs (0 = not offered with ads), grouped by kind. */
 @Composable
 fun AdGoalsAdmin() {
     val vm = LocalAppViewModel.current
     val scope = rememberCoroutineScope()
     val goals = rememberLive("admin_adGoals") { vm.adGoals.observeGoals() }.data.orEmpty()
-    val vaults = rememberLive("admin_goal_vaults") { vm.vaults.observeVaults() }.data.orEmpty()
+    val vaults = rememberLive("admin_goal_vaults") { vm.vaults.observeVaults() }.data.orEmpty().sortedBy { it.id }
     val costumes = rememberLive("admin_goal_costumes") { vm.store.observeAvatarShop() }.data.orEmpty()
     val gifts = rememberLive("admin_goal_gifts") { vm.gifts.observeShop() }.data.orEmpty()
     val items = rememberLive("admin_goal_items") { vm.gameShop.observeCatalog() }.data?.items
         ?: com.example.data.remote.GameShop.ITEMS
 
-    // key, title, does it need days
-    val rows = buildList {
-        add(Triple("spin.free", "Free Spin (daily wheel)", false))
-        add(Triple("knife", "Crazy Knife token", false))
-        add(Triple("lottery", "Lottery play", false))
-        vaults.sortedBy { it.id }.forEach { add(Triple("vault.${it.id}", "Vault / machine: ${it.name}", false)) }
-        items.forEach { add(Triple("item.${it.id}", "Game item: ${it.title}", false)) }
-        costumes.forEach { add(Triple("costume.${it.id}", "Costume: ${it.name}", true)) }
-        gifts.forEach { add(Triple("gift.${it.id}", "Gift: ${it.name}", false)) }
-    }
-    androidx.compose.foundation.layout.Column(verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp)) {
-        androidx.compose.material3.Text(
-            "How many video ads for each reward. 0 = not offered with ads. A user's watched ads stay saved " +
-                "until they take the reward. For a costume also set the days it lasts.",
-            style = androidx.compose.material3.MaterialTheme.typography.bodySmall
+    fun vaultRows(prefix: String?) = vaults.filter { v ->
+        val special = listOf("claw", "hoop", "wheel").any { v.id.startsWith(it) }
+        if (prefix == null) !special else v.id.startsWith(prefix)
+    }.map { GoalRow("vault.${it.id}", it.name) }
+
+    val sections = listOf(
+        GoalSection("\uD83C\uDFAE", "Daily & Games", false, "Free spin, Crazy Knife tokens and Lottery tickets.", listOf(
+            GoalRow("spin.free", "Free Spin (daily wheel)"),
+            GoalRow("knife", "Crazy Knife - 1 token"),
+            GoalRow("lottery", "Lottery - 1 ticket")
+        )),
+        GoalSection("\uD83D\uDD10", "Vaults", false, "Opening a vault with video ads.", vaultRows(null)),
+        GoalSection("\uD83C\uDFA1", "Wheels", false, "Premium wheel plays.", vaultRows("wheel")),
+        GoalSection("\uD83E\uDDF8", "Claw", false, "Claw machine plays.", vaultRows("claw")),
+        GoalSection("\uD83C\uDFC0", "Basketball", false, "Basketball plays.", vaultRows("hoop")),
+        GoalSection("\uD83C\uDFAF", "Game items", false, "1 ball, Green Light, key or item for the ads.",
+            items.map { GoalRow("item.${it.id}", it.title) }),
+        GoalSection("\uD83D\uDC57", "Costumes", true, "Costume for the days you set.",
+            costumes.map { GoalRow("costume.${it.id}", it.name) }),
+        GoalSection("\uD83C\uDF81", "Gifts", false, "1 gift for the ads.",
+            gifts.map { GoalRow("gift.${it.id}", it.name) })
+    )
+
+    var selected by remember { mutableStateOf(0) }
+    val section = sections[selected.coerceIn(0, sections.lastIndex)]
+
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text(
+            "How many video ads each reward needs. 0 = not offered with ads. A user's watched ads stay saved " +
+                "until the reward is taken.",
+            style = MaterialTheme.typography.bodySmall
         )
-        rows.forEach { (key, title, needsDays) ->
-            val goal = goals[key]
-            var ads by remember(key, goal?.ads) { mutableStateOf((goal?.ads ?: 0L).toString()) }
-            var days by remember(key, goal?.days) { mutableStateOf((goal?.days ?: 0L).toString()) }
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            sections.forEachIndexed { i, sec ->
+                val on = goalsOn(sec, goals)
+                FilterChip(
+                    selected = i == selected, onClick = { selected = i },
+                    label = { Text("${sec.icon} ${sec.name}" + if (on > 0) " ($on)" else "") }
+                )
+            }
+        }
+        Text(section.note, style = MaterialTheme.typography.labelMedium)
+
+        // Apply one number to every row of this section
+        if (section.rows.size > 1) {
+            var allAds by remember(selected) { mutableStateOf("") }
+            var allDays by remember(selected) { mutableStateOf("") }
             SectionCard {
-                androidx.compose.material3.Text(title, style = androidx.compose.material3.MaterialTheme.typography.titleSmall)
-                androidx.compose.foundation.layout.Row(
-                    horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp),
-                    verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
-                ) {
-                    androidx.compose.material3.OutlinedTextField(
-                        ads, { ads = it.filter(Char::isDigit).take(3) }, label = { androidx.compose.material3.Text("Ads") },
-                        singleLine = true, modifier = androidx.compose.ui.Modifier.weight(1f)
+                Text("Apply to all ${section.name}", style = MaterialTheme.typography.titleSmall)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedTextField(
+                        allAds, { allAds = it.filter(Char::isDigit).take(3) }, label = { Text("Ads") },
+                        singleLine = true, modifier = Modifier.weight(1f)
                     )
-                    if (needsDays) androidx.compose.material3.OutlinedTextField(
-                        days, { days = it.filter(Char::isDigit).take(4) }, label = { androidx.compose.material3.Text("Days") },
-                        singleLine = true, modifier = androidx.compose.ui.Modifier.weight(1f)
+                    if (section.needsDays) OutlinedTextField(
+                        allDays, { allDays = it.filter(Char::isDigit).take(4) }, label = { Text("Days") },
+                        singleLine = true, modifier = Modifier.weight(1f)
                     )
-                    androidx.compose.material3.Button(onClick = {
+                }
+                Button(
+                    onClick = {
+                        val a = allAds.toLongOrNull()
+                        val d = allDays.toLongOrNull() ?: 0L
+                        when {
+                            a == null -> vm.showMessage("Write the number of ads")
+                            section.needsDays && a > 0L && d < 1L -> vm.showMessage("Write the days too")
+                            else -> scope.launch {
+                                vm.adGoals.saveGoals(section.rows.map { it.key }, a, d)
+                                    .onSuccess { vm.showMessage("Applied to ${section.rows.size} items") }
+                                    .onFailure { vm.showMessage(it.message ?: "Could not save") }
+                            }
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text("Apply to all (${section.rows.size})") }
+            }
+        }
+
+        if (section.rows.isEmpty()) Text("Nothing here yet.", style = MaterialTheme.typography.bodySmall)
+        section.rows.forEach { row ->
+            val goal = goals[row.key]
+            var ads by remember(row.key, goal?.ads) { mutableStateOf((goal?.ads ?: 0L).toString()) }
+            var days by remember(row.key, goal?.days) { mutableStateOf((goal?.days ?: 0L).toString()) }
+            SectionCard {
+                Text(row.title, style = MaterialTheme.typography.titleSmall)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedTextField(
+                        ads, { ads = it.filter(Char::isDigit).take(3) }, label = { Text("Ads") },
+                        singleLine = true, modifier = Modifier.weight(1f)
+                    )
+                    if (section.needsDays) OutlinedTextField(
+                        days, { days = it.filter(Char::isDigit).take(4) }, label = { Text("Days") },
+                        singleLine = true, modifier = Modifier.weight(1f)
+                    )
+                    Button(onClick = {
                         val a = ads.toLongOrNull() ?: 0L
                         val d = days.toLongOrNull() ?: 0L
-                        if (needsDays && a > 0L && d < 1L) vm.showMessage("Set the days for this costume")
+                        if (section.needsDays && a > 0L && d < 1L) vm.showMessage("Set the days for this costume")
                         else scope.launch {
-                            vm.adGoals.saveGoal(key, a, d)
+                            vm.adGoals.saveGoal(row.key, a, d)
                                 .onSuccess { vm.showMessage("Saved") }
                                 .onFailure { vm.showMessage(it.message ?: "Could not save") }
                         }
-                    }) { androidx.compose.material3.Text("Save") }
+                    }) { Text("Save") }
                 }
             }
         }
     }
 }
+
+private fun goalsOn(sec: GoalSection, goals: Map<String, com.example.data.remote.AdGoal>) =
+    sec.rows.count { (goals[it.key]?.ads ?: 0L) > 0L }

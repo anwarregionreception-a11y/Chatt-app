@@ -35,6 +35,17 @@ class CloudAdGoalService {
         }
     }
 
+    /** The same goal for many rewards at once. */
+    suspend fun saveGoals(keys: List<String>, ads: Long, days: Long): Result<Unit> = cloudCall {
+        withTimeout(CLOUD_TIMEOUT_MS * 2) {
+            keys.chunked(400).forEach { part ->
+                db.runBatch { b ->
+                    part.forEach { b.set(db.collection("adGoals").document(it), mapOf("ads" to ads, "days" to days)) }
+                }.await()
+            }
+        }
+    }
+
     fun progressRef(uid: String, key: String) = db.collection("adProgress").document(uid + "_" + key)
     fun goalRef(key: String) = db.collection("adGoals").document(key)
 
