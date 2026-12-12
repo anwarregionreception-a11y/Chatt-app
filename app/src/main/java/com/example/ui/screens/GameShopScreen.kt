@@ -55,7 +55,16 @@ fun GameShopScreen(currentUser: UserEntity, onBack: () -> Unit) {
                 "diamond" -> keys.diamond
                 else -> if (item.custom) stock[item.id] ?: 0L else cannon?.count(item.id) ?: 0L
             }
-            ItemCard(item, entry, owned, currentUser.walletCoins) { quantity ->
+            val free = rememberAdPlay("item.${item.id}", "Get 1 free") {
+                viewModel.runAction("1 ${item.title} earned") { uid ->
+                    if (item.custom || item.id == "skeleton" || item.id == "diamond") viewModel.gameShop.itemWithAds(uid, item.id)
+                    else viewModel.cannon.ensure(uid).fold(
+                        onSuccess = { viewModel.cannon.buyWithAds(uid, item.id) },
+                        onFailure = { e -> Result.failure(e) }
+                    )
+                }
+            }
+            ItemCard(item, entry, owned, currentUser.walletCoins, free) { quantity ->
                 if (item.custom) {
                     viewModel.runAction("$quantity ${item.title} bought") {
                         viewModel.gameShop.buyCustom(it, item.id, quantity)
@@ -90,6 +99,7 @@ private fun ItemCard(
     entry: GameShopEntry?,
     owned: Long,
     coins: Long,
+    free: AdPlay? = null,
     onBuy: (Long) -> Unit
 ) {
     val price = entry?.price ?: 0L
@@ -160,6 +170,9 @@ private fun ItemCard(
                         else -> "Buy $quantity for $cost coins"
                     }
                 )
+            }
+            if (free != null) {
+                OutlinedButton(onClick = free.run, modifier = Modifier.fillMaxWidth()) { Text(free.label) }
             }
         }
     }

@@ -140,6 +140,36 @@ class CloudLotteryService {
         check(problem.isEmpty()) { problem }
     }
 
+    /** A ticket earned with video ads. */
+    suspend fun buyWithAds(uid: String): Result<Unit> = timed {
+        val ads = CloudAdGoalService()
+        val problem = db.runTransaction { transaction ->
+            val ticketGoal = AdTicket.read(transaction, ads, uid, "lottery")
+            val current = transaction.get(ticket(uid)).toTicket()
+            if (current != null && current.state(uid) == TicketState.PLAYING) {
+                "You already have a ticket in play"
+            } else {
+                val past = if (current == null) emptyList()
+                else (listOf(current.summary(uid)) + current.past).take(PAST_KEPT)
+                transaction.set(
+                    ticket(uid),
+                    mapOf(
+                        "ticket" to (current?.number ?: 0L) + 1L,
+                        "picks" to emptyList<String>(),
+                        "active" to true,
+                        "at" to FieldValue.serverTimestamp(),
+                        "past" to past.map {
+                            mapOf("n" to it.number, "lines" to it.lines.toLong(), "won" to it.won, "at" to it.at)
+                        }
+                    )
+                )
+                ticketGoal.spendNow()
+                ""
+            }
+        }.await()
+        check(problem.isEmpty()) { problem }
+    }
+
     /** Saves the choice for the next line; [done] is the number of lines already chosen. */
     suspend fun pick(uid: String, side: String, done: Int): Result<Unit> = timed {
         val saved = db.runTransaction { transaction ->

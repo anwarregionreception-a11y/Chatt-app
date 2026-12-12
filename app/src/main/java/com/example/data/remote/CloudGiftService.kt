@@ -153,6 +153,26 @@ class CloudGiftService {
         }
     }
 
+    /** A gift earned with video ads. */
+    suspend fun buyWithAds(uid: String, item: Gift): Result<Unit> = cloudCall {
+        withTimeout(CLOUD_TIMEOUT_MS * 3) {
+            val gift = owned.document("ad_" + owned.document().id)
+            val ads = CloudAdGoalService()
+            db.runTransaction { tx ->
+                val ticket = AdTicket.read(tx, ads, uid, "gift." + item.id)
+                tx.set(
+                    gift,
+                    mapOf(
+                        "holder" to uid, "itemId" to item.id, "name" to item.name,
+                        "price" to item.price, "at" to FieldValue.serverTimestamp()
+                    )
+                )
+                ticket.spendNow()
+            }.await()
+            Unit
+        }
+    }
+
     /** Gives a gift to a friend. Only the holder changes, so exactly one person ever has it. */
     suspend fun give(fromUid: String, toUid: String, giftId: String): Result<Unit> = cloudCall {
         withTimeout(CLOUD_TIMEOUT_MS * 2) {

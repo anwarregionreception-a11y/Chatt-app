@@ -105,6 +105,30 @@ class CloudGameShopService {
         }
     }
 
+    /** One Skeleton or Diamond key, or one Owner-made item, earned with video ads. */
+    suspend fun itemWithAds(uid: String, id: String): Result<Unit> = cloudCall {
+        val isKey = id == "skeleton" || id == "diamond"
+        withTimeout(CLOUD_TIMEOUT_MS * 2) {
+            if (isKey && !keys(uid).get().await().exists()) {
+                keys(uid).set(mapOf("skeleton" to 0L, "diamond" to 0L)).await()
+            }
+            val ads = CloudAdGoalService()
+            db.runTransaction { transaction ->
+                val ticket = AdTicket.read(transaction, ads, uid, "item.$id")
+                if (isKey) {
+                    val count = (transaction.get(keys(uid)).getLong(id) ?: 0L) + 1L
+                    transaction.update(keys(uid), mapOf(id to count))
+                } else {
+                    check(transaction.get(custom(id)).exists()) { "This item is no longer sold" }
+                    val count = (transaction.get(stock(uid)).getLong(id) ?: 0L) + 1L
+                    transaction.set(stock(uid), mapOf(id to count), SetOptions.merge())
+                }
+                ticket.spendNow()
+            }.await()
+            Unit
+        }
+    }
+
     /** Owner: adds a new Game Item; it appears in the shop and in everybody's Info at once. */
     suspend fun addItem(title: String, note: String, price: Long, image: ByteArray?): Result<Unit> = cloudCall {
         require(title.trim().length in 1..30) { "Name: 1 to 30 letters" }

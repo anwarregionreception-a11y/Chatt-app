@@ -285,6 +285,23 @@ class CloudCannonService {
             }
         }
 
+    /** One ball or Green Light earned with video ads. */
+    suspend fun buyWithAds(uid: String, ball: String): Result<CannonState> {
+        val ads = CloudAdGoalService()
+        return change(uid) { transaction, state ->
+            if (ball !in CannonRules.SHOP) return@change fail("This cannot be given")
+            val ticket = AdTicket.read(transaction, ads, uid, "item.$ball")
+            val buys = state.buys + 1L
+            val count = state.count(ball) + 1L
+            transaction.update(
+                game(uid),
+                mapOf(ball to count, "bought" to "ad_$ball", "qty" to 1L, "buys" to buys, "rev" to state.userRev + 1L)
+            )
+            ticket.spendNow()
+            "" to state.copy(stock = state.stock + (ball to count), buys = buys, userRev = state.userRev + 1L)
+        }
+    }
+
     /** Uses one ball (and one Green Light) and opens the shot. */
     private fun roundDoc(round: Long) = db.collection("cannonRounds").document(round.toString())
 

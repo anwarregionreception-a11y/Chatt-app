@@ -342,6 +342,18 @@ fun AvatarScreen(currentUser: UserEntity, friends: List<UserEntity>, onBack: () 
                 Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
                     GiftPicture(gift.id, gift.image, gift.name, Modifier.size(150.dp), animated = true)
                     Text("${gift.name}\n${gift.price} Coin", textAlign = TextAlign.Center)
+                    val free = rememberAdPlay("gift." + gift.id, "Get free") {
+                        buyGift = null
+                        if (!busy) {
+                            busy = true
+                            viewModel.runAction("The gift is now in My Gifts") { uid ->
+                                viewModel.gifts.buyWithAds(uid, gift).also { busy = false }
+                            }
+                        }
+                    }
+                    if (free != null) {
+                        OutlinedButton(onClick = free.run, modifier = Modifier.fillMaxWidth()) { Text(free.label) }
+                    }
                 }
             },
             confirmButton = {
@@ -402,7 +414,25 @@ fun AvatarScreen(currentUser: UserEntity, friends: List<UserEntity>, onBack: () 
         AlertDialog(
             onDismissRequest = { confirm = null },
             title = { Text("Buy avatar?") },
-            text = { Text("${item.name}\n${item.price} Coin • ${item.days} Days") },
+            text = {
+                val free = rememberAdPlay("costume." + item.id, "Get free") {
+                    confirm = null
+                    if (!busy) {
+                        busy = true
+                        viewModel.runAction("Avatar earned") { uid ->
+                            viewModel.store.buyAvatarWithAds(uid, item).also { busy = false }
+                        }
+                    }
+                }
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("${item.name}\n${item.price} Coin • ${item.days} Days")
+                    if (free != null) {
+                        OutlinedButton(onClick = free.run, modifier = Modifier.fillMaxWidth()) {
+                            Text(free.label + if (free.days > 0) " • ${free.days} days" else "")
+                        }
+                    }
+                }
+            },
             confirmButton = {
                 Button(onClick = {
                     confirm = null

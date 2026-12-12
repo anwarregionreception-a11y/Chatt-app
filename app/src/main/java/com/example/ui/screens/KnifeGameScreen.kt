@@ -174,7 +174,19 @@ fun KnifeGameScreen(currentUser: UserEntity, onBack: () -> Unit) {
                 }
             }
         } else {
+            val adPlay = rememberAdPlay("knife", "Free token") {
+                busy = true
+                message = null
+                scope.launch {
+                    viewModel.knife.tokenWithAds(uid)
+                        .onSuccess { message = "1 token earned" }
+                        .onFailure { message = it.message }
+                    busy = false
+                }
+            }
             KnifeLobby(
+                adLabel = adPlay?.label,
+                onAdToken = { adPlay?.run?.invoke() },
                 state = state,
                 coins = coinText(currentUser.walletCoins),
                 busy = busy || live.data == null,

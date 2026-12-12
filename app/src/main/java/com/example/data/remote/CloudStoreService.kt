@@ -589,6 +589,27 @@ class CloudStoreService {
         }
     }
 
+    /** A costume earned with video ads (the Owner sets the ads and the days). */
+    suspend fun buyAvatarWithAds(uid: String, item: AvatarItem): Result<Unit> = cloudCall {
+        withTimeout(CLOUD_TIMEOUT_MS * 3) {
+            val purchase = db.collection("avatars").document(uid).collection("purchases").document("ad_" + db.collection("x").document().id)
+            val ads = CloudAdGoalService()
+            db.runTransaction { tx ->
+                val ticket = AdTicket.read(tx, ads, uid, "costume." + item.id)
+                check(ticket.days >= 1L) { "The Owner has not set the days yet" }
+                tx.set(
+                    purchase,
+                    mapOf(
+                        "itemId" to item.id, "name" to item.name.take(40), "price" to 0L,
+                        "days" to ticket.days, "boughtAt" to FieldValue.serverTimestamp()
+                    )
+                )
+                ticket.spendNow()
+            }.await()
+            putOn(uid, purchase.id)
+        }
+    }
+
     suspend fun wearAvatar(uid: String, purchaseId: String): Result<Unit> = cloudCall {
         withTimeout(CLOUD_TIMEOUT_MS * 2) { putOn(uid, purchaseId) }
     }

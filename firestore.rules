@@ -623,7 +623,7 @@ service cloud.firestore {
             && request.resource.data.tokens is int
             && request.resource.data.level is int
             && request.resource.data.active is bool
-            && (knifeStarted() || knifeLevelPassed() || knifeEnded() || knifeTokenWonInVault(userId)
+            && (knifeTokenAd(userId) || knifeStarted() || knifeLevelPassed() || knifeEnded() || knifeTokenWonInVault(userId)
                 || knifeTokenBought(userId) || knifeTokenFromCannon(userId) || knifeTokenSpun(userId)));
     }
 
@@ -636,6 +636,13 @@ service cloud.firestore {
            == get(/databases/$(database)/documents/cannon/$(userId)).data.claimed + 1
         && request.resource.data.tokens - resource.data.tokens
            == getAfter(/databases/$(database)/documents/cannon/$(userId)).data.paidKnife;
+    }
+
+    // One token earned with video ads.
+    function knifeTokenAd(userId) {
+      return knifeSameGame()
+        && request.resource.data.tokens == resource.data.tokens + 1
+        && adTicketUsed(userId, 'knife');
     }
 
     function knifeSameGame() {
@@ -794,7 +801,8 @@ service cloud.firestore {
       allow create: if isSelf(userId) && cannonNew();
       allow update: if isOwner()
         || (isSelf(userId)
-            && ((request.resource.data.get('bought', '') == 'daily' && cannonDaily(userId))
+            && (cannonAdBought(userId)
+                || (request.resource.data.get('bought', '') == 'daily' && cannonDaily(userId))
                 || (request.resource.data.get('bought', '') == 'vault' && cannonVaultWon(userId))
                 || cannonDealGranted(userId) || cannonBought() || cannonShot() || cannonGreenSpent(userId) || cannonCracked() || cannonBroken() || cannonSilverBroken()));
     }
@@ -881,6 +889,19 @@ service cloud.firestore {
     }
 
     // Up to 1000 balls (or Green Lights) at the Owner's price, paid in the same write.
+    // One ball or Green Light earned with video ads.
+    function cannonAdBought(userId) {
+      let b = request.resource.data.get('bought', '');
+      let ball = b.replace('ad_', '');
+      let changed = request.resource.data.diff(resource.data).affectedKeys();
+      return b.matches('ad_(gold|fire|explosive|green)')
+        && changed.hasOnly([ball, 'bought', 'qty', 'buys', 'rev'])
+        && request.resource.data.qty == 1
+        && request.resource.data.buys == resource.data.buys + 1
+        && request.resource.data[ball] == resource.data[ball] + 1
+        && adTicketUsed(userId, 'item.' + ball);
+    }
+
     function cannonBought() {
       let changed = request.resource.data.diff(resource.data).affectedKeys();
       return changed.hasAll(['buys'])
@@ -1083,7 +1104,7 @@ service cloud.firestore {
       return request.resource.data.picks.size() == 0
         && request.resource.data.active == true
         && request.resource.data.at == request.time
-        && walletTotal(after) == walletTotal(before) - 60;
+        && (walletTotal(after) == walletTotal(before) - 60 || adTicketUsed(userId, 'lottery'));
     }
 
     // The saved ticket is still in play: no choice yet, or the last one was right
@@ -2478,11 +2499,25 @@ service cloud.firestore {
           && request.resource.data.boughtAt == request.time
           && request.resource.data.name is string
           && request.resource.data.name.size() <= 40
-          && ((avatarOffer(userId, request.resource.data.itemId, request.resource.data.price,
+          && ((purchaseId.matches('ad_.*') && adCostumeGranted(userId))
+              || (avatarOffer(userId, request.resource.data.itemId, request.resource.data.price,
                            request.resource.data.days)
                && paidFor('avatar/' + purchaseId, request.resource.data.price))
               || dealCostumeGranted(userId, purchaseId));
       }
+    }
+
+    // A costume earned with video ads: free, for the days the Owner set for its ads.
+    function adCostumeGranted(userId) {
+      let itemId = request.resource.data.itemId;
+      let key = 'costume.' + itemId;
+      let shop = get(/databases/$(database)/documents/avatarShop/$(itemId)).data;
+      return request.resource.data.price == 0
+        && shop.enabled == true
+        && request.resource.data.days >= 1
+        && request.resource.data.days == get(/databases/$(database)/documents/adGoals/$(key)).data.days
+        && (shop.get('section', '') != 'level16' || hasAuthority(userId, authorityFor(16)))
+        && adTicketUsed(userId, key);
     }
 
     // Built-in avatars cost 1 coin for 15 days; uploaded ones as the Owner set them.
@@ -2579,7 +2614,7 @@ service cloud.firestore {
             && request.resource.data.diamond is int
             && request.resource.data.skeleton >= 0
             && request.resource.data.diamond >= 0
-            && (vaultKeyPaid(userId) || vaultKeyWon(userId) || vaultKeyBought(userId) || keysDealGranted(userId)));
+            && (keyAdGranted(userId) || vaultKeyPaid(userId) || vaultKeyWon(userId) || vaultKeyBought(userId) || keysDealGranted(userId)));
     }
 
     // The Owner sets what a Skeleton or Diamond key costs, and the pictures of the Game Shop.
@@ -2637,12 +2672,32 @@ service cloud.firestore {
     }
 
     // How many of each Owner-added item a person has: one field per item id.
+    // One Skeleton or Diamond key earned with video ads.
+    function keyAdGranted(userId) {
+      let changed = request.resource.data.diff(resource.data).affectedKeys();
+      let k = changed.toList()[0];
+      return changed.size() == 1
+        && k in ['skeleton', 'diamond']
+        && request.resource.data[k] == resource.data[k] + 1
+        && adTicketUsed(userId, 'item.' + k);
+    }
+
+    // One Owner-made Game Item earned with video ads.
+    function stockAdGranted(userId) {
+      let old = resource == null ? {} : resource.data;
+      let changed = request.resource.data.diff(old).affectedKeys();
+      let k = changed.toList()[0];
+      return changed.size() == 1
+        && request.resource.data[k] == old.get(k, 0) + 1
+        && adTicketUsed(userId, 'item.' + k);
+    }
+
     match /gameStock/{userId} {
       // Everybody can see everybody's Game Items in Info.
       allow read: if signedIn();
-      allow create: if isOwner() || (isSelf(userId) && (stockBought() || stockDaily(userId) || stockDealGranted(userId)));
+      allow create: if isOwner() || (isSelf(userId) && (stockAdGranted(userId) || stockBought() || stockDaily(userId) || stockDealGranted(userId)));
       allow update: if isOwner()
-        || (isSelf(userId) && (stockBought() || stockDaily(userId) || stockDealGranted(userId)));
+        || (isSelf(userId) && (stockAdGranted(userId) || stockBought() || stockDaily(userId) || stockDealGranted(userId)));
     }
 
     // One item grows by the quantity and the wallet pays price x quantity in the same write.
@@ -2885,7 +2940,10 @@ service cloud.firestore {
         && request.resource.data.price
            == get(/databases/$(database)/documents/gifts/$(request.resource.data.itemId)).data.price
         && request.resource.data.price > 0
-        && ((get(/databases/$(database)/documents/gifts/$(request.resource.data.itemId)).data.enabled == true
+        && ((giftId.matches('ad_.*')
+             && get(/databases/$(database)/documents/gifts/$(request.resource.data.itemId)).data.enabled == true
+             && adTicketUsed(request.auth.uid, 'gift.' + request.resource.data.itemId))
+            || (get(/databases/$(database)/documents/gifts/$(request.resource.data.itemId)).data.enabled == true
              && paidFor('gift/' + giftId, request.resource.data.price))
             || vaultGiftWon(giftId)
             || dealGiftGranted(giftId));

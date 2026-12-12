@@ -64,6 +64,10 @@ fun LotteryScreen(currentUser: UserEntity, onBack: () -> Unit) {
         viewModel.lottery.buy(me).onSuccess { page = LotteryPage.BOARD }
     }
 
+    val adPlay = rememberAdPlay("lottery", "Play free") {
+        act { me -> viewModel.lottery.buyWithAds(me).onSuccess { page = LotteryPage.BOARD } }
+    }
+
     fun back() {
         if (page == LotteryPage.HOME) onBack() else page = LotteryPage.HOME
     }
@@ -98,6 +102,11 @@ fun LotteryScreen(currentUser: UserEntity, onBack: () -> Unit) {
                             tag = "lottery_play"
                         ) {
                             if (inPlay) page = LotteryPage.BOARD else play()
+                        }
+                        if (adPlay != null && !inPlay) {
+                            GlowButton(adPlay.label, Color(0xFF00B8D4), enabled = !busy && state.data != null, tag = "lottery_free") {
+                                adPlay.run()
+                            }
                         }
                         state.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                     }

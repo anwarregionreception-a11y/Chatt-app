@@ -22,6 +22,8 @@ fun KnifeLobby(
     busy: Boolean,
     message: String?,
     onBuy: () -> Unit,
+    adLabel: String? = null,
+    onAdToken: () -> Unit = {},
     onPlay: () -> Unit,
     onContinue: () -> Unit,
     onCollect: () -> Unit,
@@ -69,6 +71,7 @@ fun KnifeLobby(
                 Color(0xFFA24BFF), !busy, "knife_buy", onBuy
             )
         }
+        if (adLabel != null) item { GlowButton(adLabel, Color(0xFF00B8D4), !busy, "knife_ad", onAdToken) }
         item {
             GlowCard(Color(0xFF22C9A8)) {
                 Text("Rules", fontWeight = FontWeight.Bold, color = Color.White)

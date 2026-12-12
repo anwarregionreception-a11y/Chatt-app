@@ -66,6 +66,21 @@ class CloudKnifeService {
         }
     }
 
+    /** One token earned with video ads. */
+    suspend fun tokenWithAds(uid: String): Result<Unit> {
+        ensure(uid).onFailure { return Result.failure(it) }
+        val ads = CloudAdGoalService()
+        return timed {
+            db.runTransaction { transaction ->
+                val ticket = AdTicket.read(transaction, ads, uid, "knife")
+                val tokens = transaction.get(game(uid)).getLong("tokens") ?: 0L
+                transaction.update(game(uid), "tokens", tokens + 1L)
+                ticket.spendNow()
+            }.await()
+            Unit
+        }
+    }
+
     /** Uses one token and starts a new game at level 1. */
     suspend fun start(uid: String): Result<Unit> = timed {
         losing?.let { task ->
