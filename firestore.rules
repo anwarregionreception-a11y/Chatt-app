@@ -2240,9 +2240,10 @@ service cloud.firestore {
     function tokensDealGranted(userId) {
       let old = resource == null ? {} : resource.data;
       let changed = request.resource.data.diff(old).affectedKeys();
-      let key = changed.toList()[0];
+      let key = request.resource.data.get('_k', '');
       let g = dealGrants(userId);
-      return changed.size() == 1
+      return key is string && key != '' && key != '_k'
+        && changed.hasOnly([key, '_k']) && changed.hasAny([key])
         && dealPaidIn(userId)
         && g.get('vault:' + key, 0) >= 1
         && request.resource.data[key] == old.get(key, 0) + g.get('vault:' + key, 0);
@@ -2294,9 +2295,10 @@ service cloud.firestore {
     function stockDealGranted(userId) {
       let old = resource == null ? {} : resource.data;
       let changed = request.resource.data.diff(old).affectedKeys();
-      let key = changed.toList()[0];
+      let key = request.resource.data.get('_k', '');
       let g = dealGrants(userId);
-      return changed.size() == 1
+      return key is string && key != '' && key != '_k'
+        && changed.hasOnly([key, '_k']) && changed.hasAny([key])
         && dealPaidIn(userId)
         && g.get(key, 0) >= 1
         && request.resource.data[key] == old.get(key, 0) + g.get(key, 0);
@@ -2387,8 +2389,6 @@ service cloud.firestore {
       return ludoJoin(b, a, me, k) || ludoStart(b, a, me, k) || ludoStep(b, a, me, k)
         || ludoLeave(b, a, me, k) || ludoWatch(b, a, me, k) || ludoProxy(b, a, me, k) || ludoClaim(b, a, me, k);
     }
-
-    function ludoSeatKept(b, a, j) { return a.seats[j] == b.seats[j]; }
 
     function ludoJoin(b, a, me, k) {
       return k.hasOnly(['seats', 'names', 'paid']) && b.status == 'wait'
@@ -2900,19 +2900,21 @@ service cloud.firestore {
     // One Skeleton or Diamond key earned with video ads.
     function keyAdGranted(userId) {
       let changed = request.resource.data.diff(resource.data).affectedKeys();
-      let k = changed.toList()[0];
-      return changed.size() == 1
-        && k in ['skeleton', 'diamond']
-        && request.resource.data[k] == resource.data[k] + 1
-        && adTicketUsed(userId, 'item.' + k);
+      return (changed.hasOnly(['skeleton'])
+              && request.resource.data.skeleton == resource.data.skeleton + 1
+              && adTicketUsed(userId, 'item.skeleton'))
+          || (changed.hasOnly(['diamond'])
+              && request.resource.data.diamond == resource.data.diamond + 1
+              && adTicketUsed(userId, 'item.diamond'));
     }
 
     // One Owner-made Game Item earned with video ads.
     function stockAdGranted(userId) {
       let old = resource == null ? {} : resource.data;
       let changed = request.resource.data.diff(old).affectedKeys();
-      let k = changed.toList()[0];
-      return changed.size() == 1
+      let k = request.resource.data.get('_k', '');
+      return k is string && k != '' && k != '_k'
+        && changed.hasOnly([k, '_k']) && changed.hasAny([k])
         && request.resource.data[k] == old.get(k, 0) + 1
         && adTicketUsed(userId, 'item.' + k);
     }
@@ -2929,11 +2931,12 @@ service cloud.firestore {
     function stockBought() {
       let old = resource == null ? {} : resource.data;
       let changed = request.resource.data.diff(old).affectedKeys();
-      let key = changed.toList()[0];
+      let key = request.resource.data.get('_k', '');
       let after = request.resource.data[key];
       let quantity = after - old.get(key, 0);
       let price = get(/databases/$(database)/documents/gameShopItems/$(key)).data.price;
-      return changed.size() == 1
+      return key is string && key != '' && key != '_k'
+        && changed.hasOnly([key, '_k']) && changed.hasAny([key])
         && after is int
         && quantity >= 1
         && quantity <= 1000

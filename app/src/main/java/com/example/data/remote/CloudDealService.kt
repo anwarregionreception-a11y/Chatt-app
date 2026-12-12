@@ -150,7 +150,7 @@ class CloudDealService {
                 }
                 if (tokens != null) {
                     val vid = vaultTokens.keys.first().removePrefix("vault:")
-                    tx.set(tokenRef, mapOf(vid to (tokens.getLong(vid) ?: 0L) + vaultTokens.values.first()), SetOptions.merge())
+                    tx.set(tokenRef, mapOf(vid to (tokens.getLong(vid) ?: 0L) + vaultTokens.values.first(), "_k" to vid), SetOptions.merge())
                 }
                 tx.set(buyRef, mapOf("uid" to uid, "deal" to dealId, "at" to FieldValue.serverTimestamp()))
                 if (cannon != null) {
@@ -170,7 +170,7 @@ class CloudDealService {
                 }
                 if (stock != null) {
                     val (k, q) = stockItems.entries.first()
-                    tx.set(stockRef, mapOf(k to (stock.getLong(k) ?: 0L) + q), SetOptions.merge())
+                    tx.set(stockRef, mapOf(k to (stock.getLong(k) ?: 0L) + q, "_k" to k), SetOptions.merge())
                 }
                 Unit
             }.await()

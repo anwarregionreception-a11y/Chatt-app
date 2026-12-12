@@ -99,7 +99,7 @@ class CloudGameShopService {
                 transaction.update(
                     wallet(uid), mapOf("coins" to coins - cost, "lastPurchase" to "stock/$id/$count")
                 )
-                transaction.set(stock(uid), mapOf(id to count), SetOptions.merge())
+                transaction.set(stock(uid), mapOf(id to count, "_k" to id), SetOptions.merge())
                 Unit
             }.await()
         }
@@ -121,7 +121,7 @@ class CloudGameShopService {
                 } else {
                     check(transaction.get(custom(id)).exists()) { "This item is no longer sold" }
                     val count = (transaction.get(stock(uid)).getLong(id) ?: 0L) + 1L
-                    transaction.set(stock(uid), mapOf(id to count), SetOptions.merge())
+                    transaction.set(stock(uid), mapOf(id to count, "_k" to id), SetOptions.merge())
                 }
                 ticket.spendNow()
             }.await()
