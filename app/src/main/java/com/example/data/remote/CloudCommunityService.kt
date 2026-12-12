@@ -507,9 +507,10 @@ class CloudCommunityService {
         var current = document.get(Source.SERVER).await()
         val unfinished = current.exists() && current.getBoolean("claimed") == false
         if (!unfinished && viaAd) {
-            db.runBatch { batch ->
-                batch.set(document, mapOf("lastSpin" to FieldValue.serverTimestamp(), "claimed" to false))
-                batch.set(db.collection("spinAds").document(uid), mapOf("at" to FieldValue.serverTimestamp()))
+            db.runTransaction { tx ->
+                val ticket = AdTicket.read(tx, CloudAdGoalService(), uid, "spin.free")
+                tx.set(document, mapOf("lastSpin" to FieldValue.serverTimestamp(), "claimed" to false))
+                ticket.spendNow()
             }.await()
             current = document.get(Source.SERVER).await()
         } else if (!unfinished && useToken) {

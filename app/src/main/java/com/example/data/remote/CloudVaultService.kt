@@ -99,12 +99,8 @@ class CloudVaultService {
                         transaction.update(db.collection("vaultTokens").document(uid), vault.id, have - 1L)
                     }
                     "ad" -> {
-                        check(vault.id.startsWith("wheel") || vault.id.startsWith("hoop")) { "A video ad can only be used on the Premium wheel or Basketball" }
-                        transaction.set(
-                            if (vault.id.startsWith("hoop")) db.collection("hoopAds").document(uid)
-                            else db.collection("spinAds").document(uid + "_w"),
-                            mapOf("at" to FieldValue.serverTimestamp())
-                        )
+                        // The Owner decides how many videos this vault needs; they were saved one by one
+                        AdTicket.read(transaction, CloudAdGoalService(), uid, "vault." + vault.id).spendNow()
                     }
                     else -> error("Invalid method")
                 }

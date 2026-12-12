@@ -160,6 +160,7 @@ fun OwnerPanelScreen(
                 28 -> item { RingsAdmin() }
                 29 -> item { TitlesAdmin() }
                 30 -> item { DealsAdmin() }
+                31 -> item { AdGoalsAdmin() }
                 9 -> item {
                 Card(modifier = Modifier.fillMaxWidth()) {
                     Column(
@@ -317,7 +318,8 @@ private val panelSections = listOf(
     PanelSection("Donors and VIP", "\uD83D\uDC51", "Donations, VIP title, applications", Color(0xFFFFC83D)),
     PanelSection("Animated Rings", "\uD83D\uDCAB", "25 rings for the Info picture", Color(0xFFE5173F)),
     PanelSection("Titles", "\uD83C\uDFF7\uFE0F", "Make titles, benefits and rights", Color(0xFF00B35A)),
-    PanelSection("Today's Deal", "\uD83D\uDD25", "Sale items with a video ad", Color(0xFFFF7A29))
+    PanelSection("Today's Deal", "\uD83D\uDD25", "Sale items with a video ad", Color(0xFFFF7A29)),
+    PanelSection("Ad Goals", "\uD83D\uDCFA", "How many ads for each reward", Color(0xFF00B8D4))
 )
 
 @Composable

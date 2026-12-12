@@ -107,6 +107,19 @@ fun TodaysDealDialog(onDismiss: () -> Unit) {
     fun itemsText(d: Deal) = d.grants.entries.joinToString("\n") { (id, q) -> "• " + grantLine(nameOf, id, q) }
     var buying by remember { mutableStateOf(false) }
     var noAd by remember { mutableStateOf(false) }
+    // The video comes first; the deals show after it (a video that cannot load must not block them).
+    var adDone by remember { mutableStateOf(false) }
+    var adStarted by remember { mutableStateOf(false) }
+    LaunchedEffect(configLive.data, activity) {
+        val a = activity
+        if (adStarted) return@LaunchedEffect
+        if (a == null) { adDone = true; return@LaunchedEffect }
+        if (configLive.data == null) return@LaunchedEffect
+        adStarted = true
+        com.example.ads.AdsManager.start(a, config)
+        com.example.ads.AdsManager.rewarded(a, config) { adDone = true }
+    }
+    LaunchedEffect(Unit) { kotlinx.coroutines.delay(60_000L); adDone = true }
 
     LaunchedEffect(Unit) { viewModel.markDealsSeen() }
     LaunchedEffect(live.data) { if (live.data != null) viewModel.markDealsSeen() }
@@ -117,6 +130,13 @@ fun TodaysDealDialog(onDismiss: () -> Unit) {
 
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(Modifier.fillMaxSize(), color = Galaxy.Navy, contentColor = Galaxy.Text) {
+            if (!adDone) {
+                Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
+                    LoadingBar()
+                    Spacer(Modifier.height(12.dp))
+                    Text("🔥 Loading today's deal...", color = Galaxy.Muted)
+                }
+            } else
             Column {
                 Row(Modifier.fillMaxWidth().statusBarsPadding().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     GalaxyIconButton(onDismiss, 38.dp) { GalaxyPic("gz_t_back", 22.dp, emojiSp = 16) }
@@ -124,7 +144,7 @@ fun TodaysDealDialog(onDismiss: () -> Unit) {
                     Text("🔥 Today's Deal", fontSize = 22.sp, fontWeight = FontWeight.Bold)
                 }
                 Text(
-                    "Tap a deal to watch a short video.", color = Galaxy.Muted, fontSize = 13.sp,
+                    "Tap a deal to see what you get.", color = Galaxy.Muted, fontSize = 13.sp,
                     modifier = Modifier.padding(horizontal = 16.dp)
                 )
                 when {
@@ -137,14 +157,8 @@ fun TodaysDealDialog(onDismiss: () -> Unit) {
                         items(list, key = { it.id }) { deal ->
                             Row(
                                 Modifier.fillMaxWidth().glassBackground(Galaxy.Gold, 0.22f, 22.dp)
-                                    .clickable(enabled = !busy && deal.id !in bought) {
-                                        val a = activity ?: return@clickable
-                                        busy = true
-                                        com.example.ads.AdsManager.rewarded(a, config) { watched ->
-                                            busy = false
-                                            unlocked = deal  // a video that cannot load must not block the deal
-                                        }
-                                    }.padding(12.dp),
+                                    .clickable(enabled = deal.id !in bought) { unlocked = deal }
+                                    .padding(12.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(12.dp)
                             ) {

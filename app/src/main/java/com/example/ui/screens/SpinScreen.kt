@@ -99,14 +99,9 @@ fun SpinScreen(currentUser: UserEntity, onBack: () -> Unit, onOpenPremium: () ->
                         else -> "SPIN"
                     }
                     GlowButton(label, Color(0xFFFF4F9A), canSpin, "spin_button") { doSpin(useToken, false) }
-                    if (waitMs > 0 && !unfinished && !useToken) {
-                        GlowButton("\u25B6 Watch a video for a free spin", Color(0xFF00B8D4), !spinning, "spin_ad_button") {
-                            spinning = true
-                            adGate({ doSpin(false, true) }) {
-                                spinning = false
-                                viewModel.showMessage("No video ad could be shown (ads must be enabled), or a video spin was already used this hour. ${com.example.ads.AdsManager.lastError}")
-                            }
-                        }
+                    val adPlay = rememberAdPlay("spin.free", "Free spin") { doSpin(false, true) }
+                    if (adPlay != null && waitMs > 0 && !unfinished && !useToken) {
+                        GlowButton(adPlay.label, Color(0xFF00B8D4), !spinning, "spin_ad_button") { adPlay.run() }
                     }
                     Text("Spin tokens: $tokens (a token gives a spin without waiting)", color = Color.White.copy(alpha = 0.8f), style = MaterialTheme.typography.bodySmall)
                     Text("One free spin every 24 hours", color = Color.White.copy(alpha = 0.6f), style = MaterialTheme.typography.bodySmall)

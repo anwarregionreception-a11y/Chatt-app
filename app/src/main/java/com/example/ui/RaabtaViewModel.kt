@@ -101,6 +101,7 @@ class RaabtaViewModel(application: Application) : AndroidViewModel(application) 
     val deals = com.example.data.remote.CloudDealService()
     val tttEarn = com.example.data.remote.CloudTttEarnService()
     val wins = com.example.data.remote.CloudWinService()
+    val adGoals = com.example.data.remote.CloudAdGoalService()
     private val accounts = AccountStore(application)
     private val notices = application.getSharedPreferences("notices", Context.MODE_PRIVATE)
     private var syncJob: Job? = null

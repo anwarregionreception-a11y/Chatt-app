@@ -484,11 +484,51 @@ service cloud.firestore {
                 && request.resource.data.claimed == false
                 && getAfter(/databases/$(database)/documents/spinTokens/$(userId)).data.count
                    == get(/databases/$(database)/documents/spinTokens/$(userId)).data.count - 1)
-            // A video ad watched: a spin without waiting (the marker allows one an hour)
+            // Enough video ads watched (the Owner sets how many): a spin without waiting
             || (resource.data.claimed == true
                 && request.resource.data.lastSpin == request.time
                 && request.resource.data.claimed == false
-                && getAfter(/databases/$(database)/documents/spinAds/$(userId)).data.at == request.time));
+                && adTicketUsed(userId, 'spin.free')));
+    }
+
+    // How many video ads a reward needs (set by the Owner), and each user's saved progress.
+    match /adGoals/{key} {
+      allow read: if signedIn();
+      allow write: if isOwner();
+    }
+
+    match /adProgress/{docId} {
+      allow read: if signedIn() && isSelf(resource.data.uid);
+      allow create: if signedIn()
+        && isSelf(request.resource.data.uid)
+        && docId.split('_')[0] == request.resource.data.uid
+        && request.resource.data.keys().hasOnly(['uid', 'count', 'at'])
+        && request.resource.data.count == 1
+        && request.resource.data.at == request.time;
+      allow update: if signedIn()
+        && isSelf(resource.data.uid)
+        && request.resource.data.keys().hasOnly(['uid', 'count', 'at'])
+        && request.resource.data.uid == resource.data.uid
+        && ((request.resource.data.count == resource.data.count + 1
+             && request.resource.data.count <= 1000
+             && request.resource.data.at == request.time
+             && request.time >= resource.data.at + duration.value(20, 's'))
+            // Spent on a reward: the reward's own rule checks the amount
+            || (request.resource.data.count < resource.data.count
+                && request.resource.data.count >= 0
+                && request.resource.data.at == resource.data.at));
+    }
+
+    function adGoalAds(key) {
+      return get(/databases/$(database)/documents/adGoals/$(key)).data.ads;
+    }
+
+    // The saved ads went down by exactly what the Owner asked for this reward, in this write.
+    function adTicketUsed(userId, key) {
+      let p = /databases/$(database)/documents/adProgress/$(userId + '_' + key);
+      return adGoalAds(key) > 0
+        && get(p).data.count >= adGoalAds(key)
+        && getAfter(p).data.count == get(p).data.count - adGoalAds(key);
     }
 
     // Marker of a spin or Premium wheel play bought with a video ad: one an hour per wheel.
@@ -2667,11 +2707,7 @@ service cloud.firestore {
     // The payment that goes with an opening: the price in coins, or one key.
     function vaultPaymentSeen(userId) {
       return (request.resource.data.method == 'ad'
-              && request.resource.data.vaultId.matches('hoop.*')
-              && getAfter(/databases/$(database)/documents/hoopAds/$(userId)).data.at == request.time)
-        || (request.resource.data.method == 'ad'
-              && request.resource.data.vaultId.matches('wheel.*')
-              && getAfter(/databases/$(database)/documents/spinAds/$(userId + '_w')).data.at == request.time)
+              && adTicketUsed(userId, 'vault.' + request.resource.data.vaultId))
         || (request.resource.data.method == 'coins'
               && walletTotal(getAfter(/databases/$(database)/documents/wallets/$(userId)).data)
                  == walletTotal(get(/databases/$(database)/documents/wallets/$(userId)).data)

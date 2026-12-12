@@ -292,6 +292,17 @@ fun VaultScreen(vaultId: String, onBack: () -> Unit) {
                 }
             }
         }
+        item {
+            val adPlay = rememberAdPlay("vault." + vault.id, "Open free") { begin("ad") }
+            if (adPlay != null) {
+                OutlinedButton(
+                    onClick = adPlay.run,
+                    enabled = !opening && (play == null || play.claimed),
+                    modifier = Modifier.fillMaxWidth().height(54.dp),
+                    shape = RoundedCornerShape(16.dp)
+                ) { Text(adPlay.label, style = MaterialTheme.typography.titleMedium) }
+            }
+        }
         if (tokens >= 1L) {
             item {
                 Button(

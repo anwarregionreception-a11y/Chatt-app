@@ -208,6 +208,7 @@ fun ArcadeLobbyScreen(game: String, onBack: () -> Unit, onOpen: (String) -> Unit
     val vaults = rememberLive("arcade_lobby") { viewModel.vaults.observeVaults() }
     val gifts = rememberLive("arcade_lobby_gifts") { viewModel.gifts.observeShop() }.data.orEmpty()
     val shown = vaults.data.orEmpty().filter { it.enabled && it.id.startsWith(game) }.sortedBy { it.id }
+    val goals = rememberLive("arcade_goals") { viewModel.adGoals.observeGoals() }.data.orEmpty()
 
     ListPage(title = Arcade.title(game), onBack = onBack) {
         if (vaults.error != null) item { Text(vaults.error, color = MaterialTheme.colorScheme.error) }
@@ -233,6 +234,17 @@ fun ArcadeLobbyScreen(game: String, onBack: () -> Unit, onOpen: (String) -> Unit
                     }
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         machine.prizes.filter { it.kind != VaultRules.NONE }.forEach { PrizeChip(it, gifts, 38.dp) }
+                    }
+                    val goalAds = goals["vault." + machine.id]?.ads ?: 0L
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(onClick = { onOpen(machine.id) }, modifier = Modifier.weight(1f)) {
+                            Text("\u25B6 Play (${priceText(machine.priceCents)} coin)")
+                        }
+                        if (goalAds > 0L) {
+                            OutlinedButton(onClick = { onOpen(machine.id) }, modifier = Modifier.weight(1f)) {
+                                Text("\uD83D\uDCFA Free ($goalAds ad${if (goalAds > 1) "s" else ""})")
+                            }
+                        }
                     }
                 }
             }
@@ -290,6 +302,19 @@ private fun DelayedResult(won: VaultPlay, gifts: List<Gift>, onDismiss: () -> Un
 }
 
 /** Price, coins and the buttons that every machine shares. */
+@Composable
+private fun rememberVaultAdPlay(machine: VaultInfo, me: String, setBusy: (Boolean) -> Unit): AdPlay? {
+    val vm = LocalAppViewModel.current
+    val scope = rememberCoroutineScope()
+    return rememberAdPlay("vault." + machine.id, "Free play") {
+        setBusy(true)
+        scope.launch {
+            vm.vaults.open(me, machine, "ad").onFailure { vm.showMessage(it.message ?: "Could not start") }
+            setBusy(false)
+        }
+    }
+}
+
 @Composable
 private fun PlayBar(
     machine: VaultInfo,
@@ -526,6 +551,7 @@ fun ClawScreen(id: String, onBack: () -> Unit) {
         }
         item {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                val adPlay = rememberVaultAdPlay(machine, me) { busy = it }
                 PlayBar(
                     machine = machine,
                     coinsText = wallet?.let { "${it.coins}.${"%02d".format(it.cents)}" },
@@ -540,6 +566,8 @@ fun ClawScreen(id: String, onBack: () -> Unit) {
                         }
                     },
                     onAction = { drop() },
+                    freeLabel = adPlay?.label ?: "",
+                    onPlayFree = adPlay?.run,
                     onCollectOther = {
                         busy = true
                         scope.launch {
@@ -759,6 +787,7 @@ fun HoopScreen(id: String, onBack: () -> Unit) {
         }
         item {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                val adPlay = rememberVaultAdPlay(machine, me) { busy = it }
                 PlayBar(
                     machine = machine,
                     coinsText = wallet?.let { "${it.coins}.${"%02d".format(it.cents)}" },
@@ -773,20 +802,8 @@ fun HoopScreen(id: String, onBack: () -> Unit) {
                         }
                     },
                     onAction = { shoot(0f) },
-                    freeLabel = "\uD83D\uDCFA Free play - watch an ad, then play",
-                    onPlayFree = {
-                        busy = true
-                        adGate({
-                            scope.launch {
-                                viewModel.vaults.open(me, machine, "ad")
-                                    .onFailure { viewModel.showMessage(it.message ?: "Could not start") }
-                                busy = false
-                            }
-                        }) {
-                            busy = false
-                            viewModel.showMessage("No video ad could be shown. ${com.example.ads.AdsManager.lastError}")
-                        }
-                    },
+                    freeLabel = adPlay?.label ?: "",
+                    onPlayFree = adPlay?.run,
                     onCollectOther = {
                         busy = true
                         scope.launch {
@@ -972,6 +989,7 @@ fun WheelScreen(id: String, onBack: () -> Unit) {
         }
         item {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                val adPlay = rememberVaultAdPlay(machine, me) { busy = it }
                 PlayBar(
                     machine = machine,
                     coinsText = wallet?.let { "${it.coins}.${"%02d".format(it.cents)}" },
@@ -986,19 +1004,8 @@ fun WheelScreen(id: String, onBack: () -> Unit) {
                         }
                     },
                     onAction = { spin() },
-                    onPlayFree = {
-                        busy = true
-                        adGate({
-                            scope.launch {
-                                viewModel.vaults.open(me, machine, "ad")
-                                    .onFailure { viewModel.showMessage(it.message ?: "Could not start") }
-                                busy = false
-                            }
-                        }) {
-                            busy = false
-                            viewModel.showMessage("No video ad could be shown. ${com.example.ads.AdsManager.lastError}")
-                        }
-                    },
+                    freeLabel = adPlay?.label ?: "",
+                    onPlayFree = adPlay?.run,
                     onCollectOther = {
                         busy = true
                         scope.launch {
