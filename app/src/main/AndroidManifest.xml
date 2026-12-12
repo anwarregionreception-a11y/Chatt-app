@@ -7,6 +7,7 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- Keeps the user in a group room while the app is minimised -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
 
     <application
@@ -40,6 +41,7 @@
         <receiver android:name="com.example.notify.ReminderReceiver" android:exported="false" />
         <service
             android:name="com.example.room.RoomService"
+            android:foregroundServiceType="dataSync"
             android:exported="false"
             android:stopWithTask="false" />
     </application>

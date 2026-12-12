@@ -16,7 +16,7 @@ android {
   defaultConfig {
     applicationId = "com.rabbta.chatapp.v1"
     minSdk = 24
-    targetSdk = 33
+    targetSdk = 34
     // Grows with every GitHub build so a new APK always installs over the old one
     versionCode = (System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1)
     versionName = "1.0.${System.getenv("GITHUB_RUN_NUMBER") ?: "0"}"

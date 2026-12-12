@@ -4,6 +4,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -61,6 +63,11 @@ fun SettingsScreen(onBack: () -> Unit, onOpenProfile: () -> Unit) {
             }
         }
         item {
+            SettingsGroup("About", Galaxy.Purple) {
+                SettingRow("\uD83D\uDCDC", "Privacy Policy", "") { dialog = "privacy" }
+            }
+        }
+        item {
             val appContext = androidx.compose.ui.platform.LocalContext.current.applicationContext
             var notifSound by remember { mutableStateOf(com.example.notify.Notifier.soundOn(appContext)) }
             var msgSound by remember { mutableStateOf(com.example.notify.Notifier.messageSoundOn(appContext)) }
@@ -86,6 +93,21 @@ fun SettingsScreen(onBack: () -> Unit, onOpenProfile: () -> Unit) {
         }
     }
 
+    if (dialog == "privacy") {
+        AlertDialog(
+            onDismissRequest = { dialog = null },
+            title = { Text("Privacy Policy") },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    PRIVACY_POLICY.forEach { (title, body) ->
+                        Text(title, style = MaterialTheme.typography.titleSmall)
+                        Text(body, style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { dialog = null }) { Text("Close") } }
+        )
+    }
     when (dialog) {
         "msg" -> ChoiceDialog("Receive private messages", msgOptions, privacy.msgFrom,
             "Friends: only friends. Public and Everyone: anybody in a group can message you privately.", { dialog = null }) {
