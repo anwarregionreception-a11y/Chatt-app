@@ -2366,7 +2366,7 @@ service cloud.firestore {
                'roll', 'rollSeat', 'sixes', 'status', 'winner', 'winnerUid', 'claimed', 'proxy', 'watchers', 'left',
                'watch', 'at', 'turnAt', 'msg', 'rolls', 'mate', 'claimed2'])
         && d.host == me && d.seats.size() == 4 && d.seats[0] == me && d.names.size() == 4
-        && d.mode in ['quick', 'classic', 'team', 'arrow'] && (d.mode != 'team' || d.max == 4) && d.stake in [0, 1, 5, 10, 15, 20] && d.max in [2, 3, 4]
+        && d.mode in ['quick', 'classic', 'team', 'arrow'] && (d.mode != 'team' || d.max == 4) && d.stake in [0, 1] && d.max in [2, 3, 4]
         && d.tokens == [-1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1]
         && d.turn == 0 && d.dice == 0 && d.roll == 0 && d.rollSeat == 0 && d.sixes == 0
         && d.winner == -1 && d.winnerUid == '' && d.claimed == false && d.rolls == 0 && d.mate == '' && d.claimed2 == false

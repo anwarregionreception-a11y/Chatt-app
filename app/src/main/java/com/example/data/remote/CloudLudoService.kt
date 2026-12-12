@@ -85,7 +85,7 @@ class CloudLudoService {
             require(max in 2..4) { "2 to 4 players" }
             require(mode in listOf(Ludo.QUICK, Ludo.CLASSIC, Ludo.TEAM, Ludo.ARROW)) { "Unknown game type" }
             require(mode != Ludo.TEAM || max == 4) { "Team Up needs 4 players" }
-            require(stake == 0L || stake in listOf(1L, 5L, 10L, 15L, 20L)) { "Stake must be 1, 5, 10, 15 or 20" }
+            require(stake == 0L || stake == 1L) { "The stake is 1 coin" }
             require(stake == 0L || !robotsNow) { "Robots only play for fun" }
             val ref = games().document()
             val seats = MutableList(4) { "x" }

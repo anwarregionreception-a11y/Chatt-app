@@ -143,8 +143,8 @@ private fun LudoLobby(onBack: () -> Unit, onOpen: (String) -> Unit) {
                 Text("Play for", style = MaterialTheme.typography.labelMedium)
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilterChip(stake == 0L, { stake = 0L }, label = { Text("Free") })
-                    listOf(1L, 5L, 10L, 15L, 20L).forEach { c ->
-                        FilterChip(stake == c, { stake = c }, label = { Text("$c coins") })
+                    listOf(1L).forEach { c ->
+                        FilterChip(stake == c, { stake = c }, label = { Text("$c coin") })
                     }
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -161,7 +161,7 @@ private fun LudoLobby(onBack: () -> Unit, onOpen: (String) -> Unit) {
                         Text("Open table for $stake coins")
                     }
                     Text(
-                        "Everyone pays $stake coins. The winner takes all. A player who leaves gives his coins to the others.",
+                        "Everyone pays 1 coin. 1v1: the winner gets 2 coins. Team Up: 4 coins in the pot, each winner gets 2. A player who leaves gives his coin to the others.",
                         style = MaterialTheme.typography.bodySmall
                     )
                 }
