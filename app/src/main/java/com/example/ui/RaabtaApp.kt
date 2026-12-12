@@ -60,7 +60,6 @@ object Routes {
     const val DAILY = "game_daily"
     const val TTT = "game_ttt"
     const val LUDO = "game_ludo"
-    const val LUDO = "game_ludo"
     const val CLAW = "game_claw"
     const val HOOP = "game_hoop"
     const val CLAW_MACHINE = "claw/{machineId}"
