@@ -87,7 +87,7 @@ private fun LudoLobby(onBack: () -> Unit, onOpen: (String) -> Unit) {
         adGate {
             busy = true
             scope.launch {
-                vm.ludo.create(me, myName, mode, stake, max, watch, robots)
+                vm.ludo.create(me, myName, mode, 0L, max, watch, robots)
                     .onSuccess { onOpen(it) }
                     .onFailure { vm.showMessage(it.message ?: "Could not make the table") }
                 busy = false
@@ -143,13 +143,7 @@ private fun LudoLobby(onBack: () -> Unit, onOpen: (String) -> Unit) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf(2, 3, 4).forEach { n -> FilterChip(max == n, { max = n }, enabled = mode != Ludo.TEAM || n == 4, label = { Text("$n") }) }
                 }
-                Text("Play for", style = MaterialTheme.typography.labelMedium)
-                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(stake == 0L, { stake = 0L }, label = { Text("Free") })
-                    listOf(1L).forEach { c ->
-                        FilterChip(stake == c, { stake = c }, label = { Text("$c coin") })
-                    }
-                }
+                // Coin stakes are switched off for now: every table is free. (stake stays 0.)
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("Watch my game (viewers can look, not play)", Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
                     Switch(watch, { watch = it })
