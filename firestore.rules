@@ -2326,15 +2326,13 @@ service cloud.firestore {
     // ludoGames/{id}: one table. Seats hold a User ID, 'bot', '' (open) or 'x' (not used).
     // A stake leaves the wallet when a player sits (wallet rule spending()), the winner collects
     // stake x players once, and a player who leaves a waiting table gets the stake back.
-    function ludoPot(g) { return g.stake * g.paid.size(); }
-
     function ludoCollected(userId) {
       let b = get(/databases/$(database)/documents/ludoGames/$(request.resource.data.lastGroupId)).data;
       let g = getAfter(/databases/$(database)/documents/ludoGames/$(request.resource.data.lastGroupId)).data;
-      return b.status == 'done' && (b.mode == 'team' ? b.stake * 2 : ludoPot(b)) > 0
+      return b.status == 'done' && (b.mode == 'team' ? b.stake * 2 : b.stake * b.paid.size()) > 0
         && ((b.winnerUid == userId && !b.claimed && g.claimed == true)
             || (b.mate != '' && b.mate == userId && !b.claimed2 && g.claimed2 == true))
-        && request.resource.data.coins == resource.data.coins + (b.mode == 'team' ? b.stake * 2 : ludoPot(b))
+        && request.resource.data.coins == resource.data.coins + (b.mode == 'team' ? b.stake * 2 : b.stake * b.paid.size())
         && request.resource.data.authority == resource.data.authority
         && centsUnchanged()
         && request.resource.data.get('lastAdAt', null) == resource.data.get('lastAdAt', null);
