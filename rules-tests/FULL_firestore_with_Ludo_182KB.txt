@@ -1,0 +1,3635 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function isSelf(userId) {
+      return request.auth != null && request.auth.uid == userId;
+    }
+
+    // The single app Owner (Firebase Authentication UID).
+    function isOwner() {
+      return request.auth != null && request.auth.uid == 'AT0ZQHRqVIaSMHP2a8PYfU8MT7A2';
+    }
+
+    // A person can hold several titles at once: `role` is the first, `roles` lists them all.
+    function hasStaffRole(role) {
+      return exists(/databases/$(database)/documents/staff/$(request.auth.uid))
+        && (get(/databases/$(database)/documents/staff/$(request.auth.uid)).data.role == role
+            || role in get(/databases/$(database)/documents/staff/$(request.auth.uid)).data.get('roles', []));
+    }
+
+    // A right given by an Owner-made title (the holder record lists the sum of their rights).
+    function hasRight(right) {
+      return exists(/databases/$(database)/documents/titleHolders/$(request.auth.uid))
+        && right in get(/databases/$(database)/documents/titleHolders/$(request.auth.uid)).data.get('rights', []);
+    }
+
+    function isModeratorLike() {
+      return hasStaffRole('MODERATOR') || hasRight('CHAT_BAN');
+    }
+
+    function isStaffMember(userId) {
+      return exists(/databases/$(database)/documents/staff/$(userId));
+    }
+
+    // Chat ban that is still running. allChat also covers one-to-one messages.
+    function groupBanned() {
+      return exists(/databases/$(database)/documents/bans/$(request.auth.uid))
+        && get(/databases/$(database)/documents/bans/$(request.auth.uid)).data.until > request.time;
+    }
+
+    function fullyBanned() {
+      return groupBanned()
+        && get(/databases/$(database)/documents/bans/$(request.auth.uid)).data.allChat == true;
+    }
+
+    function noLinks(text) {
+      return !text.lower().matches('(?s).*(https?://|www[.]|t[.]me/|wa[.]me/).*');
+    }
+
+    // ---------------------------------------------------------------- Accounts
+
+    // A display name: 2 to 20 characters, English or Russian letters, digits and ` = - _ { } [ ] ^
+    function validName(name) {
+      return name is string
+        && name.matches('^([A-Za-z0-9А-Яа-яЁё`=_^{}-]|[[]|[]]){2,20}$');
+    }
+
+    // The info name is free to change: it stays as it is, or it is a valid new name.
+    function nameAllowed() {
+      return (resource != null && request.resource.data.name == resource.data.name)
+        || validName(request.resource.data.name);
+    }
+
+    // One record per Username change. It costs exactly 1 coin, taken in the same write.
+    match /userIdChanges/{userId} {
+      allow read: if isSelf(userId) || isOwner();
+      allow create, update: if isSelf(userId)
+        && request.resource.data.keys().hasOnly(['userId', 'at'])
+        && request.resource.data.at == request.time
+        && request.resource.data.userId.matches(usernamePattern())
+        && getAfter(/databases/$(database)/documents/wallets/$(userId)).data.coins
+           == get(/databases/$(database)/documents/wallets/$(userId)).data.coins - 1
+        && getAfter(/databases/$(database)/documents/wallets/$(userId)).data.get('cents', 0)
+           == get(/databases/$(database)/documents/wallets/$(userId)).data.get('cents', 0)
+        && getAfter(/databases/$(database)/documents/wallets/$(userId)).data.authority
+           == get(/databases/$(database)/documents/wallets/$(userId)).data.authority;
+    }
+
+    // Username: 3 to 20 English letters (both cases), digits and ` { } [ ] = - _ .
+    function usernamePattern() {
+      return '^([A-Za-z0-9`=_.{}-]|[[]|[]]){3,20}$';
+    }
+
+    function usernameChangePaid(userId) {
+      return existsAfter(/databases/$(database)/documents/userIdChanges/$(userId))
+        && getAfter(/databases/$(database)/documents/userIdChanges/$(userId)).data.at == request.time;
+    }
+
+    // Public profile: signed-in users can find and list each other.
+    match /users/{userId} {
+      allow read: if signedIn();
+      allow create, update: if isSelf(userId)
+        && request.resource.data.keys().hasOnly(
+             ['name', 'nameLower', 'keywords', 'userId', 'country', 'mobile', 'email',
+              'showCoins', 'coins', 'authorityCoins', 'allowRequests', 'createdAt',
+              'bio', 'gender'])
+        && request.resource.data.get('bio', '') is string
+        && request.resource.data.get('bio', '').size() <= 150
+        && noLinks(request.resource.data.get('bio', ''))
+        && request.resource.data.get('gender', '') in ['', 'male', 'female']
+        && request.resource.data.name is string
+        && nameAllowed()
+        && request.resource.data.name.size() >= 1
+        && request.resource.data.name.size() <= 50
+        && request.resource.data.nameLower is string
+        && request.resource.data.nameLower.size() <= 50
+        && request.resource.data.keywords is list
+        && request.resource.data.keywords.size() <= 100
+        && request.resource.data.userId is string
+        && (request.resource.data.userId == ''
+            || get(/databases/$(database)/documents/owned/$(userId)).data.userId
+               == request.resource.data.userId)
+        && request.resource.data.country is string
+        && request.resource.data.country.size() <= 2
+        && request.resource.data.get('mobile', '') is string
+        && request.resource.data.get('mobile', '').size() <= 20
+        && request.resource.data.get('email', '') is string
+        && request.resource.data.get('email', '').size() <= 100
+        && request.resource.data.showCoins is bool
+        && request.resource.data.allowRequests is bool
+        && request.resource.data.createdAt is int
+        // Balances shown to others must match the protected wallet.
+        && request.resource.data.authorityCoins
+           == getAfter(/databases/$(database)/documents/wallets/$(userId)).data.authority
+        && (!('coins' in request.resource.data)
+            || request.resource.data.coins
+               == getAfter(/databases/$(database)/documents/wallets/$(userId)).data.coins);
+    }
+
+    // Private settings, including hidden mobile number and email.
+    match /private/{userId} {
+      allow read, write: if isSelf(userId);
+    }
+
+    // Unique User IDs. Readable before login so that availability and ID login work.
+    match /userids/{id} {
+      allow get: if true;
+      allow create: if signedIn()
+        && id.matches('^([a-z0-9`=_.{}-]|[[]|[]]){3,20}$')
+        && request.resource.data.keys().hasOnly(['uid', 'loginEmail'])
+        && request.resource.data.uid == request.auth.uid
+        && (!('loginEmail' in request.resource.data)
+            || request.resource.data.loginEmail == request.auth.token.email)
+        && (!request.auth.token.email.matches('.*@id[.]rabbta-16040[.]firebaseapp[.]com')
+            || 'loginEmail' in request.resource.data
+            || request.auth.token.email == id + '@id.rabbta-16040.firebaseapp.com')
+        && getAfter(/databases/$(database)/documents/owned/$(request.auth.uid)).data.userId.lower() == id;
+      allow update: if signedIn()
+        && resource.data.uid == request.auth.uid
+        && request.resource.data.keys().hasOnly(['uid', 'loginEmail'])
+        && request.resource.data.uid == request.auth.uid
+        && (!('loginEmail' in request.resource.data)
+            || request.resource.data.loginEmail == request.auth.token.email);
+      allow delete: if isOwner()
+        || (signedIn() && resource.data.uid == request.auth.uid
+            && usernameChangePaid(request.auth.uid)
+            && getAfter(/databases/$(database)/documents/owned/$(request.auth.uid)).data.userId.lower() != id);
+    }
+
+    // One User ID per account, chosen once.
+    match /owned/{userId} {
+      allow read: if isSelf(userId) || isOwner();
+      allow create: if isSelf(userId)
+        && request.resource.data.keys().hasOnly(['userId'])
+        && getAfter(/databases/$(database)/documents/userids/$(request.resource.data.userId.lower())).data.uid
+           == userId;
+      // Changing it costs 1 coin (see userIdChanges).
+      allow update: if isSelf(userId)
+        && request.resource.data.keys().hasOnly(['userId'])
+        && request.resource.data.userId.matches(usernamePattern())
+        && request.resource.data.userId.lower() != resource.data.userId.lower()
+        && getAfter(/databases/$(database)/documents/userids/$(request.resource.data.userId.lower())).data.uid
+           == userId
+        && getAfter(/databases/$(database)/documents/userIdChanges/$(userId)).data.userId
+           == request.resource.data.userId
+        && usernameChangePaid(userId);
+    }
+
+    // Email lookup: exact address only, no listing.
+    match /emails/{email} {
+      allow get: if signedIn();
+      allow create, update: if signedIn()
+        && email == request.auth.token.email.lower()
+        && request.resource.data.keys().hasOnly(['uid'])
+        && request.resource.data.uid == request.auth.uid;
+    }
+
+    // "Last seen" and device records: only the Owner can read them.
+    match /presence/{userId} {
+      // The Owner reads all; a friend reads one record to show the green or gray dot
+      allow list: if isOwner();
+      allow get: if isOwner() || isSelf(userId) || isFriendOf(userId);
+      allow create, update: if isSelf(userId)
+        && request.resource.data.keys().hasOnly(['name', 'deviceId', 'createdAt', 'lastSeen'])
+        && request.resource.data.name is string
+        && request.resource.data.name.size() <= 50
+        && request.resource.data.deviceId is string
+        && request.resource.data.deviceId.size() <= 64
+        && request.resource.data.createdAt is int
+        && request.resource.data.lastSeen == request.time;
+    }
+
+    // Which public group a user is in right now.
+    match /activity/{userId} {
+      allow read: if signedIn();
+      allow delete: if isSelf(userId);
+      allow create, update: if isSelf(userId)
+        && request.resource.data.keys().hasOnly(['groupId', 'groupName', 'at'])
+        && get(/databases/$(database)/documents/groups/$(request.resource.data.groupId)).data.isPublic == true
+        && request.resource.data.groupName
+           == get(/databases/$(database)/documents/groups/$(request.resource.data.groupId)).data.name
+        && request.resource.data.at == request.time;
+    }
+
+    // ---------------------------------------------------------------- Coins
+
+    // Users can only move or spend their coins. New coins come from the Owner,
+    // the daily spin or the hourly ad reward.
+    match /wallets/{userId} {
+      allow read: if isSelf(userId) || isOwner();
+      allow create: if isOwner()
+        || (isSelf(userId)
+            && request.resource.data.keys().hasOnly(['coins', 'authority'])
+            && request.resource.data.coins == 50
+            && request.resource.data.authority == 1);
+      allow update: if isOwner()
+        || (isSelf(userId)
+            && request.resource.data.keys().hasOnly(['coins', 'authority', 'lastGroupId', 'lastAdAt', 'lastPurchase', 'cents'])
+            && request.resource.data.coins is int
+            && request.resource.data.authority is int
+            && request.resource.data.coins >= 0
+            && ((request.resource.data.get('lastPurchase', '') == 'ttt' && (tttStakeDebited(userId) || tttCollected(userId)))
+                || (request.resource.data.get('lastPurchase', '') == 'daily' && dailyCoins(userId))
+                || spending() || cannonCollected(userId) || adReward() || vaultCoinsPaid(userId)
+                || vaultAuthorityWon(userId) || lotteryTicketPaid(userId) || lotteryPrizePaid(userId) || knifeTokenPaid(userId) || knifeCollected(userId)
+                || spinReward(userId) || adsPaid(userId) || dealWalletPaid(userId) || tttWalletClaim(userId)))
+        || referralPaid(userId);
+    }
+
+    // The person who invited a new account gets exactly 1 coin, once: the new account writes
+    // its own referrals record in the same batch (it can only be created once).
+    function referralPaid(userId) {
+      return signedIn() && request.auth.uid != userId
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['coins'])
+        && request.resource.data.coins == resource.data.coins + 1
+        && !exists(/databases/$(database)/documents/referrals/$(request.auth.uid))
+        && existsAfter(/databases/$(database)/documents/referrals/$(request.auth.uid))
+        && getAfter(/databases/$(database)/documents/referrals/$(request.auth.uid)).data.referrer == userId;
+    }
+
+    // 1 coin for every 3rd watched video and for every task. The counters of adStats move by
+    // exactly one in the same write, and a task needs its own "done" record.
+    function adsPaid(userId) {
+      let before = get(/databases/$(database)/documents/adStats/$(userId)).data;
+      let after = getAfter(/databases/$(database)/documents/adStats/$(userId)).data;
+      return request.resource.data.get('lastPurchase', '') == 'ads'
+        && request.resource.data.coins == resource.data.coins + 1
+        && request.resource.data.authority == resource.data.authority
+        && centsUnchanged()
+        && ((after.videos == before.videos + 1 && after.tasks == before.tasks && after.videos % 3 == 0)
+            || (after.tasks == before.tasks + 1 && after.videos == before.videos
+                && !exists(/databases/$(database)/documents/adStats/$(userId)/done/$(after.lastTask))
+                && existsAfter(/databases/$(database)/documents/adStats/$(userId)/done/$(after.lastTask))));
+    }
+
+    match /adsConfig/{id} {
+      allow read: if signedIn();
+      allow write: if isOwner();
+    }
+
+    match /adTasks/{taskId} {
+      allow read: if signedIn();
+      allow write: if isOwner();
+    }
+
+    match /adStats/{userId} {
+      allow read: if isSelf(userId) || isOwner();
+      allow create: if isSelf(userId)
+        && request.resource.data.keys().hasOnly(['videos', 'tasks', 'lastAt'])
+        && request.resource.data.videos == 0
+        && request.resource.data.tasks == 0
+        && request.resource.data.lastAt == request.time;
+      allow update: if isSelf(userId)
+        && request.resource.data.keys().hasOnly(['videos', 'tasks', 'lastAt', 'lastTask'])
+        && request.resource.data.lastAt == request.time
+        && request.time >= resource.data.lastAt + duration.value(20, 's')
+        && ((request.resource.data.videos == resource.data.videos + 1
+             && request.resource.data.tasks == resource.data.tasks)
+            || (request.resource.data.tasks == resource.data.tasks + 1
+                && request.resource.data.videos == resource.data.videos));
+      match /done/{taskId} {
+        allow read: if isSelf(userId) || isOwner();
+        allow create: if isSelf(userId)
+          && request.resource.data.keys().hasOnly(['at'])
+          && request.resource.data.at == request.time
+          && get(/databases/$(database)/documents/adTasks/$(taskId)).data.enabled == true;
+      }
+    }
+
+    // A blocked ID. Only the Owner blocks. A fined ID is unblocked by another person who pays the
+    // fine from their own wallet in the same write.
+    match /blocks/{userId} {
+      allow read: if signedIn();
+      allow create, update: if isOwner();
+      allow delete: if isOwner()
+        || (signedIn() && request.auth.uid != userId
+            && resource.data.permanent == false
+            && resource.data.fine >= 1
+            && getAfter(/databases/$(database)/documents/wallets/$(request.auth.uid)).data.coins
+               == get(/databases/$(database)/documents/wallets/$(request.auth.uid)).data.coins - resource.data.fine);
+    }
+
+    // Gift Shop sections added by the Owner with "+".
+    match /giftSections/{id} {
+      allow read: if signedIn();
+      allow write: if isOwner();
+    }
+
+    // The look of the whole app: themes made by the Owner, and which one is on (read by everybody,
+    // also before login, so that the login screen has the same look).
+    match /themes/{themeId} {
+      allow read: if true;
+      allow write: if isOwner();
+    }
+    match /themeState/{id} {
+      allow read: if true;
+      allow write: if isOwner();
+    }
+
+    match /referrals/{newUid} {
+      allow read: if isSelf(newUid) || isOwner() || resource.data.referrer == request.auth.uid;
+      allow create: if isSelf(newUid)
+        && request.resource.data.keys().hasOnly(['referrer', 'at'])
+        && request.resource.data.referrer is string
+        && request.resource.data.referrer != newUid
+        && request.resource.data.at == request.time
+        && getAfter(/databases/$(database)/documents/wallets/$(request.resource.data.referrer)).data.coins
+           == get(/databases/$(database)/documents/wallets/$(request.resource.data.referrer)).data.coins + 1;
+    }
+
+    // Coins and authority out of a broken Cannon barrel: exactly what the cannon record of the
+    // same write says was paid.
+    function cannonCollected(userId) {
+      return exists(/databases/$(database)/documents/cannon/$(userId))
+        && cannonPayout(userId);
+    }
+
+    function cannonPayout(userId) {
+      let before = get(/databases/$(database)/documents/cannon/$(userId)).data;
+      let after = getAfter(/databases/$(database)/documents/cannon/$(userId)).data;
+      return after.claimed == before.claimed + 1
+        && after.paidCoins + after.paidAuth > 0
+        && request.resource.data.coins == resource.data.coins + after.paidCoins
+        && request.resource.data.authority == resource.data.authority + after.paidAuth
+        && centsUnchanged()
+        && request.resource.data.get('lastAdAt', null) == resource.data.get('lastAdAt', null);
+    }
+
+    // "cents" are hundredths of a coin; only the Crazy Knife game and the Lottery change them.
+    function centsUnchanged() {
+      return request.resource.data.get('cents', 0) == resource.data.get('cents', 0);
+    }
+
+    function walletTotal(data) {
+      return data.coins * 100 + data.get('cents', 0);
+    }
+
+    // The wallet changes by exactly this many hundredths and nothing else of value changes.
+    function knifeMoney(change) {
+      return request.resource.data.get('cents', 0) is int
+        && request.resource.data.get('cents', 0) >= 0
+        && request.resource.data.get('cents', 0) < 100
+        && walletTotal(request.resource.data) == walletTotal(resource.data) + change
+        && request.resource.data.authority == resource.data.authority
+        && request.resource.data.get('lastAdAt', null) == resource.data.get('lastAdAt', null);
+    }
+
+    // 0.50 coin for one more token (same price as KnifeRules.TOKEN_PRICE).
+    function knifeTokenPaid(userId) {
+      return knifeMoney(-50)
+        && getAfter(/databases/$(database)/documents/knife/$(userId)).data.tokens
+           == get(/databases/$(database)/documents/knife/$(userId)).data.tokens + 1;
+    }
+
+    // "Collect": the amount of the passed level, once, and the game ends (KnifeRules.REWARDS).
+    function knifeCollected(userId) {
+      return walletTotal(request.resource.data) > walletTotal(resource.data)
+        && exists(/databases/$(database)/documents/knife/$(userId))
+        && knifePayout(userId);
+    }
+
+    function knifePayout(userId) {
+      let before = get(/databases/$(database)/documents/knife/$(userId)).data;
+      let after = getAfter(/databases/$(database)/documents/knife/$(userId)).data;
+      return before.active == true
+        && after.active == false
+        && before.level >= 1
+        && before.level <= 20
+        && knifeMoney([30, 50, 100, 150, 200, 300, 400, 500, 600, 700,
+                       900, 1100, 1300, 1500, 1700, 1900, 2100, 2300, 2500, 2700][before.level - 1]);
+    }
+
+    // 0.60 coin for a new lottery ticket (LotteryRules.TICKET_PRICE).
+    function lotteryTicketPaid(userId) {
+      return knifeMoney(-60)
+        && getAfter(/databases/$(database)/documents/lottery/$(userId)).data.at == request.time
+        && getAfter(/databases/$(database)/documents/lottery/$(userId)).data.picks.size() == 0;
+    }
+
+    // "Take": the prize of the last right line, once, and the ticket ends.
+    function lotteryPrizePaid(userId) {
+      return walletTotal(request.resource.data) > walletTotal(resource.data)
+        && exists(/databases/$(database)/documents/lottery/$(userId))
+        && lotteryPayout(userId);
+    }
+
+    function lotteryPayout(userId) {
+      let before = get(/databases/$(database)/documents/lottery/$(userId)).data;
+      let after = getAfter(/databases/$(database)/documents/lottery/$(userId)).data;
+      return before.active == true
+        && after.active == false
+        && before.picks.size() >= 1
+        && knifeMoney(lotteryPrize(before.picks.size()));
+    }
+
+    // In hundredths, for 1 to 10 right lines (LotteryRules.PRIZES).
+    function lotteryPrize(lines) {
+      return [100, 200, 400, 800, 1500, 3000, 6000, 12500, 25000, 50000][lines - 1];
+    }
+
+    function spending() {
+      return request.resource.data.coins <= resource.data.coins
+        && centsUnchanged()
+        && request.resource.data.authority >= resource.data.authority
+        && request.resource.data.authority - resource.data.authority
+           <= resource.data.coins - request.resource.data.coins
+        && request.resource.data.get('lastAdAt', null) == resource.data.get('lastAdAt', null);
+    }
+
+    function adReward() {
+      return request.resource.data.coins == resource.data.coins + 1
+        && centsUnchanged()
+        && request.resource.data.authority == resource.data.authority
+        && request.resource.data.lastAdAt == request.time
+        && (!('lastAdAt' in resource.data)
+            || request.time >= resource.data.lastAdAt + duration.value(1, 'h'));
+    }
+
+    // The reward is decided by the server time of the spin, so the phone cannot choose it.
+    // Six wheel slices, clockwise from the top: 3 coins, 1 star, try again, 3 stars,
+    // Crazy Knife token (added in knife/{uid}), 1 coin.
+    function spinReward(userId) {
+      let before = get(/databases/$(database)/documents/spins/$(userId)).data;
+      let after = getAfter(/databases/$(database)/documents/spins/$(userId)).data;
+      let slot = before.lastSpin.toMillis() % 6;
+      return before.claimed == false
+        && after.claimed == true
+        && request.resource.data.coins == resource.data.coins + [3, 0, 0, 0, 0, 1][slot]
+        && request.resource.data.authority == resource.data.authority + [0, 1, 0, 3, 0, 0][slot]
+        && centsUnchanged()
+        && request.resource.data.get('lastAdAt', null) == resource.data.get('lastAdAt', null);
+    }
+
+    match /spins/{userId} {
+      allow read: if isSelf(userId);
+      allow create: if isSelf(userId)
+        && request.resource.data.keys().hasOnly(['lastSpin', 'claimed'])
+        && request.resource.data.lastSpin == request.time
+        && request.resource.data.claimed == false;
+      allow update: if isSelf(userId)
+        && request.resource.data.keys().hasOnly(['lastSpin', 'claimed'])
+        && ((request.time >= resource.data.lastSpin + duration.value(24, 'h')
+             && request.resource.data.lastSpin == request.time
+             && request.resource.data.claimed == false)
+            || (request.resource.data.lastSpin == resource.data.lastSpin
+                && resource.data.claimed == false
+                && request.resource.data.claimed == true)
+            || (resource.data.claimed == true
+                && request.resource.data.lastSpin == request.time
+                && request.resource.data.claimed == false
+                && getAfter(/databases/$(database)/documents/spinTokens/$(userId)).data.count
+                   == get(/databases/$(database)/documents/spinTokens/$(userId)).data.count - 1)
+            // Enough video ads watched (the Owner sets how many): a spin without waiting
+            || (resource.data.claimed == true
+                && request.resource.data.lastSpin == request.time
+                && request.resource.data.claimed == false
+                && adTicketUsed(userId, 'spin.free')));
+    }
+
+    // How many video ads a reward needs (set by the Owner), and each user's saved progress.
+    match /adGoals/{key} {
+      allow read: if signedIn();
+      allow write: if isOwner();
+    }
+
+    match /adProgress/{docId} {
+      allow read: if signedIn() && isSelf(resource.data.uid);
+      allow create: if signedIn()
+        && isSelf(request.resource.data.uid)
+        && docId.split('_')[0] == request.resource.data.uid
+        && request.resource.data.keys().hasOnly(['uid', 'count', 'at'])
+        && request.resource.data.count == 1
+        && request.resource.data.at == request.time;
+      allow update: if signedIn()
+        && isSelf(resource.data.uid)
+        && request.resource.data.keys().hasOnly(['uid', 'count', 'at'])
+        && request.resource.data.uid == resource.data.uid
+        && ((request.resource.data.count == resource.data.count + 1
+             && request.resource.data.count <= 1000
+             && request.resource.data.at == request.time
+             && request.time >= resource.data.at + duration.value(20, 's'))
+            // Spent on a reward: the reward's own rule checks the amount
+            || (request.resource.data.count < resource.data.count
+                && request.resource.data.count >= 0
+                && request.resource.data.at == resource.data.at));
+    }
+
+    function adGoalAds(key) {
+      return get(/databases/$(database)/documents/adGoals/$(key)).data.ads;
+    }
+
+    // The saved ads went down by exactly what the Owner asked for this reward, in this write.
+    function adTicketUsed(userId, key) {
+      let p = /databases/$(database)/documents/adProgress/$(userId + '_' + key);
+      return adGoalAds(key) > 0
+        && get(p).data.count >= adGoalAds(key)
+        && getAfter(p).data.count == get(p).data.count - adGoalAds(key);
+    }
+
+    // Marker of a spin or Premium wheel play bought with a video ad: one an hour per wheel.
+    match /spinAds/{docId} {
+      allow read: if isSelf(docId.split('_')[0]);
+      allow create: if isSelf(docId.split('_')[0])
+        && (docId.split('_').size() == 1 || docId.split('_')[1] == 'w')
+        && request.resource.data.keys().hasOnly(['at'])
+        && request.resource.data.at == request.time;
+      allow update: if isSelf(docId.split('_')[0])
+        && request.resource.data.keys().hasOnly(['at'])
+        && request.resource.data.at == request.time
+        && request.time >= resource.data.at + duration.value(1, 'h');
+    }
+
+    // Latest win of each player per game, shown before a game starts (for show only).
+    match /winFeed/{docId} {
+      function winShape() {
+        return request.resource.data.keys().hasOnly(['uid', 'name', 'game', 'prize', 'cents', 'best', 'at'])
+          && request.resource.data.uid is string
+          && request.resource.data.name is string && request.resource.data.name.size() <= 40
+          && request.resource.data.prize is string && request.resource.data.prize.size() <= 40
+          && request.resource.data.game in ['ttt', 'tttEarn', 'hoop', 'claw', 'wheel', 'ludo']
+          && request.resource.data.cents is int && request.resource.data.cents >= 0
+          && request.resource.data.cents <= 2000000
+          && request.resource.data.at == request.time
+          && docId == request.resource.data.uid + '_' + request.resource.data.game;
+      }
+      allow read: if signedIn();
+      allow create: if isSelf(request.resource.data.uid) && winShape()
+        && request.resource.data.best == request.resource.data.cents;
+      allow update: if isSelf(resource.data.uid) && winShape()
+        && request.resource.data.best == (request.resource.data.cents > resource.data.best
+             ? request.resource.data.cents : resource.data.best);
+    }
+
+    // Marker of a Basketball play bought with a video ad: at most one every 30 seconds.
+    match /hoopAds/{userId} {
+      allow read: if isSelf(userId);
+      allow create: if isSelf(userId)
+        && request.resource.data.keys().hasOnly(['at'])
+        && request.resource.data.at == request.time;
+      allow update: if isSelf(userId)
+        && request.resource.data.keys().hasOnly(['at'])
+        && request.resource.data.at == request.time
+        && request.time >= resource.data.at + duration.value(30, 's');
+    }
+
+    // Spin tokens: a spin without waiting 24 hours. Won as a vault / Claw / Basketball prize,
+    // or given by the Owner. One is used up in the same write that starts the spin.
+    match /spinTokens/{userId} {
+      allow read: if isSelf(userId) || isOwner();
+      allow create: if isOwner()
+        || (isSelf(userId) && request.resource.data.keys().hasOnly(['count']) && request.resource.data.count == 0);
+      allow update: if isOwner()
+        || (isSelf(userId) && request.resource.data.keys().hasOnly(['count'])
+            && (spinTokenWon(userId) || spinTokenUsed(userId)));
+    }
+
+    function spinTokenWon(userId) {
+      let after = getAfter(/databases/$(database)/documents/vaultPlays/$(userId)).data;
+      return existsAfter(/databases/$(database)/documents/vaultPlays/$(userId))
+        && get(/databases/$(database)/documents/vaultPlays/$(userId)).data.claimed == false
+        && after.claimed == true
+        && after.kind == 'spin'
+        && request.resource.data.count == resource.data.count + after.amount;
+    }
+
+    function spinTokenUsed(userId) {
+      return existsAfter(/databases/$(database)/documents/spins/$(userId))
+        && getAfter(/databases/$(database)/documents/spins/$(userId)).data.lastSpin == request.time
+        && getAfter(/databases/$(database)/documents/spins/$(userId)).data.claimed == false
+        && request.resource.data.count == resource.data.count - 1;
+    }
+
+    // ---------------------------------------------------------------- Crazy Knife
+
+    // Tokens and the running game of one user. The game itself runs on the phone, so the rules
+    // can only limit it: one paid (or spin) token per game, one level at a time, one payout.
+    match /knife/{userId} {
+      // Everybody can see everybody's Game Items in Info.
+      allow read: if signedIn();
+      allow create: if isSelf(userId)
+        && request.resource.data.keys().hasOnly(['tokens', 'level', 'active', 'at'])
+        && request.resource.data.tokens == 0
+        && request.resource.data.level == 0
+        && request.resource.data.active == false
+        && request.resource.data.at == request.time;
+      allow update: if isOwner()
+        || (isSelf(userId)
+            && request.resource.data.keys().hasOnly(['tokens', 'level', 'active', 'at'])
+            && request.resource.data.tokens is int
+            && request.resource.data.level is int
+            && request.resource.data.active is bool
+            && (knifeTokenAd(userId) || knifeStarted() || knifeLevelPassed() || knifeEnded() || knifeTokenWonInVault(userId)
+                || knifeTokenBought(userId) || knifeTokenFromCannon(userId) || knifeTokenSpun(userId)));
+    }
+
+    // Knife tokens out of a broken Cannon barrel.
+    function knifeTokenFromCannon(userId) {
+      return knifeSameGame()
+        && request.resource.data.tokens > resource.data.tokens
+        && exists(/databases/$(database)/documents/cannon/$(userId))
+        && getAfter(/databases/$(database)/documents/cannon/$(userId)).data.claimed
+           == get(/databases/$(database)/documents/cannon/$(userId)).data.claimed + 1
+        && request.resource.data.tokens - resource.data.tokens
+           == getAfter(/databases/$(database)/documents/cannon/$(userId)).data.paidKnife;
+    }
+
+    // One token earned with video ads.
+    function knifeTokenAd(userId) {
+      return knifeSameGame()
+        && request.resource.data.tokens == resource.data.tokens + 1
+        && adTicketUsed(userId, 'knife');
+    }
+
+    function knifeSameGame() {
+      return request.resource.data.level == resource.data.level
+        && request.resource.data.active == resource.data.active
+        && request.resource.data.at == resource.data.at;
+    }
+
+    function knifeStarted() {
+      return resource.data.active == false
+        && request.resource.data.active == true
+        && resource.data.tokens >= 1
+        && request.resource.data.tokens == resource.data.tokens - 1
+        && request.resource.data.level == 0
+        && request.resource.data.at == request.time;
+    }
+
+    function knifeLevelPassed() {
+      return resource.data.active == true
+        && request.resource.data.active == true
+        && request.resource.data.tokens == resource.data.tokens
+        && request.resource.data.level == resource.data.level + 1
+        && request.resource.data.level <= 20
+        && request.resource.data.at == request.time
+        && request.time >= resource.data.at + duration.value(1, 's');
+    }
+
+    // Lost, or collected (the wallet rule checks the money).
+    function knifeEnded() {
+      return resource.data.active == true
+        && request.resource.data.active == false
+        && request.resource.data.tokens == resource.data.tokens
+        && request.resource.data.level == resource.data.level
+        && request.resource.data.at == resource.data.at;
+    }
+
+    function knifeTokenBought(userId) {
+      let before = get(/databases/$(database)/documents/wallets/$(userId)).data;
+      let after = getAfter(/databases/$(database)/documents/wallets/$(userId)).data;
+      return knifeSameGame()
+        && request.resource.data.tokens == resource.data.tokens + 1
+        && walletTotal(after) == walletTotal(before) - 50;
+    }
+
+    // Claiming a spin that landed on the token slice.
+    function knifeTokenSpun(userId) {
+      let before = get(/databases/$(database)/documents/spins/$(userId)).data;
+      let after = getAfter(/databases/$(database)/documents/spins/$(userId)).data;
+      return knifeSameGame()
+        && request.resource.data.tokens == resource.data.tokens + 1
+        && before.claimed == false
+        && after.claimed == true
+        && before.lastSpin.toMillis() % 6 == 4;
+    }
+
+    // ---------------------------------------------------------------- Cannon
+
+    // The Owner sets the ball prices and what the barrels hold.
+    match /cannonConfig/{configId} {
+      allow read: if signedIn();
+      allow write: if isOwner();
+    }
+
+    // The draw. A shot is a ticket (cannonRounds/{n}/tickets/{uid}); n is a 1.2-second slot of the
+    // server clock. A ticket is accepted until 0.7 s after its slot has ended. Then one ticket is
+    // drawn (a Green Light ticket first, the earliest press; otherwise a random one) and saved as
+    // cannonRounds/{n}.winner; only that player's shot may be written, once. A Green Light is used
+    // up in the same write as its ticket. The rules check that the drawn player has a ticket, not
+    // that the choice among the tickets was fair or that the press time is true: the phone
+    // computes that.
+    match /cannonRounds/{round} {
+      allow read: if signedIn();
+      allow create: if signedIn() && cannonDrawn(round);
+      allow update: if signedIn() && cannonDrawUsed();
+
+      match /tickets/{userId} {
+        allow read: if signedIn();
+        allow create: if isSelf(userId) && cannonTicket(round, userId);
+      }
+    }
+
+    function cannonTicket(round, userId) {
+      let d = request.resource.data;
+      let into = request.time.toMillis() - int(round) * 1200;
+      let mine = get(/databases/$(database)/documents/cannon/$(userId)).data;
+      let minePath = /databases/$(database)/documents/cannon/$(userId);
+      return d.keys().hasOnly(['ball', 'green', 'pressAt', 'at'])
+        && d.ball in ['gold', 'fire', 'explosive']
+        && d.green is bool
+        && d.pressAt is int
+        && d.pressAt <= request.time.toMillis() + 10000
+        && d.pressAt >= request.time.toMillis() - 60000
+        && d.at == request.time
+        && into >= -1500
+        && into <= 1900
+        && mine[d.ball] >= 1
+        && (!d.green || (mine.green >= 1 && getAfter(minePath).data.green == mine.green - 1));
+    }
+
+    function cannonDrawn(round) {
+      let d = request.resource.data;
+      let into = request.time.toMillis() - int(round) * 1200;
+      let ticket = get(/databases/$(database)/documents/cannonRounds/$(round)/tickets/$(d.winner)).data;
+      return d.keys().hasOnly(['winner', 'ball', 'green', 'used', 'at'])
+        && d.used == false
+        && d.at == request.time
+        && into >= 1900
+        && into < 60000
+        && ticket.ball == d.ball
+        && ticket.green == d.green;
+    }
+
+    function cannonDrawUsed() {
+      return resource.data.winner == request.auth.uid
+        && resource.data.used == false
+        && request.resource.data.used == true
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['used']);
+    }
+
+    // The shot must be the one drawn in round d.rRound, and it uses up the draw.
+    function cannonRoundShot(d) {
+      let path = /databases/$(database)/documents/cannonRounds/$(string(d.rRound));
+      return d.rRound is int
+        && d.rRound > resource.data.get('rRound', 0)
+        && request.time.toMillis() < d.rRound * 1200 + 60000
+        && get(path).data.winner == request.auth.uid
+        && get(path).data.used == false
+        && getAfter(path).data.used == true
+        && get(path).data.ball == d.ball;
+    }
+
+    // A Green Light is used up together with its ticket (the ticket is created in the same write).
+    function cannonGreenSpent(userId) {
+      let d = request.resource.data;
+      let changed = d.diff(resource.data).affectedKeys();
+      let t = /databases/$(database)/documents/cannonRounds/$(string(d.gRound))/tickets/$(userId);
+      return changed.hasAll(['green', 'gRound'])
+        && changed.hasOnly(['green', 'gRound', 'rev'])
+        && d.gRound is int
+        && resource.data.green >= 1
+        && d.green == resource.data.green - 1
+        && !exists(t)
+        && getAfter(t).data.green == true
+        && getAfter(t).data.at == request.time;
+    }
+
+    // One user's cannon: balls and the last shot. The nine numbered barrels are the same for
+    // every player (cannonBoard/main); what a barrel holds follows from its number (cannonMix),
+    // so the phone cannot choose it. The game itself runs on the phone, so the rules cannot see
+    // where a ball was aimed. They limit it: balls are paid for, a shot uses one, one shot wins
+    // only a few barrels, an armored barrel needs its three hits, every reward comes from the
+    // Owner's lists, and a barrel can be won only once: the second player to ask is refused.
+    match /cannon/{userId} {
+      // Everybody can see everybody's Game Items in Info.
+      allow read: if signedIn();
+      allow create: if isSelf(userId) && cannonNew();
+      allow update: if isOwner()
+        || (isSelf(userId)
+            && (cannonAdBought(userId)
+                || (request.resource.data.get('bought', '') == 'daily' && cannonDaily(userId))
+                || (request.resource.data.get('bought', '') == 'vault' && cannonVaultWon(userId))
+                || cannonDealGranted(userId) || cannonBought() || cannonShot() || cannonGreenSpent(userId) || cannonCracked() || cannonBroken() || cannonSilverBroken()));
+    }
+
+    // A Cannon ball won as a vault / Claw / Basketball prize: the verified amount, added once.
+    function cannonVaultWon(userId) {
+      let changed = request.resource.data.diff(resource.data).affectedKeys();
+      let after = getAfter(/databases/$(database)/documents/vaultPlays/$(userId)).data;
+      return existsAfter(/databases/$(database)/documents/vaultPlays/$(userId))
+        && get(/databases/$(database)/documents/vaultPlays/$(userId)).data.claimed == false
+        && after.claimed == true
+        && after.kind in ['gold', 'fire', 'explosive', 'green']
+        && changed.hasOnly([after.kind, 'bought'])
+        && request.resource.data[after.kind] == resource.data[after.kind] + after.amount;
+    }
+
+    function cannonNew() {
+      let d = request.resource.data;
+      return d.keys().hasOnly(['gold', 'fire', 'explosive', 'green', 'buys', 'shots', 'claimed', 'qty',
+               'left', 'silverLeft', 'spShot', 'taken', 'paidCoins', 'paidAuth', 'paidKnife',
+               'rev', 'ball', 'bought', 'gift', 'giftItem', 'at'])
+        && [d.gold, d.fire, d.explosive, d.green, d.buys, d.shots, d.claimed, d.qty]
+           == [0, 0, 0, 0, 0, 0, 0, 0]
+        && [d.left, d.silverLeft, d.spShot, d.taken, d.paidCoins, d.paidAuth, d.paidKnife, d.rev]
+           == [0, 0, 0, 0, 0, 0, 0, 0]
+        && [d.ball, d.bought, d.gift, d.giftItem] == ['', '', '', '']
+        && d.at == request.time;
+    }
+
+    // The barrels everybody shoots at. Created once; afterwards only a claim or a crack in the
+    // same write as the player's own record (checked there) changes the barrels, or the places
+    // they stand at.
+    match /cannonBoard/{boardId} {
+      allow read: if signedIn();
+      allow create: if signedIn() && boardId == 'main' && cannonBoardNew();
+      allow update: if boardId == 'main'
+        && (isOwner() || cannonBoardArranged() || cannonBoardWon() || cannonBoardCracked());
+    }
+
+    function cannonBoardNew() {
+      let d = request.resource.data;
+      return d.keys().hasOnly(['alive', 'next', 'sp', 'spHits', 'layout', 'born', 'rev'])
+        && d.alive == [1, 2, 3, 4, 5, 6, 7, 8, 9]
+        && d.next == 10
+        && d.sp == 7
+        && d.spHits == 0
+        && d.layout is list
+        && d.layout.size() == 10
+        && d.born == request.time
+        && d.rev == 0;
+    }
+
+    // Where the barrels stand on the screen.
+    function cannonBoardArranged() {
+      return signedIn()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['layout'])
+        && request.resource.data.layout is list
+        && request.resource.data.layout.size() == 10;
+    }
+
+    function cannonMine() {
+      return /databases/$(database)/documents/cannon/$(request.auth.uid);
+    }
+
+    // A barrel is won: the player's own record of the same write says so (cannonBroken checks
+    // the details of the new board).
+    function cannonBoardWon() {
+      return signedIn()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['alive', 'next', 'sp', 'spHits', 'rev'])
+        && request.resource.data.rev == resource.data.rev + 1
+        && exists(cannonMine())
+        && getAfter(cannonMine()).data.claimed == get(cannonMine()).data.claimed + 1
+        && getAfter(cannonMine()).data.taken in resource.data.alive;
+    }
+
+    // A crack in the armored barrel: the player's own record says the same.
+    function cannonBoardCracked() {
+      return signedIn()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['spHits', 'rev'])
+        && request.resource.data.rev == resource.data.rev + 1
+        && exists(cannonMine())
+        && getAfter(cannonMine()).data.spShot != get(cannonMine()).data.spShot
+        && getAfter(cannonMine()).data.spShot == getAfter(cannonMine()).data.shots;
+    }
+
+    // Up to 1000 balls (or Green Lights) at the Owner's price, paid in the same write.
+    // One ball or Green Light earned with video ads.
+    function cannonAdBought(userId) {
+      let b = request.resource.data.get('bought', '');
+      let ball = b.replace('ad_', '');
+      let changed = request.resource.data.diff(resource.data).affectedKeys();
+      return b.matches('ad_(gold|fire|explosive|green)')
+        && changed.hasOnly([ball, 'bought', 'qty', 'buys', 'rev'])
+        && request.resource.data.qty == 1
+        && request.resource.data.buys == resource.data.buys + 1
+        && request.resource.data[ball] == resource.data[ball] + 1
+        && adTicketUsed(userId, 'item.' + ball);
+    }
+
+    function cannonBought() {
+      let changed = request.resource.data.diff(resource.data).affectedKeys();
+      return changed.hasAll(['buys'])
+        && request.resource.data.bought in ['gold', 'fire', 'explosive', 'green']
+        && changed.hasOnly(['bought', 'qty', 'buys', 'rev', request.resource.data.bought])
+        && request.resource.data.qty is int
+        && request.resource.data.qty >= 1
+        && request.resource.data.qty <= 1000
+        && request.resource.data.buys == resource.data.buys + 1
+        && request.resource.data[request.resource.data.bought]
+           == resource.data[request.resource.data.bought] + request.resource.data.qty
+        && cannonPaidFor(get(/databases/$(database)/documents/cannonConfig/main).data
+             .price[request.resource.data.bought]);
+    }
+
+    function cannonPaidFor(price) {
+      return price is int
+        && price > 0
+        && paidFor('cannon/' + string(request.resource.data.buys), price * request.resource.data.qty);
+    }
+
+    // One ball leaves the stock and the shot opens (the drawn shot of its round).
+    function cannonShot() {
+      let d = request.resource.data;
+      let changed = d.diff(resource.data).affectedKeys();
+      return changed.hasAll(['shots'])
+        && changed.hasOnly(['gold', 'fire', 'explosive', 'ball', 'left', 'silverLeft',
+             'shots', 'at', 'rev', 'rRound'])
+        && d.ball in ['gold', 'fire', 'explosive']
+        && d.gold == resource.data.gold - (d.ball == 'gold' ? 1 : 0)
+        && d.fire == resource.data.fire - (d.ball == 'fire' ? 1 : 0)
+        && d.explosive == resource.data.explosive - (d.ball == 'explosive' ? 1 : 0)
+        && d[d.ball] >= 0
+        && d.shots == resource.data.shots + 1
+        && d.left == (d.ball == 'explosive' ? 9 : 4)
+        && d.silverLeft == 1
+        && d.at == request.time
+        && request.time >= resource.data.at + duration.value(500, 'ms')
+        && cannonRoundShot(d);
+    }
+
+    // The same formula as CannonRules.mix: a number from 0 to 996.
+    function cannonMix(born, serial, salt) {
+      let k = (born.toMillis() % 999983) + serial * 7919;
+      return ((((k * salt) % 999983) * ((k + salt) % 65521)) % 997);
+    }
+
+    function cannonKind(born, serial) {
+      return (cannonMix(born, serial, 20011) % 100) < 65 ? 'armored' : 'goldArmored';
+    }
+
+    // Gold cracks the Armored barrel and Fire the Gold Armored one.
+    function cannonCracks(ball, kind) {
+      return (ball == 'gold' && kind == 'armored') || (ball == 'fire' && kind == 'goldArmored');
+    }
+
+    // One crack in the armored barrel, at most one for each shot of a player and two in all.
+    function cannonCracked() {
+      let d = request.resource.data;
+      let changed = d.diff(resource.data).affectedKeys();
+      let b0 = get(/databases/$(database)/documents/cannonBoard/main).data;
+      let b1 = getAfter(/databases/$(database)/documents/cannonBoard/main).data;
+      return changed.hasAll(['spShot', 'left'])
+        && changed.hasOnly(['spShot', 'left', 'rev'])
+        && b0.sp > 0
+        && cannonCracks(resource.data.ball, cannonKind(b0.born, b0.sp))
+        && d.spShot == resource.data.shots
+        && resource.data.spShot != resource.data.shots
+        && b1.spHits == b0.spHits + 1
+        && b1.spHits <= 2
+        && d.left == resource.data.left - 1
+        && d.left >= 0;
+    }
+
+    // One barrel breaks: a new one takes its place and its reward is given.
+    function cannonBroken() {
+      let d = request.resource.data;
+      let changed = d.diff(resource.data).affectedKeys();
+      let b0 = get(/databases/$(database)/documents/cannonBoard/main).data;
+      let b1 = getAfter(/databases/$(database)/documents/cannonBoard/main).data;
+      return changed.hasAll(['claimed', 'left'])
+        && changed.hasOnly(['taken', 'left', 'claimed', 'paidCoins',
+             'paidAuth', 'paidKnife', 'gift', 'giftItem', 'gold', 'fire', 'explosive', 'green', 'rev'])
+        && d.claimed == resource.data.claimed + 1
+        && d.left == resource.data.left - 1
+        && d.left >= 0
+        && cannonReplaced(d.taken, b0, b1)
+        && cannonArmoredNext(d.taken, b0, b1)
+        && (d.taken != b0.sp || cannonArmoredOpens(cannonKind(b0.born, d.taken), b0))
+        && cannonPays(cannonEntry(
+             d.taken == b0.sp ? cannonKind(b0.born, d.taken) : 'barrel', d.taken, b0.born));
+    }
+
+    function cannonReplaced(taken, b0, b1) {
+      let alive = b1.alive;
+      return taken in b0.alive
+        && alive.size() == 9
+        && alive.toSet().size() == 9
+        && !(taken in alive)
+        && alive.hasOnly(b0.alive.concat([b0.next]))
+        && b1.next == b0.next + 1;
+    }
+
+    // Only one armored barrel at a time; a new one may arrive when there is none.
+    function cannonArmoredNext(taken, b0, b1) {
+      let kept = taken == b0.sp ? 0 : b0.sp;
+      let fresh = b0.next;
+      return b1.sp == ((kept == 0 && (cannonMix(b0.born, fresh, 10007) % 100) < 20) ? fresh : kept)
+        && b1.spHits == (taken == b0.sp ? 0 : b0.spHits);
+    }
+
+    // Explosive always, Fire for the Armored one, otherwise the third cracking hit.
+    function cannonArmoredOpens(kind, b0) {
+      return resource.data.ball == 'explosive'
+        || (resource.data.ball == 'fire' && kind == 'armored')
+        || (cannonCracks(resource.data.ball, kind)
+            && b0.spHits == 2
+            && resource.data.spShot != resource.data.shots);
+    }
+
+    function cannonEntry(which, serial, born) {
+      let entries = get(/databases/$(database)/documents/cannonConfig/main).data[which];
+      return entries[cannonMix(born, serial, 30011) % entries.size()];
+    }
+
+    function cannonStar(id) {
+      return {'outline': 1, 'orange': 5, 'lightgold': 25, 'silver': 75, 'darkgold': 375}[id];
+    }
+
+    // Authority Stars count double with a Fire ball and triple with an Explosive ball.
+    function cannonStarTimes() {
+      return resource.data.ball == 'explosive' ? 3 : (resource.data.ball == 'fire' ? 2 : 1);
+    }
+
+    function cannonGets(prize, item) {
+      return request.resource.data[item]
+        == resource.data[item] + ((prize.t == 'item' && prize.id == item) ? prize.n : 0);
+    }
+
+    // What the record says was given is exactly the reward of this barrel.
+    function cannonPays(prize) {
+      let d = request.resource.data;
+      return d.paidCoins == (prize.t == 'coin' ? prize.n : 0)
+        && d.paidAuth == (prize.t == 'star' ? cannonStar(prize.id) * cannonStarTimes() : 0)
+        && d.paidKnife == ((prize.t == 'item' && prize.id == 'knife') ? prize.n : 0)
+        && cannonGets(prize, 'gold')
+        && cannonGets(prize, 'fire')
+        && cannonGets(prize, 'explosive')
+        && cannonGets(prize, 'green')
+        && (prize.t == 'gift'
+            ? (d.gift != resource.data.gift && d.giftItem == prize.id)
+            : (d.gift == resource.data.gift && d.giftItem == resource.data.giftItem));
+    }
+
+    // The Silver Star (75 authority): once for each shot.
+    function cannonSilverBroken() {
+      let d = request.resource.data;
+      let changed = d.diff(resource.data).affectedKeys();
+      return changed.hasAll(['claimed', 'silverLeft'])
+        && changed.hasOnly(['taken', 'silverLeft', 'claimed', 'paidCoins', 'paidAuth', 'paidKnife', 'rev'])
+        && d.taken == -1
+        && resource.data.silverLeft == 1
+        && d.silverLeft == 0
+        && d.claimed == resource.data.claimed + 1
+        && d.paidAuth == 75 * cannonStarTimes()
+        && d.paidCoins == 0
+        && d.paidKnife == 0;
+    }
+
+    // ---------------------------------------------------------------- Lottery
+
+    // The newest ticket of one user: the chosen sides ('L' or 'R') from the bottom line up.
+    // The winning side of a line is decided by the server time at which the choice was saved,
+    // so the phone cannot know it before choosing. A wrong choice allows nothing further.
+    match /lottery/{userId} {
+      allow read: if isSelf(userId) || isOwner();
+      allow create: if isSelf(userId)
+        && lotteryShape()
+        && request.resource.data.ticket == 1
+        && lotteryNewTicket(userId);
+      allow update: if isSelf(userId)
+        && lotteryShape()
+        && ((request.resource.data.ticket == resource.data.ticket + 1 && lotteryNewTicket(userId))
+            || lotteryChosen(userId)
+            || lotteryClosed(userId));
+    }
+
+    function lotteryShape() {
+      return request.resource.data.keys().hasOnly(['ticket', 'picks', 'active', 'at', 'past'])
+        && request.resource.data.ticket is int
+        && request.resource.data.picks is list
+        && request.resource.data.active is bool
+        && request.resource.data.past is list
+        && request.resource.data.past.size() <= 20;
+    }
+
+    function lotteryNewTicket(userId) {
+      let before = get(/databases/$(database)/documents/wallets/$(userId)).data;
+      let after = getAfter(/databases/$(database)/documents/wallets/$(userId)).data;
+      return request.resource.data.picks.size() == 0
+        && request.resource.data.active == true
+        && request.resource.data.at == request.time
+        && (walletTotal(after) == walletTotal(before) - 60 || adTicketUsed(userId, 'lottery'));
+    }
+
+    // The saved ticket is still in play: no choice yet, or the last one was right
+    // (LotteryRules.winningSide). Never judged in the same write that saved the choice.
+    function lotteryAlive(userId) {
+      return resource.data.active == true
+        && resource.data.at < request.time
+        && (resource.data.picks.size() == 0 || lotteryLastRight(userId, resource.data));
+    }
+
+    function lotteryLastRight(userId, ticket) {
+      let key = userId + ':' + string(ticket.ticket) + ':' + string(ticket.picks.size()) + ':'
+        + string(ticket.at.toMillis());
+      return hashing.md5(key).toHexString().matches('[02468aceACE].*')
+        == (ticket.picks[ticket.picks.size() - 1] == 'L');
+    }
+
+    // One more line, after a right one.
+    function lotteryChosen(userId) {
+      let done = resource.data.picks.size();
+      return lotteryAlive(userId)
+        && done < 10
+        && request.resource.data.ticket == resource.data.ticket
+        && request.resource.data.active == true
+        && request.resource.data.past == resource.data.past
+        && request.resource.data.at == request.time
+        && request.resource.data.picks.size() == done + 1
+        && request.resource.data.picks[done] in ['L', 'R']
+        && request.resource.data.picks == resource.data.picks.concat([request.resource.data.picks[done]]);
+    }
+
+    // The prize is taken (the wallet rule checks the money).
+    function lotteryClosed(userId) {
+      return lotteryAlive(userId)
+        && resource.data.picks.size() >= 1
+        && request.resource.data.active == false
+        && request.resource.data.ticket == resource.data.ticket
+        && request.resource.data.picks == resource.data.picks
+        && request.resource.data.at == resource.data.at
+        && request.resource.data.past == resource.data.past;
+    }
+
+    // The last winners, one record for each prize taken.
+    match /lotteryWins/{winId} {
+      allow read: if signedIn();
+      allow create: if signedIn() && lotteryWinRecord(winId);
+      allow delete: if isOwner();
+    }
+
+    function lotteryWinRecord(winId) {
+      let before = get(/databases/$(database)/documents/lottery/$(request.auth.uid)).data;
+      let after = getAfter(/databases/$(database)/documents/lottery/$(request.auth.uid)).data;
+      let money = walletTotal(getAfter(/databases/$(database)/documents/wallets/$(request.auth.uid)).data)
+        - walletTotal(get(/databases/$(database)/documents/wallets/$(request.auth.uid)).data);
+      return request.resource.data.keys().hasOnly(['uid', 'name', 'amount', 'at'])
+        && request.resource.data.uid == request.auth.uid
+        && winId == request.auth.uid + '_' + string(before.ticket)
+        && before.active == true
+        && after.active == false
+        && request.resource.data.amount == money
+        && money > 0
+        && request.resource.data.name
+           == get(/databases/$(database)/documents/users/$(request.auth.uid)).data.name
+        && request.resource.data.at == request.time;
+    }
+
+    // Payment methods are added by the Owner.
+    match /paymentMethods/{methodId} {
+      allow read: if signedIn();
+      allow write: if isOwner();
+    }
+
+    // Top-up requests. Only the Owner can approve them.
+    match /topups/{orderId} {
+      allow read: if isOwner() || (signedIn() && resource.data.uid == request.auth.uid);
+      allow create: if signedIn()
+        && request.resource.data.keys().hasOnly(
+             ['uid', 'name', 'method', 'coins', 'amountPkr', 'reference', 'status', 'createdAt'])
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.name is string
+        && request.resource.data.name.size() <= 50
+        && request.resource.data.method is string
+        && request.resource.data.method.size() <= 60
+        && request.resource.data.coins is int
+        && request.resource.data.coins > 0
+        && request.resource.data.coins <= 1000000000
+        && request.resource.data.amountPkr == request.resource.data.coins * 50
+        && request.resource.data.reference is string
+        && request.resource.data.reference.size() >= 1
+        && request.resource.data.reference.size() <= 100
+        && request.resource.data.status == 'PENDING'
+        && request.resource.data.createdAt == request.time;
+      allow update, delete: if isOwner();
+    }
+
+    match /buyers/{userId} {
+      allow read: if signedIn();
+      allow write: if isOwner();
+    }
+
+    // ---------------------------------------------------------------- Chat
+
+    // One document per pair of users.
+    match /friendships/{pairId} {
+      allow read: if signedIn() && request.auth.uid in resource.data.members;
+      allow create: if signedIn()
+        && request.resource.data.keys().hasOnly(['members', 'requestedBy', 'status', 'names', 'createdAt'])
+        && request.resource.data.members is list
+        && request.resource.data.members.size() == 2
+        && request.resource.data.members[0] != request.resource.data.members[1]
+        && pairId == request.resource.data.members[0] + '_' + request.resource.data.members[1]
+        && request.auth.uid in request.resource.data.members
+        && request.resource.data.requestedBy == request.auth.uid
+        && request.resource.data.names[request.auth.uid]
+           == get(/databases/$(database)/documents/users/$(request.auth.uid)).data.name
+        && ((request.resource.data.status == 'PENDING'
+             && acceptsRequests(request.resource.data.members[0])
+             && acceptsRequests(request.resource.data.members[1]))
+            // Staff can be contacted directly.
+            || (request.resource.data.status == 'ACCEPTED'
+                && involvesStaff(request.resource.data.members)));
+      // The receiver accepts a request. A staff contact can be opened by either side.
+      allow update: if signedIn()
+        && request.auth.uid in resource.data.members
+        && resource.data.status == 'PENDING'
+        && request.resource.data.status == 'ACCEPTED'
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status'])
+        && (request.auth.uid != resource.data.requestedBy
+            || involvesStaff(resource.data.members));
+      allow delete: if signedIn() && request.auth.uid in resource.data.members;
+    }
+
+    function acceptsRequests(userId) {
+      return userId == request.auth.uid
+        || get(/databases/$(database)/documents/users/$(userId)).data.get('allowRequests', true) == true;
+    }
+
+    // True when the other person of the pair is a staff member.
+    function involvesStaff(members) {
+      return (members[0] != request.auth.uid && isStaffMember(members[0]))
+        || (members[1] != request.auth.uid && isStaffMember(members[1]));
+    }
+
+    // Messages wait here until the receiver's phone has saved them.
+    match /inbox/{userId}/messages/{messageId} {
+      allow read, delete: if isSelf(userId);
+      allow create: if signedIn()
+        && request.auth.uid != userId
+        && request.resource.data.keys().hasOnly(['senderId', 'pairId', 'text', 'sentAt'])
+        && request.resource.data.senderId == request.auth.uid
+        && request.resource.data.text is string
+        && request.resource.data.text.size() >= 1
+        && request.resource.data.text.size() <= 2000
+        && noLinks(request.resource.data.text)
+        && request.resource.data.sentAt is int
+        && !fullyBanned()
+        && isFriendPair(request.resource.data.pairId, request.auth.uid, userId);
+    }
+
+    function isFriendPair(pairId, sender, receiver) {
+      let pair = get(/databases/$(database)/documents/friendships/$(pairId)).data;
+      return pair.status == 'ACCEPTED' && sender in pair.members && receiver in pair.members;
+    }
+
+    // ---------------------------------------------------------------- Groups
+
+    match /groups/{groupId} {
+      allow read: if signedIn();
+      allow create: if signedIn()
+        && request.resource.data.keys().hasOnly(
+             ['name', 'description', 'isPublic', 'ownerUid', 'ownerName', 'memberCount',
+              'lastMember', 'createdAt'])
+        && request.resource.data.name is string
+        && request.resource.data.name.size() >= 1
+        && request.resource.data.name.size() <= 40
+        && request.resource.data.description is string
+        && request.resource.data.description.size() <= 200
+        && request.resource.data.isPublic is bool
+        && request.resource.data.ownerUid == request.auth.uid
+        && request.resource.data.ownerName is string
+        && request.resource.data.ownerName.size() <= 50
+        && request.resource.data.memberCount == 1
+        && request.resource.data.lastMember == request.auth.uid
+        && request.resource.data.createdAt == request.time
+        && existsAfter(/databases/$(database)/documents/groups/$(groupId)/members/$(request.auth.uid))
+        // Costs 200 coins (free for the app Owner).
+        && (isOwner() || paidForGroup(groupId));
+      // Only the member counter changes, together with one member record.
+      allow update: if signedIn()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['memberCount', 'lastMember'])
+        && ((request.resource.data.memberCount == resource.data.memberCount + 1
+             && !exists(/databases/$(database)/documents/groups/$(groupId)/members/$(request.resource.data.lastMember))
+             && existsAfter(/databases/$(database)/documents/groups/$(groupId)/members/$(request.resource.data.lastMember)))
+            || (request.resource.data.memberCount == resource.data.memberCount - 1
+             && exists(/databases/$(database)/documents/groups/$(groupId)/members/$(request.resource.data.lastMember))
+             && !existsAfter(/databases/$(database)/documents/groups/$(groupId)/members/$(request.resource.data.lastMember))));
+      allow delete: if isOwner();
+
+      // Favourite counter: moves by one, together with one favourite record.
+      allow update: if signedIn()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['favoriteCount'])
+        && ((request.resource.data.favoriteCount == resource.data.get('favoriteCount', 0) + 1
+             && !exists(/databases/$(database)/documents/groups/$(groupId)/favorites/$(request.auth.uid))
+             && existsAfter(/databases/$(database)/documents/groups/$(groupId)/favorites/$(request.auth.uid)))
+            || (request.resource.data.favoriteCount == resource.data.get('favoriteCount', 0) - 1
+                && request.resource.data.favoriteCount >= 0
+                && exists(/databases/$(database)/documents/groups/$(groupId)/favorites/$(request.auth.uid))
+                && !existsAfter(/databases/$(database)/documents/groups/$(groupId)/favorites/$(request.auth.uid))));
+
+      // Group owner (or app Owner): name, description, weather and active background.
+      allow update: if signedIn()
+        && (isOwner() || resource.data.ownerUid == request.auth.uid)
+        && request.resource.data.diff(resource.data).affectedKeys()
+             .hasOnly(['name', 'description', 'weather', 'bgId', 'bgPid', 'bgUntil', 'onlineView'])
+        && request.resource.data.get('onlineView', 'public') in ['public', 'supervisor', 'off']
+        && request.resource.data.name is string
+        && request.resource.data.name.size() >= 1
+        && request.resource.data.name.size() <= 40
+        && request.resource.data.description is string
+        && request.resource.data.description.size() <= 200
+        && request.resource.data.get('weather', 'simple') in ['simple', 'snow', 'rain']
+        && (request.resource.data.get('bgPid', '') == ''
+            || (exists(/databases/$(database)/documents/groups/$(groupId)/purchases/$(request.resource.data.bgPid))
+                && get(/databases/$(database)/documents/groups/$(groupId)/purchases/$(request.resource.data.bgPid)).data.bgId
+                   == request.resource.data.bgId
+                && get(/databases/$(database)/documents/groups/$(groupId)/purchases/$(request.resource.data.bgPid)).data.boughtAt
+                   + duration.value(get(/databases/$(database)/documents/groups/$(groupId)/purchases/$(request.resource.data.bgPid)).data.days, 'd')
+                   == request.resource.data.bgUntil));
+
+      // Group fund: it grows only together with a donation that was paid from a wallet.
+      allow update: if signedIn()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['fund', 'lastDonation'])
+        && !exists(/databases/$(database)/documents/groups/$(groupId)/donations/$(request.resource.data.lastDonation))
+        && getAfter(/databases/$(database)/documents/groups/$(groupId)/donations/$(request.resource.data.lastDonation)).data.uid
+           == request.auth.uid
+        && request.resource.data.fund
+           == resource.data.get('fund', 0)
+              + getAfter(/databases/$(database)/documents/groups/$(groupId)/donations/$(request.resource.data.lastDonation)).data.coins;
+
+      // It shrinks only when the group owner buys a background with it.
+      allow update: if signedIn()
+        && resource.data.ownerUid == request.auth.uid
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['fund', 'lastFundUse'])
+        && !exists(/databases/$(database)/documents/groups/$(groupId)/purchases/$(request.resource.data.lastFundUse))
+        && getAfter(/databases/$(database)/documents/groups/$(groupId)/purchases/$(request.resource.data.lastFundUse)).data.fromFund
+           == true
+        && request.resource.data.fund >= 0
+        && request.resource.data.fund
+           == resource.data.get('fund', 0)
+              - getAfter(/databases/$(database)/documents/groups/$(groupId)/purchases/$(request.resource.data.lastFundUse)).data.price;
+
+      // The group owner shows or hides who donated.
+      allow update: if signedIn()
+        && resource.data.ownerUid == request.auth.uid
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['fundPublic'])
+        && request.resource.data.fundPublic is bool;
+
+      // Who added coins to the fund, how many and when.
+      match /donations/{donationId} {
+        allow read: if signedIn()
+          && (isOwner() || managesGroup(groupId)
+              || get(/databases/$(database)/documents/groups/$(groupId)).data.get('fundPublic', false) == true);
+        allow create: if signedIn()
+          && request.resource.data.keys().hasOnly(['uid', 'name', 'coins', 'at'])
+          && request.resource.data.uid == request.auth.uid
+          && request.resource.data.name
+             == get(/databases/$(database)/documents/users/$(request.auth.uid)).data.name
+          && request.resource.data.coins is int
+          && request.resource.data.coins > 0
+          && request.resource.data.at == request.time
+          && getAfter(/databases/$(database)/documents/groups/$(groupId)).data.lastDonation == donationId
+          && getAfter(/databases/$(database)/documents/groups/$(groupId)).data.fund
+             == get(/databases/$(database)/documents/groups/$(groupId)).data.get('fund', 0)
+                + request.resource.data.coins
+          && paidFor('fund/' + groupId + '/' + donationId, request.resource.data.coins);
+      }
+
+      // One record per user who made the group a favourite.
+      match /favorites/{favUid} {
+        allow read: if signedIn();
+        allow create: if isSelf(favUid)
+          && request.resource.data.keys().hasOnly(['createdAt'])
+          && request.resource.data.createdAt == request.time
+          && getAfter(/databases/$(database)/documents/groups/$(groupId)).data.get('favoriteCount', 0)
+             == get(/databases/$(database)/documents/groups/$(groupId)).data.get('favoriteCount', 0) + 1;
+        allow delete: if isSelf(favUid)
+          && getAfter(/databases/$(database)/documents/groups/$(groupId)).data.get('favoriteCount', 0)
+             == get(/databases/$(database)/documents/groups/$(groupId)).data.get('favoriteCount', 0) - 1;
+      }
+
+      // Background purchases of this group. Coins are taken in the same write, from the
+      // buyer's wallet or (group owner only) from the group fund.
+      match /purchases/{purchaseId} {
+        allow read: if signedIn() && (isOwner() || managesGroup(groupId));
+        allow create: if signedIn()
+          && (isOwner() || managesGroup(groupId))
+          && request.resource.data.keys()
+             .hasOnly(['bgId', 'bgName', 'userId', 'price', 'days', 'boughtAt', 'fromFund'])
+          && request.resource.data.userId == request.auth.uid
+          && request.resource.data.boughtAt == request.time
+          && request.resource.data.bgName is string
+          && request.resource.data.bgName.size() <= 40
+          && get(/databases/$(database)/documents/backgrounds/$(request.resource.data.bgId)).data.enabled == true
+          && ((request.resource.data.price
+               == get(/databases/$(database)/documents/backgrounds/$(request.resource.data.bgId)).data.price
+               && request.resource.data.days
+               == get(/databases/$(database)/documents/backgrounds/$(request.resource.data.bgId)).data.days
+               && ((!('fromFund' in request.resource.data)
+                    && paidFor('bg/' + groupId + '/' + purchaseId, request.resource.data.price))
+                   || paidFromFund(groupId, purchaseId)))
+              // Earned with video ads: free, for the days the Owner set
+              || (purchaseId.matches('ad_.*')
+                  && request.resource.data.price == 0
+                  && !('fromFund' in request.resource.data)
+                  && request.resource.data.days >= 1
+                  && request.resource.data.days
+                     == get(/databases/$(database)/documents/adGoals/$('background.' + request.resource.data.bgId)).data.days
+                  && adTicketUsed(request.auth.uid, 'background.' + request.resource.data.bgId)));
+      }
+
+      // Supervisors of the group and what each of them may do. Set by the group owner.
+      match /supervisors/{userId} {
+        allow read: if signedIn();
+        allow create, update: if signedIn()
+          && (isOwner() || managesGroup(groupId))
+          && request.resource.data.keys().hasOnly(['name', 'kick', 'black', 'white'])
+          && request.resource.data.name is string
+          && request.resource.data.name.size() <= 50
+          && request.resource.data.kick is bool
+          && request.resource.data.black is bool
+          && request.resource.data.white is bool
+          && existsAfter(/databases/$(database)/documents/groups/$(groupId)/members/$(userId))
+          // Supervisors need Authority Level 2.
+          && (isOwner() || hasAuthority(userId, 80));
+        allow delete: if signedIn()
+          && (isOwner() || managesGroup(groupId) || request.auth.uid == userId);
+      }
+
+      // Blacklisted users cannot enter the group for up to 15 days.
+      match /blacklist/{userId} {
+        allow read: if signedIn()
+          && (isOwner() || managesGroup(groupId) || isSupervisor(groupId) || request.auth.uid == userId);
+        allow create, update: if signedIn()
+          && request.resource.data.keys().hasOnly(['name', 'until', 'by', 'at'])
+          && request.resource.data.name is string
+          && request.resource.data.name.size() <= 50
+          && request.resource.data.by == request.auth.uid
+          && request.resource.data.at == request.time
+          && request.resource.data.until > request.time
+          && request.resource.data.until <= request.time + duration.value(15, 'd') + duration.value(15, 'm')
+          && userId != 'AT0ZQHRqVIaSMHP2a8PYfU8MT7A2'
+          && userId != get(/databases/$(database)/documents/groups/$(groupId)).data.ownerUid
+          && (isOwner() || managesGroup(groupId)
+              // A supervisor cannot touch another supervisor or a whitelisted user ...
+              || (supervisorMay(groupId, 'black')
+                  && !isSupervisorUser(groupId, userId)
+                  // Level 15 and above: only the group owner.
+                  && !hasAuthority(userId, 276902725)
+                  && !exists(/databases/$(database)/documents/groups/$(groupId)/whitelist/$(userId)))
+              // ... except that the third kick moves a whitelisted user here.
+              || (supervisorMay(groupId, 'kick')
+                  && !isSupervisorUser(groupId, userId)
+                  && !hasAuthority(userId, 276902725)
+                  && get(/databases/$(database)/documents/groups/$(groupId)/whitelist/$(userId)).data.kicks >= 2
+                  && !existsAfter(/databases/$(database)/documents/groups/$(groupId)/whitelist/$(userId))
+                  && !existsAfter(/databases/$(database)/documents/groups/$(groupId)/members/$(userId))));
+        allow delete: if signedIn()
+          && (isOwner() || managesGroup(groupId) || supervisorMay(groupId, 'black'));
+      }
+
+      // Whitelisted users may come back after a kick. kicks counts kicks by supervisors.
+      match /whitelist/{userId} {
+        allow read: if signedIn()
+          && (isOwner() || managesGroup(groupId) || isSupervisor(groupId) || request.auth.uid == userId);
+        allow create: if signedIn()
+          && (isOwner() || managesGroup(groupId) || supervisorMay(groupId, 'white'))
+          && request.resource.data.keys().hasOnly(['name', 'kicks', 'by', 'at'])
+          && request.resource.data.name is string
+          && request.resource.data.name.size() <= 50
+          && request.resource.data.kicks == 0
+          && request.resource.data.by == request.auth.uid
+          && request.resource.data.at == request.time
+          && !blacklistedAfter(groupId, userId);
+        allow update: if signedIn()
+          && supervisorMay(groupId, 'kick')
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['kicks'])
+          && request.resource.data.kicks == resource.data.kicks + 1
+          && request.resource.data.kicks < 3
+          && !existsAfter(/databases/$(database)/documents/groups/$(groupId)/members/$(userId));
+        allow delete: if signedIn()
+          && (isOwner() || managesGroup(groupId) || supervisorMay(groupId, 'white')
+              || (supervisorMay(groupId, 'kick') && resource.data.kicks >= 2
+                  && blacklistedAfter(groupId, userId)));
+      }
+
+      // A kicked user who is not whitelisted waits one hour before joining again.
+      match /removed/{userId} {
+        allow read: if signedIn()
+          && (isOwner() || managesGroup(groupId) || isSupervisor(groupId) || request.auth.uid == userId);
+        allow create, update: if signedIn()
+          && (isOwner() || managesGroup(groupId)
+              || (supervisorMay(groupId, 'kick') && !isSupervisorUser(groupId, userId)))
+          && request.resource.data.keys().hasOnly(['until', 'by'])
+          && request.resource.data.by == request.auth.uid
+          && request.resource.data.until <= request.time + duration.value(75, 'm')
+          && !existsAfter(/databases/$(database)/documents/groups/$(groupId)/members/$(userId));
+        allow delete: if signedIn()
+          && (isOwner() || managesGroup(groupId)
+              || supervisorMay(groupId, 'black') || supervisorMay(groupId, 'white'));
+      }
+
+      match /members/{memberId} {
+        allow read: if signedIn()
+          && (isMember(groupId) || isOwner() || isModeratorLike()
+              || request.auth.uid == memberId);
+        allow create: if signedIn()
+          && request.resource.data.keys().hasOnly(['name', 'joinedAt'])
+          && request.resource.data.name
+             == get(/databases/$(database)/documents/users/$(memberId)).data.name
+          && request.resource.data.joinedAt == request.time
+          && counterMoves(groupId, memberId, 1)
+          && mayAdd(groupId, memberId)
+          && mayEnter(groupId, memberId);
+        // After a name change the member record takes the new name.
+        allow update: if isSelf(memberId)
+          && request.resource.data.keys().hasOnly(['name', 'joinedAt'])
+          && request.resource.data.joinedAt == resource.data.joinedAt
+          && request.resource.data.name
+             == get(/databases/$(database)/documents/users/$(memberId)).data.name;
+        allow delete: if signedIn()
+          && memberId != get(/databases/$(database)/documents/groups/$(groupId)).data.ownerUid
+          && (request.auth.uid == memberId || isOwner() || managesGroup(groupId))
+          && counterMoves(groupId, memberId, -1);
+        // A supervisor kicks an ordinary member, never the owner or another supervisor.
+        allow delete: if signedIn()
+          && supervisorMay(groupId, 'kick')
+          && ordinaryMember(groupId, memberId)
+          && counterMoves(groupId, memberId, -1)
+          && kickRecorded(groupId, memberId);
+        // A supervisor removes a member while putting them on the blacklist.
+        allow delete: if signedIn()
+          && supervisorMay(groupId, 'black')
+          && ordinaryMember(groupId, memberId)
+          && counterMoves(groupId, memberId, -1)
+          && blacklistedAfter(groupId, memberId);
+        // An authority kick removes a member in the same write.
+        allow delete: if signedIn()
+          && authorityKicked(groupId, memberId)
+          && counterMoves(groupId, memberId, -1);
+      }
+
+      // Authority kicks (Level 3 and above) and the punishment of an unfair one. The user
+      // stays out until "minutes" after "at".
+      match /akicks/{targetId} {
+        allow read: if signedIn()
+          && (request.auth.uid == targetId || isOwner() || managesGroup(groupId));
+        // The kicker's cooldown and level are checked on powers/{uid}, written in the same batch.
+        allow create, update: if signedIn()
+          && request.resource.data.keys()
+             .hasOnly(['name', 'by', 'byName', 'level', 'minutes', 'at', 'kind'])
+          && request.resource.data.kind == 'authority'
+          && request.resource.data.by == request.auth.uid
+          && request.resource.data.at == request.time
+          && targetId != request.auth.uid
+          && targetId != 'AT0ZQHRqVIaSMHP2a8PYfU8MT7A2'
+          && targetId != get(/databases/$(database)/documents/groups/$(groupId)).data.ownerUid
+          && !isSupervisorUser(groupId, targetId)
+          && kickedNow(groupId, targetId)
+          && request.resource.data.minutes == kickMinutes(request.resource.data.level)
+          && request.resource.data.byName
+             == get(/databases/$(database)/documents/groups/$(groupId)/members/$(request.auth.uid)).data.name
+          && request.resource.data.name
+             == get(/databases/$(database)/documents/groups/$(groupId)/members/$(targetId)).data.name
+          && !existsAfter(/databases/$(database)/documents/groups/$(groupId)/members/$(targetId));
+        // The group owner punishes the kicker of a complaint with 24 hours.
+        allow create, update: if signedIn()
+          && (isOwner() || managesGroup(groupId))
+          && request.resource.data.keys()
+             .hasOnly(['name', 'by', 'byName', 'level', 'minutes', 'at', 'kind', 'complaint'])
+          && request.resource.data.kind == 'punish'
+          && request.resource.data.by == request.auth.uid
+          && request.resource.data.at == request.time
+          && request.resource.data.minutes == 1440
+          && punishedNow(groupId, targetId, request.resource.data.complaint)
+          && !existsAfter(/databases/$(database)/documents/groups/$(groupId)/members/$(targetId));
+        allow delete: if signedIn() && (isOwner() || managesGroup(groupId));
+      }
+
+      // Level 14 and above can mute the group owner in this group's chat.
+      match /chatbans/{targetId} {
+        allow read: if signedIn() && (isMember(groupId) || isOwner());
+        allow create: if signedIn() && ownerMute(groupId, targetId);
+        // Only after the earlier mute has ended.
+        allow update: if signedIn() && ownerMute(groupId, targetId)
+          && request.time >= resource.data.at + duration.value(resource.data.minutes, 'm');
+        allow delete: if isOwner();
+      }
+
+      // Level 16 buys one hour inside a group that blacklisted them.
+      match /passes/{userId} {
+        allow read: if signedIn() && (isSelf(userId) || isOwner() || managesGroup(groupId));
+        allow create: if buysPass(groupId, userId);
+        allow update: if buysPass(groupId, userId)
+          && request.time >= resource.data.at + duration.value(1, 'h');
+      }
+
+      // How many unfair authority kicks a user has made in this group.
+      match /unfair/{kickerId} {
+        allow read: if signedIn()
+          && (isSelf(kickerId) || isOwner() || managesGroup(groupId));
+        allow create: if signedIn() && countsUnfair(groupId, kickerId, 1);
+        allow update: if signedIn() && countsUnfair(groupId, kickerId, resource.data.count + 1);
+      }
+
+      match /requests/{memberId} {
+        allow read: if signedIn()
+          && (managesGroup(groupId) || isOwner() || request.auth.uid == memberId);
+        allow create, update: if isSelf(memberId)
+          && !blacklisted(groupId, memberId)
+          && request.resource.data.keys().hasOnly(['name', 'at'])
+          && request.resource.data.name is string
+          && request.resource.data.name.size() <= 50;
+        allow delete: if signedIn()
+          && (request.auth.uid == memberId || isOwner() || managesGroup(groupId));
+      }
+
+      match /messages/{messageId} {
+        allow read: if signedIn()
+          && (isOwner() || isModeratorLike()
+              || (isMember(groupId) && !isKicked(groupId) && !shutOut(groupId)));
+        allow create: if signedIn()
+          && request.resource.data.keys().hasOnly(['senderId', 'senderName', 'text', 'sentAt', 'toId'])
+          && request.resource.data.senderId == request.auth.uid
+          && request.resource.data.senderName
+             == get(/databases/$(database)/documents/groups/$(groupId)/members/$(request.auth.uid)).data.name
+          && request.resource.data.text is string
+          && request.resource.data.text.size() >= 1
+          && request.resource.data.text.size() <= 2000
+          && noLinks(request.resource.data.text)
+          && request.resource.data.sentAt == request.time
+          // The user a greeting or action is meant for.
+          && request.resource.data.get('toId', '') is string
+          && request.resource.data.get('toId', '').size() <= 128
+          && !isKicked(groupId)
+          && !groupBanned()
+          && !chatMuted(groupId)
+          && !shutOut(groupId);
+        allow delete: if signedIn()
+          && (isOwner() || isModeratorLike() || hasStaffRole('COP') || hasRight('DELETE_MESSAGES'));
+      }
+
+      // Moderator kick: at most two hours.
+      match /kicks/{memberId} {
+        allow read: if signedIn()
+          && (request.auth.uid == memberId || isOwner() || isModeratorLike());
+        allow create, update: if isOwner()
+          || (signedIn()
+              && isModeratorLike()
+              && memberId != 'AT0ZQHRqVIaSMHP2a8PYfU8MT7A2'
+              && request.resource.data.keys().hasOnly(['until', 'by'])
+              && request.resource.data.by == request.auth.uid
+              && request.resource.data.until <= request.time + duration.value(130, 'm'));
+        allow delete: if isOwner();
+      }
+    }
+
+    function paidForGroup(groupId) {
+      let before = get(/databases/$(database)/documents/wallets/$(request.auth.uid)).data;
+      let after = getAfter(/databases/$(database)/documents/wallets/$(request.auth.uid)).data;
+      return after.coins <= before.coins - 200 && after.lastGroupId == groupId
+        && after.get('cents', 0) == before.get('cents', 0)
+        && after.get('lastPurchase', '') == before.get('lastPurchase', '')
+        && after.authority == before.authority;
+    }
+
+    // The group owner pays with the group fund: it drops by the price in the same write.
+    function paidFromFund(groupId, purchaseId) {
+      let before = get(/databases/$(database)/documents/groups/$(groupId)).data;
+      let after = getAfter(/databases/$(database)/documents/groups/$(groupId)).data;
+      return request.resource.data.get('fromFund', false) == true
+        && before.ownerUid == request.auth.uid
+        && after.lastFundUse == purchaseId
+        && after.fund >= 0
+        && after.fund == before.get('fund', 0) - request.resource.data.price;
+    }
+
+    function isMember(groupId) {
+      return exists(/databases/$(database)/documents/groups/$(groupId)/members/$(request.auth.uid));
+    }
+
+    function managesGroup(groupId) {
+      return get(/databases/$(database)/documents/groups/$(groupId)).data.ownerUid == request.auth.uid;
+    }
+
+    function isKicked(groupId) {
+      return exists(/databases/$(database)/documents/groups/$(groupId)/kicks/$(request.auth.uid))
+        && get(/databases/$(database)/documents/groups/$(groupId)/kicks/$(request.auth.uid)).data.until
+           > request.time;
+    }
+
+    // Joining, approving a request, or creating the group.
+    function mayAdd(groupId, memberId) {
+      return isOwner()
+        || (!exists(/databases/$(database)/documents/groups/$(groupId))
+            && memberId == request.auth.uid)
+        || (exists(/databases/$(database)/documents/groups/$(groupId))
+            && ((memberId == request.auth.uid
+                 && get(/databases/$(database)/documents/groups/$(groupId)).data.isPublic == true)
+                || (managesGroup(groupId)
+                    && exists(/databases/$(database)/documents/groups/$(groupId)/requests/$(memberId)))
+                // Whitelisted users enter even a private group.
+                || (memberId == request.auth.uid
+                    && exists(/databases/$(database)/documents/groups/$(groupId)/whitelist/$(memberId)))
+                // And so does Authority Level 14 and above.
+                || (memberId == request.auth.uid && hasAuthority(memberId, 70701250))));
+    }
+
+    // Never while blacklisted (except a Level 16 pass); not by oneself within an hour of a
+    // kick, unless whitelisted; not by oneself during an authority kick.
+    function mayEnter(groupId, memberId) {
+      return !exists(/databases/$(database)/documents/groups/$(groupId))
+        || ((!blacklisted(groupId, memberId)
+             || (memberId == request.auth.uid && passActive(groupId, memberId)))
+            && (memberId != request.auth.uid || isOwner() || !authorityBlocked(groupId, memberId))
+            && (memberId != request.auth.uid || isOwner()
+                || !recentlyRemoved(groupId, memberId)
+                || exists(/databases/$(database)/documents/groups/$(groupId)/whitelist/$(memberId))));
+    }
+
+    function blacklisted(groupId, userId) {
+      return exists(/databases/$(database)/documents/groups/$(groupId)/blacklist/$(userId))
+        && get(/databases/$(database)/documents/groups/$(groupId)/blacklist/$(userId)).data.until
+           > request.time;
+    }
+
+    function blacklistedAfter(groupId, userId) {
+      return existsAfter(/databases/$(database)/documents/groups/$(groupId)/blacklist/$(userId))
+        && getAfter(/databases/$(database)/documents/groups/$(groupId)/blacklist/$(userId)).data.until
+           > request.time;
+    }
+
+    function recentlyRemoved(groupId, userId) {
+      return exists(/databases/$(database)/documents/groups/$(groupId)/removed/$(userId))
+        && get(/databases/$(database)/documents/groups/$(groupId)/removed/$(userId)).data.until
+           > request.time;
+    }
+
+    function isSupervisorUser(groupId, userId) {
+      return exists(/databases/$(database)/documents/groups/$(groupId)/supervisors/$(userId));
+    }
+
+    // VIP: a donor whose title is permanent or has not run out. A VIP is a Supervisor of every
+    // group they are a member of, with every permission, while the title lasts.
+    function isVipUser(userId) {
+      return exists(/databases/$(database)/documents/donors/$(userId))
+        && (get(/databases/$(database)/documents/donors/$(userId)).data.get('permanent', false) == true
+            || get(/databases/$(database)/documents/donors/$(userId)).data.get('vipUntil', request.time) > request.time);
+    }
+
+    // Supervisor of every group they are in: a VIP, or a holder of the SUPERVISOR_ALL right.
+    function isEverywhereSupervisor() {
+      return isVipUser(request.auth.uid) || hasRight('SUPERVISOR_ALL');
+    }
+
+    function isSupervisor(groupId) {
+      return (isSupervisorUser(groupId, request.auth.uid) || isEverywhereSupervisor()) && isMember(groupId);
+    }
+
+    function supervisorMay(groupId, permission) {
+      return isSupervisor(groupId)
+        && (isEverywhereSupervisor()
+            || get(/databases/$(database)/documents/groups/$(groupId)/supervisors/$(request.auth.uid))
+                 .data.get(permission, false) == true);
+    }
+
+    function ordinaryMember(groupId, userId) {
+      return userId != 'AT0ZQHRqVIaSMHP2a8PYfU8MT7A2'
+        && userId != get(/databases/$(database)/documents/groups/$(groupId)).data.ownerUid
+        && !isSupervisorUser(groupId, userId);
+    }
+
+    // A supervisor's kick of a whitelisted user must be counted; the third one blacklists.
+    function kickRecorded(groupId, userId) {
+      return !exists(/databases/$(database)/documents/groups/$(groupId)/whitelist/$(userId))
+        || (existsAfter(/databases/$(database)/documents/groups/$(groupId)/whitelist/$(userId))
+            && getAfter(/databases/$(database)/documents/groups/$(groupId)/whitelist/$(userId)).data.kicks
+               == get(/databases/$(database)/documents/groups/$(groupId)/whitelist/$(userId)).data.kicks + 1)
+        || (!existsAfter(/databases/$(database)/documents/groups/$(groupId)/whitelist/$(userId))
+            && get(/databases/$(database)/documents/groups/$(groupId)/whitelist/$(userId)).data.kicks >= 2
+            && blacklistedAfter(groupId, userId));
+    }
+
+    function counterMoves(groupId, memberId, step) {
+      let after = getAfter(/databases/$(database)/documents/groups/$(groupId)).data;
+      return after.lastMember == memberId
+        && ((!exists(/databases/$(database)/documents/groups/$(groupId)) && step == 1)
+            || after.memberCount
+               == get(/databases/$(database)/documents/groups/$(groupId)).data.memberCount + step);
+    }
+
+    // ---------------------------------------------------------------- Authority powers
+
+    // The same numbers are in domain/AuthorityEngine.kt; change both together.
+    function hasAuthority(userId, amount) {
+      return exists(/databases/$(database)/documents/wallets/$(userId))
+        && get(/databases/$(database)/documents/wallets/$(userId)).data.authority >= amount;
+    }
+
+    function authorityFor(level) {
+      return [0, 5, 80, 500, 1000, 5000, 10000, 50000, 100000, 237500, 1000000, 3809375,
+              9716875, 50918375, 70701250, 276902725, 389357350][level];
+    }
+
+    function kickMinutes(level) {
+      return [0, 0, 0, 10, 40, 60, 70, 90, 140, 190, 250, 310, 370, 430, 490, 550, 610][level];
+    }
+
+    // Minutes until the next kick.
+    function kickCooldown(level) {
+      return [1440, 1440, 1320, 1200, 1080, 960, 840, 720, 600, 480, 360, 240, 180, 120, 60,
+              30, 1][level];
+    }
+
+    // How many unfair kicks cannot be punished.
+    function unfairAllowed(level) {
+      return [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 2, 3, 4, 5][level];
+    }
+
+    // The kicker's powers record was written for this kick in the same batch.
+    function kickedNow(groupId, targetId) {
+      let powers = getAfter(/databases/$(database)/documents/powers/$(request.auth.uid)).data;
+      return powers.lastKickAt == request.time
+        && powers.lastKickGroup == groupId
+        && powers.lastKickUser == targetId
+        && powers.lastKickLevel == request.resource.data.level;
+    }
+
+    function authorityKicked(groupId, userId) {
+      let kick = getAfter(/databases/$(database)/documents/groups/$(groupId)/akicks/$(userId)).data;
+      return kick.by == request.auth.uid && kick.at == request.time;
+    }
+
+    // An authority kick still running. Whitelisted users may return, but not from a punishment.
+    function authorityBlocked(groupId, userId) {
+      return exists(/databases/$(database)/documents/groups/$(groupId)/akicks/$(userId))
+        && runningKick(groupId, userId,
+             get(/databases/$(database)/documents/groups/$(groupId)/akicks/$(userId)).data);
+    }
+
+    function runningKick(groupId, userId, kick) {
+      return request.time < kick.at + duration.value(kick.minutes, 'm')
+        && (kick.kind == 'punish'
+            || !exists(/databases/$(database)/documents/groups/$(groupId)/whitelist/$(userId)));
+    }
+
+    function ownerMute(groupId, targetId) {
+      let powers = getAfter(/databases/$(database)/documents/powers/$(request.auth.uid)).data;
+      let data = request.resource.data;
+      return data.keys().hasOnly(['by', 'byName', 'level', 'minutes', 'at'])
+        && data.by == request.auth.uid
+        && data.at == request.time
+        && targetId != request.auth.uid
+        && targetId != 'AT0ZQHRqVIaSMHP2a8PYfU8MT7A2'
+        && targetId == get(/databases/$(database)/documents/groups/$(groupId)).data.ownerUid
+        && exists(/databases/$(database)/documents/groups/$(groupId)/members/$(targetId))
+        && data.byName
+           == get(/databases/$(database)/documents/groups/$(groupId)/members/$(request.auth.uid)).data.name
+        && powers.lastBanAt == request.time
+        && powers.lastBanGroup == groupId
+        && powers.lastBanLevel == data.level
+        && data.minutes == (data.level - 12) * 60;
+    }
+
+    function chatMuted(groupId) {
+      return exists(/databases/$(database)/documents/groups/$(groupId)/chatbans/$(request.auth.uid))
+        && request.time
+           < get(/databases/$(database)/documents/groups/$(groupId)/chatbans/$(request.auth.uid)).data.at
+             + duration.value(
+                 get(/databases/$(database)/documents/groups/$(groupId)/chatbans/$(request.auth.uid)).data.minutes,
+                 'm');
+    }
+
+    function passActive(groupId, userId) {
+      return exists(/databases/$(database)/documents/groups/$(groupId)/passes/$(userId))
+        && request.time
+           < get(/databases/$(database)/documents/groups/$(groupId)/passes/$(userId)).data.at
+             + duration.value(1, 'h');
+    }
+
+    // Blacklisted and without a running pass.
+    function shutOut(groupId) {
+      return blacklisted(groupId, request.auth.uid) && !passActive(groupId, request.auth.uid);
+    }
+
+    function buysPass(groupId, userId) {
+      return isSelf(userId)
+        && request.resource.data.keys().hasOnly(['at'])
+        && request.resource.data.at == request.time
+        && blacklisted(groupId, userId)
+        && hasAuthority(userId, 389357350)
+        && paidFor('pass/' + groupId + '/' + userId, 50);
+    }
+
+    // A complaint judged unfair adds one to the kicker's count, in the same write.
+    function countsUnfair(groupId, kickerId, count) {
+      let data = request.resource.data;
+      let complaint = get(/databases/$(database)/documents/complaints/$(data.lastComplaint)).data;
+      return (isOwner() || managesGroup(groupId))
+        && data.keys().hasOnly(['count', 'lastComplaint', 'at'])
+        && data.at == request.time
+        && data.count == count
+        && complaint.status == 'open'
+        && complaint.groupId == groupId
+        && complaint.kicker == kickerId
+        && getAfter(/databases/$(database)/documents/complaints/$(data.lastComplaint)).data.status
+           in ['protected', 'punished'];
+    }
+
+    function punishedNow(groupId, targetId, complaintId) {
+      let complaint = getAfter(/databases/$(database)/documents/complaints/$(complaintId)).data;
+      return complaint.status == 'punished'
+        && complaint.resolvedAt == request.time
+        && complaint.groupId == groupId
+        && complaint.kicker == targetId;
+    }
+
+    // What a user did with their powers last: it enforces the waiting times.
+    match /powers/{userId} {
+      allow read: if isSelf(userId) || isOwner();
+      allow create: if isSelf(userId)
+        && ((request.resource.data.keys()
+               .hasOnly(['lastKickAt', 'lastKickGroup', 'lastKickUser', 'lastKickLevel'])
+             && mayKick(request.resource.data))
+            || (request.resource.data.keys().hasOnly(['lastBanAt', 'lastBanGroup', 'lastBanLevel'])
+                && mayMute(request.resource.data)));
+      allow update: if isSelf(userId)
+        && request.resource.data.diff(resource.data).affectedKeys()
+             .hasOnly(['lastKickAt', 'lastKickGroup', 'lastKickUser', 'lastKickLevel'])
+        && mayKick(request.resource.data)
+        && (!('lastKickAt' in resource.data)
+            || request.time >= resource.data.lastKickAt
+                 + duration.value(kickCooldown(request.resource.data.lastKickLevel), 'm'));
+      allow update: if isSelf(userId)
+        && request.resource.data.diff(resource.data).affectedKeys()
+             .hasOnly(['lastBanAt', 'lastBanGroup', 'lastBanLevel'])
+        && mayMute(request.resource.data)
+        && (!('lastBanAt' in resource.data)
+            || request.time >= resource.data.lastBanAt + duration.value(24, 'h')
+            || (request.resource.data.lastBanLevel == 16
+                && request.time >= resource.data.lastBanAt + duration.value(12, 'h')));
+    }
+
+    // Level 3 and above, as a member who is not shut out of that group.
+    function mayKick(data) {
+      return data.lastKickAt == request.time
+        && data.lastKickLevel is int
+        && data.lastKickLevel >= 3
+        && data.lastKickLevel <= 16
+        && hasAuthority(request.auth.uid, authorityFor(data.lastKickLevel))
+        && isMember(data.lastKickGroup)
+        && !blacklisted(data.lastKickGroup, request.auth.uid)
+        && !isKicked(data.lastKickGroup);
+    }
+
+    function mayMute(data) {
+      return data.lastBanAt == request.time
+        && data.lastBanLevel is int
+        && data.lastBanLevel >= 14
+        && data.lastBanLevel <= 16
+        && hasAuthority(request.auth.uid, authorityFor(data.lastBanLevel))
+        && isMember(data.lastBanGroup)
+        && !blacklisted(data.lastBanGroup, request.auth.uid)
+        && !isKicked(data.lastBanGroup);
+    }
+
+    // A complaint of a kicked user, for the group owner. Its facts come from the kick record.
+    match /complaints/{complaintId} {
+      allow read: if signedIn()
+        && (isOwner() || resource.data.groupOwner == request.auth.uid
+            || resource.data.kicked == request.auth.uid);
+      allow create: if signedIn() && filesComplaint(complaintId);
+      // The group owner (or app Owner) ignores it, or judges the kick unfair: protected while
+      // the kicker's level covers it, punished after that.
+      allow update: if signedIn()
+        && (isOwner() || resource.data.groupOwner == request.auth.uid)
+        && resource.data.status == 'open'
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'resolvedAt'])
+        && request.resource.data.resolvedAt == request.time
+        && (request.resource.data.status == 'ignored' || judgedUnfair(complaintId));
+    }
+
+    function filesComplaint(complaintId) {
+      let data = request.resource.data;
+      let kick = get(/databases/$(database)/documents/groups/$(data.groupId)/akicks/$(request.auth.uid)).data;
+      let group = get(/databases/$(database)/documents/groups/$(data.groupId)).data;
+      return data.keys().hasOnly(['groupId', 'groupName', 'groupOwner', 'kicker', 'kickerName',
+                                  'kicked', 'kickedName', 'level', 'kickedAt', 'status', 'at'])
+        && data.kicked == request.auth.uid
+        && data.status == 'open'
+        && data.at == request.time
+        && kick.kind == 'authority'
+        && data.kicker == kick.by
+        && data.kickerName == kick.byName
+        && data.kickedName == kick.name
+        && data.level == kick.level
+        && data.kickedAt == kick.at
+        && data.groupOwner == group.ownerUid
+        && data.groupName == group.name
+        && complaintId
+           == data.groupId + '_' + request.auth.uid + '_' + string(kick.at.toMillis());
+    }
+
+    function judgedUnfair(complaintId) {
+      let record = getAfter(/databases/$(database)/documents/groups/$(resource.data.groupId)/unfair/$(resource.data.kicker)).data;
+      return record.lastComplaint == complaintId
+        && record.at == request.time
+        && ((request.resource.data.status == 'protected'
+             && record.count <= unfairAllowed(resource.data.level))
+            || (request.resource.data.status == 'punished'
+                && record.count > unfairAllowed(resource.data.level)));
+    }
+
+    // ---------------------------------------------------------------- Staff
+
+    // Appointed only by the Owner.
+    match /staff/{userId} {
+      allow read: if signedIn();
+      allow write: if isOwner();
+    }
+
+    // Accepted friends of [userId] (the friendship record id is the two ids in either order).
+    // Invitations: "none" blocks everybody, "friends" (the default) needs a friendship, "everyone" is open.
+    function inviteAllowed(target) {
+      let p = /databases/$(database)/documents/privacy/$(target);
+      return (exists(p) && get(p).data.get('invitesFrom', 'friends') == 'everyone')
+        || (!(exists(p) && get(p).data.get('invitesFrom', 'friends') == 'none') && isFriendOf(target));
+    }
+
+    // Gifts: friends by default; "everyone" lets anyone give, "none" nobody.
+    function giftAllowed(target, pairId) {
+      let p = /databases/$(database)/documents/privacy/$(target);
+      return (exists(p) && get(p).data.get('giftsFrom', 'friends') == 'everyone')
+        || (!(exists(p) && get(p).data.get('giftsFrom', 'friends') == 'none')
+            && isFriendPair(pairId, request.auth.uid, target));
+    }
+
+    function isFriendOf(userId) {
+      let a = /databases/$(database)/documents/friendships/$(request.auth.uid + '_' + userId);
+      let b = /databases/$(database)/documents/friendships/$(userId + '_' + request.auth.uid);
+      return (exists(a) && get(a).data.status == 'ACCEPTED')
+        || (exists(b) && get(b).data.status == 'ACCEPTED');
+    }
+
+    // Info pictures (up to 5): read by everyone signed in, written by their person.
+    match /profilePics/{userId} {
+      // "privacy": me (only the person), friends (accepted friends) or public (the default)
+      allow read: if isSelf(userId) || isOwner()
+        || (signedIn() && resource.data.get('privacy', 'public') == 'public')
+        || (signedIn() && resource.data.get('privacy', 'public') == 'friends' && isFriendOf(userId));
+      allow create, update: if isSelf(userId)
+        && request.resource.data.keys().hasOnly(['p0', 'p1', 'p2', 'p3', 'p4', 'fav', 'privacy'])
+        && request.resource.data.get('privacy', 'public') in ['me', 'friends', 'public'];
+      allow delete: if isSelf(userId) || isOwner();
+    }
+
+
+    // ---------------------------------------------------------------- Privacy, friend lists, invitations
+
+    // What a person allows (messages, gifts, invitations, who sees friends). Not secret.
+    match /privacy/{userId} {
+      allow read: if signedIn();
+      allow create, update: if isSelf(userId)
+        && request.resource.data.keys().hasOnly(
+             ['msgFrom', 'seen', 'giftsFrom', 'invitesFrom', 'friendsView', 'friendsCount',
+              'lastSeenOn', 'lastSeenMs'])
+        && request.resource.data.get('msgFrom', 'everyone') in ['friends', 'public', 'everyone']
+        && request.resource.data.get('seen', true) is bool
+        && request.resource.data.get('giftsFrom', 'friends') in ['friends', 'everyone', 'none']
+        && request.resource.data.get('invitesFrom', 'friends') in ['friends', 'everyone', 'none']
+        && request.resource.data.get('friendsView', 'friends') in ['me', 'friends', 'public']
+        && request.resource.data.get('friendsCount', 0) is int
+        && request.resource.data.get('lastSeenOn', true) is bool
+        && request.resource.data.get('lastSeenMs', 0) is int;
+      allow delete: if isSelf(userId) || isOwner();
+    }
+
+    // The accepted friends of a person, written by that person. "view": me / friends / public.
+    match /friendLists/{userId} {
+      allow read: if isSelf(userId) || isOwner()
+        || (signedIn() && resource.data.get('view', 'friends') == 'public')
+        || (signedIn() && resource.data.get('view', 'friends') == 'friends' && isFriendOf(userId));
+      allow create, update: if isSelf(userId)
+        && request.resource.data.keys().hasOnly(['ids', 'view'])
+        && request.resource.data.get('view', 'friends') in ['me', 'friends', 'public']
+        && request.resource.data.get('ids', []).size() <= 2000;
+      allow delete: if isSelf(userId) || isOwner();
+    }
+
+    // An invitation to join a group, from one person to one friend.
+    match /groupInvites/{inviteId} {
+      allow read, delete: if signedIn()
+        && (resource.data.to == request.auth.uid || resource.data.from == request.auth.uid);
+      allow create: if signedIn()
+        && request.resource.data.keys().hasOnly(['to', 'from', 'fromName', 'groupId', 'groupName', 'createdAtMs'])
+        && request.resource.data.from == request.auth.uid
+        && request.resource.data.to is string
+        && request.resource.data.to != request.auth.uid
+        && request.resource.data.groupId is string
+        && request.resource.data.groupName is string
+        && request.resource.data.groupName.size() <= 60
+        && request.resource.data.fromName is string
+        && request.resource.data.fromName.size() <= 60
+        && inviteAllowed(request.resource.data.to);
+    }
+
+    // The phones an account was used on. Only the person reads and writes it.
+    match /loginDevices/{userId}/items/{deviceId} {
+      allow read, write: if isSelf(userId)
+        && (request.method == 'delete'
+            || request.resource.data.keys().hasOnly(['model', 'os', 'firstAt', 'lastAt']));
+    }
+
+    // Today's Deal: the Owner adds the items, everybody reads them.
+    match /deals/{dealId} {
+      allow read: if signedIn();
+      allow write: if isOwner();
+    }
+
+    // One record per person and deal (so a deal is bought once). It is created in the same write
+    // as the payment: the wallet must lose exactly the sale rate of the deal.
+    match /dealBuys/{buyId} {
+      allow read: if signedIn() && (resource.data.uid == request.auth.uid || isOwner());
+      allow create: if signedIn() && dealBought(buyId);
+      allow delete: if isOwner();
+    }
+
+    function dealBought(buyId) {
+      let d = request.resource.data;
+      let deal = get(/databases/$(database)/documents/deals/$(d.deal)).data;
+      let w = /databases/$(database)/documents/wallets/$(request.auth.uid);
+      return d.keys().hasOnly(['uid', 'deal', 'at'])
+        && d.uid == request.auth.uid
+        && d.deal is string
+        && buyId == request.auth.uid + '_' + d.deal
+        && d.at == request.time
+        && deal.enabled == true
+        && (deal.until == 0 || deal.until > request.time.toMillis())
+        && getAfter(w).data.get('lastPurchase', '') == 'deal/' + d.deal
+        && getAfter(w).data.coins == get(w).data.coins - deal.salePrice;
+    }
+
+    // The deal a person has just paid for in this write, and its items.
+    function dealIdOf(userId) {
+      return getAfter(/databases/$(database)/documents/wallets/$(userId)).data.get('lastPurchase', '').split('/')[1];
+    }
+    function dealPaidIn(userId) {
+      let id = dealIdOf(userId);
+      let buy = /databases/$(database)/documents/dealBuys/$(userId + '_' + id);
+      return getAfter(/databases/$(database)/documents/wallets/$(userId)).data.get('lastPurchase', '').matches('deal/.*')
+        && existsAfter(buy) && !exists(buy);
+    }
+    function dealGrants(userId) {
+      return get(/databases/$(database)/documents/deals/$(dealIdOf(userId))).data.grants;
+    }
+
+    // Cannon balls and Green Light of a deal: exactly the amounts of the deal.
+    function cannonDealGranted(userId) {
+      let d = request.resource.data;
+      let o = resource.data;
+      let g = dealGrants(userId);
+      return dealPaidIn(userId)
+        && d.diff(o).affectedKeys().hasOnly(['gold', 'fire', 'explosive', 'green', 'bought', 'qty', 'rev'])
+        && d.bought == 'deal'
+        && d.rev == o.rev + 1
+        && d.gold == o.gold + g.get('gold', 0)
+        && d.fire == o.fire + g.get('fire', 0)
+        && d.explosive == o.explosive + g.get('explosive', 0)
+        && d.green == o.green + g.get('green', 0);
+    }
+
+    // Tic-Tac-Toe "watch ad, win and earn": +0.20 coin per win (at most once every 30 seconds,
+    // up to 20 coins waiting), and a claim that moves exactly this amount into the wallet.
+    match /tttEarn/{userId} {
+      allow read: if isSelf(userId) || isOwner();
+      allow create: if isSelf(userId)
+        && request.resource.data.keys().hasOnly(['cents', 'at'])
+        && request.resource.data.cents == 20
+        && request.resource.data.at == request.time;
+      allow update: if isSelf(userId)
+        && request.resource.data.keys().hasOnly(['cents', 'at'])
+        && ((request.resource.data.cents == resource.data.cents + 20
+             && request.resource.data.cents <= 2000
+             && request.resource.data.at == request.time
+             && request.time > resource.data.at + duration.value(30, 's'))
+            || (request.resource.data.cents == 0
+                && resource.data.cents > 0
+                && request.resource.data.at == resource.data.at
+                && walletTotal(getAfter(/databases/$(database)/documents/wallets/$(userId)).data)
+                   == walletTotal(get(/databases/$(database)/documents/wallets/$(userId)).data) + resource.data.cents
+                && getAfter(/databases/$(database)/documents/wallets/$(userId)).data.authority
+                   == get(/databases/$(database)/documents/wallets/$(userId)).data.authority));
+    }
+
+    function tttWalletClaim(userId) {
+      let e = get(/databases/$(database)/documents/tttEarn/$(userId)).data;
+      return e.cents > 0
+        && getAfter(/databases/$(database)/documents/tttEarn/$(userId)).data.cents == 0
+        && walletTotal(request.resource.data) == walletTotal(resource.data) + e.cents
+        && request.resource.data.authority == resource.data.authority
+        && request.resource.data.get('lastAdAt', null) == resource.data.get('lastAdAt', null);
+    }
+
+    // The wallet of a deal: it pays the sale rate and gets the deal's authority (stars).
+    function dealWalletPaid(userId) {
+      let d = request.resource.data;
+      let o = resource.data;
+      let deal = get(/databases/$(database)/documents/deals/$(dealIdOf(userId))).data;
+      return dealPaidIn(userId)
+        && d.coins == o.coins - deal.salePrice
+        && d.authority == o.authority + deal.grants.get('authority', 0)
+        && centsUnchanged()
+        && d.get('lastAdAt', null) == o.get('lastAdAt', null);
+    }
+
+    // Vault Tokens: one chosen vault per deal, exactly the deal's amount; one is used per opening.
+    match /vaultTokens/{userId} {
+      allow read: if isSelf(userId) || isOwner();
+      allow create, update: if isOwner()
+        || (isSelf(userId) && (tokensDealGranted(userId) || tokenSpent(userId)));
+    }
+
+    function tokensDealGranted(userId) {
+      let old = resource == null ? {} : resource.data;
+      let changed = request.resource.data.diff(old).affectedKeys();
+      let key = request.resource.data.get('_k', '');
+      let g = dealGrants(userId);
+      return key is string && key != '' && key != '_k'
+        && changed.hasOnly([key, '_k']) && changed.hasAny([key])
+        && dealPaidIn(userId)
+        && g.get('vault:' + key, 0) >= 1
+        && request.resource.data[key] == old.get(key, 0) + g.get('vault:' + key, 0);
+    }
+
+    function tokenSpent(userId) {
+      let play = getAfter(/databases/$(database)/documents/vaultPlays/$(userId)).data;
+      let changed = request.resource.data.diff(resource.data).affectedKeys();
+      return existsAfter(/databases/$(database)/documents/vaultPlays/$(userId))
+        && play.method == 'token'
+        && play.at == request.time
+        && play.claimed == false
+        && changed.size() == 1
+        && changed.hasOnly([play.vaultId])
+        && request.resource.data[play.vaultId] == resource.data[play.vaultId] - 1;
+    }
+
+    // A gift of a deal: one record per gift, its id is made from the person, the deal and the gift.
+    function dealGiftGranted(giftId) {
+      let id = dealIdOf(request.auth.uid);
+      return dealPaidIn(request.auth.uid)
+        && giftId == request.auth.uid + '_' + id + '_' + request.resource.data.itemId
+        && dealGrants(request.auth.uid).get('gift:' + request.resource.data.itemId, 0) >= 1;
+    }
+
+    // A costume of a deal: free for the buyer (the deal paid), for the days the costume has.
+    function dealCostumeGranted(userId, purchaseId) {
+      let id = dealIdOf(userId);
+      let itemId = request.resource.data.itemId;
+      return dealPaidIn(userId)
+        && purchaseId == 'deal_' + id + '_' + itemId
+        && dealGrants(userId).get('costume:' + itemId, 0) >= 1
+        && request.resource.data.price == 0
+        && request.resource.data.days
+           == get(/databases/$(database)/documents/avatarShop/$(itemId)).data.days;
+    }
+
+    // Skeleton and Diamond keys of a deal.
+    function keysDealGranted(userId) {
+      let d = request.resource.data;
+      let o = resource.data;
+      let g = dealGrants(userId);
+      return dealPaidIn(userId)
+        && d.skeleton == o.skeleton + g.get('skeleton', 0)
+        && d.diamond == o.diamond + g.get('diamond', 0);
+    }
+
+    // One Owner-made Game Item of a deal.
+    function stockDealGranted(userId) {
+      let old = resource == null ? {} : resource.data;
+      let changed = request.resource.data.diff(old).affectedKeys();
+      let key = request.resource.data.get('_k', '');
+      let g = dealGrants(userId);
+      return key is string && key != '' && key != '_k'
+        && changed.hasOnly([key, '_k']) && changed.hasAny([key])
+        && dealPaidIn(userId)
+        && g.get(key, 0) >= 1
+        && request.resource.data[key] == old.get(key, 0) + g.get(key, 0);
+    }
+
+    // The Verified badge: only the Owner gives it.
+    match /verified/{userId} {
+      allow read: if signedIn();
+      allow write: if isOwner();
+    }
+
+    // Applications for the Verified badge go to the Owner only.
+    match /verifyRequests/{userId} {
+      allow read: if isSelf(userId) || isOwner();
+      allow create, update: if isSelf(userId)
+        && request.resource.data.keys().hasOnly(['heading', 'name', 'userId', 'note', 'createdAt'])
+        && request.resource.data.heading == 'Verification'
+        && request.resource.data.name is string && request.resource.data.name.size() <= 50
+        && request.resource.data.userId is string && request.resource.data.userId.size() <= 20
+        && request.resource.data.note is string && request.resource.data.note.size() <= 500
+        && request.resource.data.createdAt == request.time;
+      allow delete: if isSelf(userId) || isOwner();
+    }
+
+    // ---------------------------------------------------------------- Ludo
+    // ludoGames/{id}: one table. Seats hold a User ID, 'bot', '' (open) or 'x' (not used).
+    // A stake leaves the wallet when a player sits (wallet rule spending()), the winner collects
+    // stake x players once, and a player who leaves a waiting table gets the stake back.
+    function ludoCollected(userId) {
+      let b = get(/databases/$(database)/documents/ludoGames/$(request.resource.data.lastGroupId)).data;
+      let g = getAfter(/databases/$(database)/documents/ludoGames/$(request.resource.data.lastGroupId)).data;
+      return b.status == 'done' && (b.mode == 'team' ? b.stake * 2 : b.stake * b.paid.size()) > 0
+        && ((b.winnerUid == userId && !b.claimed && g.claimed == true)
+            || (b.mate != '' && b.mate == userId && !b.claimed2 && g.claimed2 == true))
+        && request.resource.data.coins == resource.data.coins + (b.mode == 'team' ? b.stake * 2 : b.stake * b.paid.size())
+        && request.resource.data.authority == resource.data.authority
+        && centsUnchanged()
+        && request.resource.data.get('lastAdAt', null) == resource.data.get('lastAdAt', null);
+    }
+
+    function ludoRefund(userId) {
+      let b = get(/databases/$(database)/documents/ludoGames/$(request.resource.data.lastGroupId)).data;
+      let g = getAfter(/databases/$(database)/documents/ludoGames/$(request.resource.data.lastGroupId)).data;
+      return (b.status == 'wait' || b.status == 'gone') && b.stake > 0
+        && b.paid.hasAny([userId]) && !g.paid.hasAny([userId])
+        && request.resource.data.coins == resource.data.coins + b.stake
+        && request.resource.data.authority == resource.data.authority
+        && centsUnchanged()
+        && request.resource.data.get('lastAdAt', null) == resource.data.get('lastAdAt', null);
+    }
+
+    match /ludoGames/{gid} {
+      allow read: if signedIn();
+      allow create: if signedIn() && ludoNew();
+      allow update: if signedIn() && ludoChange();
+    }
+
+    function ludoNew() {
+      let d = request.resource.data;
+      let me = request.auth.uid;
+      return d.keys().hasOnly(['host', 'mode', 'stake', 'max', 'seats', 'names', 'paid', 'tokens', 'turn', 'dice',
+               'roll', 'rollSeat', 'sixes', 'status', 'winner', 'winnerUid', 'claimed', 'proxy', 'watchers', 'left',
+               'watch', 'at', 'turnAt', 'msg', 'rolls', 'mate', 'claimed2'])
+        && d.host == me && d.seats.size() == 4 && d.seats[0] == me && d.names.size() == 4
+        && d.mode in ['quick', 'classic', 'team', 'arrow'] && (d.mode != 'team' || d.max == 4) && d.stake in [0, 1] && d.max in [2, 3, 4]
+        && d.tokens == [-1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1]
+        && d.turn == 0 && d.dice == 0 && d.roll == 0 && d.rollSeat == 0 && d.sixes == 0
+        && d.winner == -1 && d.winnerUid == '' && d.claimed == false && d.rolls == 0 && d.mate == '' && d.claimed2 == false
+        && d.proxy == {} && d.watchers == [] && d.left == [] && d.watch is bool && d.msg == ''
+        && d.at == request.time && d.turnAt == request.time
+        && (d.stake == 0
+            ? (d.status in ['wait', 'play'] && d.paid == [])
+            : (d.status == 'wait' && d.paid == [me] && !d.seats.hasAny(['bot'])
+               && getAfter(/databases/$(database)/documents/wallets/$(me)).data.coins
+                  == get(/databases/$(database)/documents/wallets/$(me)).data.coins - d.stake));
+    }
+
+    function ludoChange() {
+      let b = resource.data;
+      let a = request.resource.data;
+      let me = request.auth.uid;
+      let k = a.diff(b).affectedKeys();
+      return ludoJoin(b, a, me, k) || ludoStart(b, a, me, k) || ludoStep(b, a, me, k)
+        || ludoLeave(b, a, me, k) || ludoWatch(b, a, me, k) || ludoProxy(b, a, me, k) || ludoClaim(b, a, me, k);
+    }
+
+    function ludoJoin(b, a, me, k) {
+      return k.hasOnly(['seats', 'names', 'paid']) && b.status == 'wait'
+        && !b.seats.hasAny([me]) && a.seats.hasAny([me]) && a.seats.size() == 4 && a.names.size() == 4
+        && (a.seats[0] == b.seats[0] || (b.seats[0] == '' && a.seats[0] == me))
+        && (a.seats[1] == b.seats[1] || (b.seats[1] == '' && a.seats[1] == me))
+        && (a.seats[2] == b.seats[2] || (b.seats[2] == '' && a.seats[2] == me))
+        && (a.seats[3] == b.seats[3] || (b.seats[3] == '' && a.seats[3] == me))
+        && (b.stake == 0
+            ? a.paid == b.paid
+            : (a.paid.size() == b.paid.size() + 1 && a.paid.hasAny([me]) && !b.paid.hasAny([me])
+               && getAfter(/databases/$(database)/documents/wallets/$(me)).data.coins
+                  == get(/databases/$(database)/documents/wallets/$(me)).data.coins - b.stake));
+    }
+
+    function ludoStart(b, a, me, k) {
+      return k.hasOnly(['seats', 'names', 'status', 'turn', 'dice', 'sixes', 'turnAt'])
+        && b.status == 'wait' && a.status == 'play' && b.host == me
+        && a.turnAt == request.time && a.dice == 0 && a.sixes == 0 && a.turn == 0
+        && a.seats.size() == 4 && a.names.size() == 4
+        && (b.seats[0] != '' ? a.seats[0] == b.seats[0] : a.seats[0] in ['x', 'bot'])
+        && (b.seats[1] != '' ? a.seats[1] == b.seats[1] : a.seats[1] in ['x', 'bot'])
+        && (b.seats[2] != '' ? a.seats[2] == b.seats[2] : a.seats[2] in ['x', 'bot'])
+        && (b.seats[3] != '' ? a.seats[3] == b.seats[3] : a.seats[3] in ['x', 'bot'])
+        && (a.seats[1] != 'x' || a.seats[2] != 'x' || a.seats[3] != 'x')
+        && (b.mode != 'team' || (a.seats[1] != 'x' && a.seats[2] != 'x' && a.seats[3] != 'x'))
+        && (b.stake == 0 || !a.seats.hasAny(['bot']));
+    }
+
+    function ludoWonBy(a, t, mode) {
+      let m = (t + 2) % 4;
+      return mode == 'quick'
+        ? (a.tokens[t * 4] == 56 || a.tokens[t * 4 + 1] == 56 || a.tokens[t * 4 + 2] == 56 || a.tokens[t * 4 + 3] == 56)
+        : ((a.tokens[t * 4] == 56 && a.tokens[t * 4 + 1] == 56 && a.tokens[t * 4 + 2] == 56 && a.tokens[t * 4 + 3] == 56)
+           && (mode != 'team'
+               || (a.tokens[m * 4] == 56 && a.tokens[m * 4 + 1] == 56 && a.tokens[m * 4 + 2] == 56 && a.tokens[m * 4 + 3] == 56)));
+    }
+
+    function ludoStep(b, a, me, k) {
+      return k.hasOnly(['tokens', 'turn', 'dice', 'roll', 'rollSeat', 'sixes', 'status', 'winner', 'winnerUid', 'turnAt', 'msg', 'rolls', 'mate'])
+        && b.status == 'play' && a.turnAt == request.time
+        && (b.seats[b.turn] == me
+            || b.proxy.get(string(b.turn), '') == me
+            || (b.seats.hasAny([me])
+                && (b.seats[b.turn] == 'bot' || request.time > b.turnAt + duration.value(40, 's'))))
+        && a.tokens.size() == 16 && a.dice in [0, 1, 2, 3, 4, 5, 6] && a.roll in [0, 1, 2, 3, 4, 5, 6]
+        && a.sixes in [0, 1, 2] && a.turn in [0, 1, 2, 3]
+        && (a.rolls == b.rolls || a.rolls == b.rolls + 1)
+        && (a.status == 'done'
+            ? (a.winner == b.turn && a.winnerUid == b.seats[b.turn] && ludoWonBy(a, b.turn, b.mode)
+               && a.mate == (b.mode == 'team' ? b.seats[(b.turn + 2) % 4] : ''))
+            : (a.status == 'play' && b.seats[a.turn] != '' && b.seats[a.turn] != 'x' && !(a.turn in b.left)));
+    }
+
+    function ludoLeave(b, a, me, k) {
+      return (k.hasOnly(['seats', 'names', 'paid', 'status'])
+              && (b.status == 'wait' || b.status == 'gone')
+              && (b.seats.hasAny([me]) || b.paid.hasAny([me]))
+              && !a.seats.hasAny([me]) && !a.paid.hasAny([me])
+              && a.paid.size() == b.paid.size() - (b.paid.hasAny([me]) ? 1 : 0)
+              && (a.status == b.status || (b.status == 'wait' && b.host == me && a.status == 'gone'))
+              && (a.seats[0] == b.seats[0] || (b.seats[0] == me && a.seats[0] == ''))
+              && (a.seats[1] == b.seats[1] || (b.seats[1] == me && a.seats[1] == ''))
+              && (a.seats[2] == b.seats[2] || (b.seats[2] == me && a.seats[2] == ''))
+              && (a.seats[3] == b.seats[3] || (b.seats[3] == me && a.seats[3] == '')))
+        || (k.hasOnly(['left', 'turnAt', 'msg', 'status', 'winner', 'winnerUid', 'turn', 'dice', 'sixes', 'mate'])
+            && b.status == 'play' && b.seats.hasAny([me]) && a.turnAt == request.time
+            && a.left.size() == b.left.size() + 1 && a.left.hasAll(b.left)
+            && a.left[a.left.size() - 1] in [0, 1, 2, 3]
+            && b.seats[a.left[a.left.size() - 1]] == me
+            && (a.status == 'play'
+                || (a.status == 'done' && a.winnerUid != me && b.seats.hasAny([a.winnerUid])
+                    && b.seats[a.winner] == a.winnerUid && !(a.winner in a.left)
+                    && a.mate == (b.mode == 'team' ? b.seats[(a.winner + 2) % 4] : '')
+                    && (b.mode != 'team' || a.winner % 2 != a.left[a.left.size() - 1] % 2))));
+    }
+
+    function ludoWatch(b, a, me, k) {
+      return k.hasOnly(['watchers']) && b.watch == true && !b.watchers.hasAny([me])
+        && a.watchers.hasAll(b.watchers) && a.watchers.hasAny([me])
+        && a.watchers.size() == b.watchers.size() + 1 && a.watchers.size() <= 40;
+    }
+
+    function ludoProxy(b, a, me, k) {
+      let seat = b.seats[0] == me ? '0' : (b.seats[1] == me ? '1' : (b.seats[2] == me ? '2' : '3'));
+      return k.hasOnly(['proxy']) && b.status == 'play' && b.seats.hasAny([me])
+        && a.proxy.diff(b.proxy).affectedKeys().hasOnly([seat])
+        && (a.proxy.get(seat, '') == '' || b.watchers.hasAny([a.proxy[seat]]));
+    }
+
+    function ludoClaim(b, a, me, k) {
+      return (k.hasOnly(['claimed']) && b.status == 'done' && b.winnerUid == me && !b.claimed && a.claimed == true)
+        || (k.hasOnly(['claimed2']) && b.status == 'done' && b.mate != '' && b.mate == me && !b.claimed2 && a.claimed2 == true);
+    }
+
+    // Ludo coins (stake refund and winner's pot) live in their own rule, apart from the long
+    // wallet rule above. Taking a stake out is the normal spending() rule.
+    match /wallets/{userId} {
+      allow update: if isSelf(userId)
+        && request.resource.data.keys().hasOnly(['coins', 'authority', 'lastGroupId', 'lastAdAt', 'lastPurchase', 'cents'])
+        && request.resource.data.coins is int
+        && request.resource.data.authority is int
+        && request.resource.data.coins >= 0
+        && request.resource.data.get('lastPurchase', '') == 'ludo'
+        && request.resource.data.lastGroupId is string
+        && (ludoCollected(userId) || ludoRefund(userId));
+    }
+
+    match /ludoInvites/{inviteId} {
+      allow read: if signedIn() && (resource.data.to == request.auth.uid || resource.data.from == request.auth.uid);
+      allow create: if signedIn()
+        && request.resource.data.keys().hasOnly(['to', 'from', 'fromName', 'gid', 'at'])
+        && request.resource.data.from == request.auth.uid
+        && request.resource.data.to is string && request.resource.data.gid is string
+        && request.resource.data.fromName is string && request.resource.data.fromName.size() <= 40
+        && request.resource.data.at == request.time
+        && inviteId == request.resource.data.gid + '_' + request.resource.data.to;
+      allow delete: if signedIn() && (resource.data.to == request.auth.uid || resource.data.from == request.auth.uid);
+    }
+
+    // Animated Info rings (1 to 25): the Owner gives them, everyone sees them.
+    match /rings/{userId} {
+      allow read: if signedIn();
+      allow write: if isOwner();
+      // A ring bought with ads: only the one in your own purchase, until its last day
+      allow create, update: if isSelf(userId)
+        && request.resource.data.keys().hasOnly(['ring', 'until', 'pid'])
+        && request.resource.data.pid is string
+        && request.resource.data.ring == get(/databases/$(database)/documents/avatars/$(userId)/ringBuys/$(request.resource.data.pid)).data.itemId
+        && request.resource.data.until
+           == get(/databases/$(database)/documents/avatars/$(userId)/ringBuys/$(request.resource.data.pid)).data.boughtAt
+              + duration.value(get(/databases/$(database)/documents/avatars/$(userId)/ringBuys/$(request.resource.data.pid)).data.days, 'd');
+      allow delete: if isSelf(userId);
+    }
+
+    // The rings the Owner puts in the shop (document id = ring number)
+    match /ringShop/{ringId} {
+      allow read: if signedIn();
+      allow write: if isOwner();
+    }
+
+    // Titles the Owner makes (name, benefits, rights) and who holds them.
+    match /titles/{titleId} {
+      allow read: if signedIn();
+      allow write: if isOwner();
+    }
+    match /titleHolders/{userId} {
+      allow read: if signedIn();
+      allow write: if isOwner();
+    }
+
+    // Donors and the VIP title: everyone reads the leaderboard, only the Owner writes.
+    match /donors/{userId} {
+      allow read: if signedIn();
+      allow write: if isOwner();
+    }
+
+    // A form from a user who wants the VIP title; it goes to the Owner.
+    match /vipApplications/{userId} {
+      allow read: if isSelf(userId) || isOwner();
+      allow create, update: if isSelf(userId)
+        && request.resource.data.keys().hasOnly(['name', 'userId', 'country', 'amount', 'methods', 'createdAt'])
+        && request.resource.data.name is string && request.resource.data.name.size() <= 60
+        && request.resource.data.userId is string && request.resource.data.userId.size() <= 20
+        && request.resource.data.country is string && request.resource.data.country.size() <= 60
+        && request.resource.data.amount is string && request.resource.data.amount.size() <= 40
+        && request.resource.data.methods is string && request.resource.data.methods.size() <= 200
+        && request.resource.data.createdAt == request.time;
+      allow delete: if isSelf(userId) || isOwner();
+    }
+
+    match /staffApplications/{userId} {
+      allow read: if isSelf(userId) || isOwner();
+      allow create, update: if isSelf(userId)
+        && request.resource.data.keys().hasOnly(['name', 'userId', 'role', 'note', 'createdAt'])
+        && request.resource.data.name is string
+        && request.resource.data.name.size() <= 50
+        && request.resource.data.userId is string
+        && request.resource.data.userId.size() <= 20
+        && request.resource.data.role in ['MODERATOR', 'COP', 'MENTOR']
+        && request.resource.data.note is string
+        && request.resource.data.note.size() <= 500
+        && request.resource.data.createdAt == request.time;
+      allow delete: if isSelf(userId) || isOwner();
+    }
+
+    // Cop reports go to the Owner only.
+    match /reports/{reportId} {
+      allow create: if signedIn()
+        && (hasStaffRole('COP') || hasRight('COP_REPORTS'))
+        && request.resource.data.keys().hasOnly(
+             ['copUid', 'copName', 'targetUid', 'targetName', 'targetUserId', 'reason', 'createdAt'])
+        && request.resource.data.copUid == request.auth.uid
+        && request.resource.data.targetUid is string
+        && request.resource.data.reason is string
+        && request.resource.data.reason.size() >= 5
+        && request.resource.data.reason.size() <= 1000
+        && request.resource.data.createdAt == request.time;
+      allow read, update, delete: if isOwner();
+    }
+
+    // Moderators can ban from group chat for at most two hours, after a kick.
+    match /bans/{userId} {
+      allow read: if isSelf(userId) || isOwner() || (signedIn() && isModeratorLike());
+      allow write: if isOwner();
+      allow create, update: if signedIn()
+        && isModeratorLike()
+        && userId != 'AT0ZQHRqVIaSMHP2a8PYfU8MT7A2'
+        && (resource == null || resource.data.until <= request.time)
+        && request.resource.data.keys().hasOnly(['until', 'allChat', 'by', 'groupId'])
+        && request.resource.data.allChat == false
+        && request.resource.data.by == request.auth.uid
+        && request.resource.data.until <= request.time + duration.value(130, 'm')
+        && exists(/databases/$(database)/documents/groups/$(request.resource.data.groupId)/kicks/$(userId));
+    }
+
+    // Messages from the Owner to everyone.
+    // Suggestions of users, read by the Owner only.
+    match /suggestions/{suggestionId} {
+      allow read, delete: if isOwner();
+      allow create: if signedIn()
+        && request.resource.data.keys().hasOnly(['uid', 'name', 'text', 'at'])
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.name
+           == get(/databases/$(database)/documents/users/$(request.auth.uid)).data.name
+        && request.resource.data.text is string
+        && request.resource.data.text.size() >= 1
+        && request.resource.data.text.size() <= 1000
+        && request.resource.data.at == request.time;
+    }
+
+    match /announcements/{announcementId} {
+      allow read: if signedIn();
+      allow write: if isOwner();
+    }
+
+    // The coins of one purchase: the wallet names the purchase (kind and id), so one payment
+    // cannot pay for two things.
+    function paidFor(purchase, price) {
+      let before = get(/databases/$(database)/documents/wallets/$(request.auth.uid)).data;
+      let after = getAfter(/databases/$(database)/documents/wallets/$(request.auth.uid)).data;
+      return after.coins == before.coins - price && after.lastPurchase == purchase
+        && after.get('cents', 0) == before.get('cents', 0)
+        && after.authority == before.authority;
+    }
+
+    // ---------------------------------------------------------------- Avatars, shop
+
+    // The free avatar (n) is chosen once for the life of the account. Afterwards only a
+    // bought avatar can be shown, until it runs out.
+    match /avatars/{userId} {
+      allow read: if signedIn();
+      allow create: if isSelf(userId)
+        && request.resource.data.keys().hasOnly(['n'])
+        && request.resource.data.n is int
+        && request.resource.data.n >= 1
+        && request.resource.data.n <= 6;
+      allow update: if isSelf(userId)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['active', 'pid', 'until'])
+        && ((request.resource.data.get('pid', '') == ''
+             && request.resource.data.get('active', '') == '')
+            || (get(/databases/$(database)/documents/avatars/$(userId)/purchases/$(request.resource.data.pid)).data.itemId
+                  == request.resource.data.active
+                && get(/databases/$(database)/documents/avatars/$(userId)/purchases/$(request.resource.data.pid)).data.boughtAt
+                   + duration.value(get(/databases/$(database)/documents/avatars/$(userId)/purchases/$(request.resource.data.pid)).data.days, 'd')
+                   == request.resource.data.until));
+      // The chosen teleport: a bought one until it runs out, or none for the free one.
+      allow update: if isSelf(userId)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['tp', 'tpPid', 'tpUntil'])
+        && ((request.resource.data.get('tpPid', '') == ''
+             && request.resource.data.get('tp', '') == '')
+            || (get(/databases/$(database)/documents/avatars/$(userId)/teleports/$(request.resource.data.tpPid)).data.itemId
+                  == request.resource.data.tp
+                && get(/databases/$(database)/documents/avatars/$(userId)/teleports/$(request.resource.data.tpPid)).data.boughtAt
+                   + duration.value(get(/databases/$(database)/documents/avatars/$(userId)/teleports/$(request.resource.data.tpPid)).data.days, 'd')
+                   == request.resource.data.tpUntil));
+      // The crown worn in groups: one the user has bought, or none.
+      allow update: if isSelf(userId)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['crown'])
+        && (request.resource.data.get('crown', '') == ''
+            || exists(/databases/$(database)/documents/avatars/$(userId)/crowns/$(request.resource.data.crown)));
+      allow delete: if isOwner();
+
+      // Crowns are bought once and kept for life; the record's id is the crown.
+      match /crowns/{crownId} {
+        allow read: if isSelf(userId) || isOwner();
+        allow create: if isSelf(userId)
+          && exists(/databases/$(database)/documents/avatars/$(userId))
+          && crownId.matches('cr_(0[1-9]|[1-3][0-9]|40)')
+          && request.resource.data.at == request.time
+          && ((request.resource.data.keys().hasOnly(['price', 'at'])
+               && request.resource.data.price == 1
+               && paidFor('crown/' + crownId, 1))
+              // Earned with video ads (the Owner sets how many)
+              || (request.resource.data.keys().hasOnly(['price', 'at'])
+                  && request.resource.data.price == 0
+                  && adTicketUsed(userId, 'crown.' + crownId))
+              // The free crown of a new group: created in the same write as the group itself
+              || (request.resource.data.keys().hasOnly(['price', 'at', 'groupId'])
+                  && request.resource.data.price == 0
+                  && request.resource.data.groupId is string
+                  && !exists(/databases/$(database)/documents/groups/$(request.resource.data.groupId))
+                  && existsAfter(/databases/$(database)/documents/groups/$(request.resource.data.groupId))
+                  && getAfter(/databases/$(database)/documents/groups/$(request.resource.data.groupId)).data.ownerUid
+                     == userId));
+      }
+
+      match /ringBuys/{purchaseId} {
+        allow read: if isSelf(userId) || isOwner();
+        allow create: if isSelf(userId)
+          && request.resource.data.keys().hasOnly(['itemId', 'price', 'days', 'boughtAt'])
+          && request.resource.data.boughtAt == request.time
+          && request.resource.data.price == 0
+          && request.resource.data.itemId is int
+          && request.resource.data.itemId >= 1 && request.resource.data.itemId <= 55
+          && exists(/databases/$(database)/documents/ringShop/$(string(request.resource.data.itemId)))
+          && request.resource.data.days >= 1
+          && request.resource.data.days
+             == get(/databases/$(database)/documents/adGoals/$('ring.' + string(request.resource.data.itemId))).data.days
+          && adTicketUsed(userId, 'ring.' + string(request.resource.data.itemId));
+      }
+
+      match /teleports/{purchaseId} {
+        allow read: if isSelf(userId) || isOwner();
+        allow create: if isSelf(userId)
+          && exists(/databases/$(database)/documents/avatars/$(userId))
+          && request.resource.data.keys().hasOnly(['itemId', 'price', 'days', 'boughtAt'])
+          && request.resource.data.boughtAt == request.time
+          && ((teleportOffer(request.resource.data.itemId, request.resource.data.price,
+                             request.resource.data.days)
+               && paidFor('teleport/' + purchaseId, request.resource.data.price))
+              // Earned with video ads: free, for the days the Owner set
+              || (request.resource.data.price == 0
+                  && request.resource.data.itemId.matches('tp_(0[1-9]|1[0-9]|20)')
+                  && request.resource.data.days >= 1
+                  && request.resource.data.days
+                     == get(/databases/$(database)/documents/adGoals/$('teleport.' + request.resource.data.itemId)).data.days
+                  && adTicketUsed(userId, 'teleport.' + request.resource.data.itemId)));
+      }
+
+      match /purchases/{purchaseId} {
+        allow read: if isSelf(userId) || isOwner();
+        allow create: if isSelf(userId)
+          && exists(/databases/$(database)/documents/avatars/$(userId))
+          && request.resource.data.keys().hasOnly(['itemId', 'name', 'price', 'days', 'boughtAt'])
+          && request.resource.data.boughtAt == request.time
+          && request.resource.data.name is string
+          && request.resource.data.name.size() <= 40
+          && ((purchaseId.matches('ad_.*') && adCostumeGranted(userId))
+              || (avatarOffer(userId, request.resource.data.itemId, request.resource.data.price,
+                           request.resource.data.days)
+               && paidFor('avatar/' + purchaseId, request.resource.data.price))
+              || dealCostumeGranted(userId, purchaseId));
+      }
+    }
+
+    // A costume earned with video ads: free, for the days the Owner set for its ads.
+    function adCostumeGranted(userId) {
+      let itemId = request.resource.data.itemId;
+      let key = 'costume.' + itemId;
+      let shop = get(/databases/$(database)/documents/avatarShop/$(itemId)).data;
+      return request.resource.data.price == 0
+        && shop.enabled == true
+        && request.resource.data.days >= 1
+        && request.resource.data.days == get(/databases/$(database)/documents/adGoals/$(key)).data.days
+        && (shop.get('section', '') != 'level16' || hasAuthority(userId, authorityFor(16)))
+        && adTicketUsed(userId, key);
+    }
+
+    // Built-in avatars cost 1 coin for 15 days; uploaded ones as the Owner set them.
+    function avatarOffer(userId, itemId, price, days) {
+      return (itemId in ['builtin_1', 'builtin_2', 'builtin_3', 'builtin_4', 'builtin_5', 'builtin_6']
+              && price == 1 && days == 15)
+        || (get(/databases/$(database)/documents/avatarShop/$(itemId)).data.enabled == true
+            && get(/databases/$(database)/documents/avatarShop/$(itemId)).data.price == price
+            && get(/databases/$(database)/documents/avatarShop/$(itemId)).data.days == days
+            // Level 16 costumes can only be bought by Level 16 users
+            && (get(/databases/$(database)/documents/avatarShop/$(itemId)).data.get('section', '') != 'level16'
+                || hasAuthority(userId, authorityFor(16))));
+    }
+
+    // The 20 teleports of the app (domain/Teleports.kt): fixed prices, 15 days.
+    function teleportOffer(itemId, price, days) {
+      return days == 15
+        && ((itemId in ['tp_01', 'tp_02', 'tp_03', 'tp_04', 'tp_05'] && price == 1)
+            || (itemId in ['tp_06', 'tp_07', 'tp_08', 'tp_09', 'tp_10'] && price == 2)
+            || (itemId in ['tp_11', 'tp_12', 'tp_13', 'tp_14', 'tp_15'] && price == 3)
+            || (itemId in ['tp_16', 'tp_17', 'tp_18', 'tp_19', 'tp_20'] && price == 5));
+    }
+
+    match /teleportSales/{purchaseId} {
+      allow read: if isOwner();
+      allow create: if signedIn()
+        && request.resource.data.keys().hasOnly(['userId', 'itemId', 'price', 'at'])
+        && request.resource.data.userId == request.auth.uid
+        && request.resource.data.at == request.time
+        && !exists(/databases/$(database)/documents/avatars/$(request.auth.uid)/teleports/$(purchaseId))
+        && getAfter(/databases/$(database)/documents/avatars/$(request.auth.uid)/teleports/$(purchaseId)).data.itemId
+           == request.resource.data.itemId
+        && getAfter(/databases/$(database)/documents/avatars/$(request.auth.uid)/teleports/$(purchaseId)).data.price
+           == request.resource.data.price;
+    }
+
+    match /crownSales/{saleId} {
+      allow read: if isOwner();
+      allow create: if signedIn()
+        && request.resource.data.keys().hasOnly(['userId', 'itemId', 'price', 'at'])
+        && request.resource.data.userId == request.auth.uid
+        && saleId == request.auth.uid + '_' + request.resource.data.itemId
+        && request.resource.data.price == 1
+        && request.resource.data.at == request.time
+        && !exists(/databases/$(database)/documents/avatars/$(request.auth.uid)/crowns/$(request.resource.data.itemId))
+        && existsAfter(/databases/$(database)/documents/avatars/$(request.auth.uid)/crowns/$(request.resource.data.itemId));
+    }
+
+    match /avatarShop/{itemId} {
+      allow read: if signedIn();
+      allow write: if isOwner();
+    }
+
+    match /avatarImages/{itemId} {
+      allow read: if signedIn();
+      allow write: if isOwner();
+    }
+
+    match /avatarSales/{purchaseId} {
+      allow read: if isOwner();
+      allow create: if signedIn()
+        && request.resource.data.keys().hasOnly(['userId', 'itemId', 'price', 'at'])
+        && request.resource.data.userId == request.auth.uid
+        && request.resource.data.at == request.time
+        && getAfter(/databases/$(database)/documents/avatars/$(request.auth.uid)/purchases/$(purchaseId)).data.itemId
+           == request.resource.data.itemId
+        && getAfter(/databases/$(database)/documents/avatars/$(request.auth.uid)/purchases/$(purchaseId)).data.price
+           == request.resource.data.price;
+    }
+
+    // ---------------------------------------------------------------- Vaults
+
+    // The ten vault slots (v01 ... v10), set up by the Owner: price (in hundredths of a coin), the
+    // chance (0 to 100) that a Skeleton or a Diamond key opens it, and up to five prizes.
+    match /vaults/{vaultId} {
+      allow read: if signedIn();
+      allow write: if isOwner();
+    }
+
+    // Skeleton and Diamond keys of one user. They are given by the Owner or won in a vault, and
+    // a key is used up when a vault is opened with it.
+    match /gameItems/{userId} {
+      // Everybody can see everybody's Game Items in Info.
+      allow read: if signedIn();
+      allow create: if isOwner()
+        || (isSelf(userId)
+            && request.resource.data.keys().hasOnly(['skeleton', 'diamond'])
+            && request.resource.data.skeleton == 0
+            && request.resource.data.diamond == 0);
+      allow update: if isOwner()
+        || (isSelf(userId)
+            && request.resource.data.keys().hasOnly(['skeleton', 'diamond'])
+            && request.resource.data.skeleton is int
+            && request.resource.data.diamond is int
+            && request.resource.data.skeleton >= 0
+            && request.resource.data.diamond >= 0
+            && (keyAdGranted(userId) || vaultKeyPaid(userId) || vaultKeyWon(userId) || vaultKeyBought() || keysDealGranted(userId)));
+    }
+
+    // The Owner sets what a Skeleton or Diamond key costs, and the pictures of the Game Shop.
+    match /gameShop/{shopId} {
+      allow read: if signedIn();
+      allow write: if isOwner();
+    }
+    match /gameShopPics/{itemId} {
+      allow read: if signedIn();
+      allow write: if isOwner();
+    }
+
+    // Audit log: the Owner and the staff write a line for each action; only the Owner reads it.
+    match /adminLog/{logId} {
+      allow read: if isOwner();
+      allow create: if signedIn()
+        && (isOwner() || isModeratorLike() || hasStaffRole('COP'))
+        && request.resource.data.by == request.auth.uid
+        && request.resource.data.keys().hasOnly(['by', 'byName', 'action', 'target', 'targetName', 'detail', 'at'])
+        && request.resource.data.at == request.time;
+      allow delete: if isOwner();
+    }
+
+    // App Control: maintenance, forced update, banner, game switches. Everybody reads it (even
+    // before login); only the Owner writes it.
+    // How many accounts there are (shown on the login screen). Everybody reads it; a new account
+    // adds exactly 1, in the same write that creates its own statsCounted record.
+    match /stats/users {
+      allow read: if true;
+      allow create, update: if isOwner()
+        || (signedIn()
+            && request.resource.data.keys().hasOnly(['count'])
+            && request.resource.data.count == (resource == null ? 1 : resource.data.get('count', 0) + 1)
+            && !exists(/databases/$(database)/documents/statsCounted/$(request.auth.uid))
+            && existsAfter(/databases/$(database)/documents/statsCounted/$(request.auth.uid)));
+    }
+
+    // One record per account that has been counted.
+    match /statsCounted/{userId} {
+      allow read: if isSelf(userId) || isOwner();
+      allow create: if isSelf(userId)
+        && request.resource.data.keys().hasOnly(['at'])
+        && request.resource.data.at == request.time;
+    }
+
+    match /appConfig/{id} {
+      allow read: if true;
+      allow write: if isOwner();
+    }
+
+    // Game Items the Owner adds (name, note, price, picture): everybody can see them.
+    match /gameShopItems/{itemId} {
+      allow read: if signedIn();
+      allow write: if isOwner();
+    }
+
+    // How many of each Owner-added item a person has: one field per item id.
+    // One Skeleton or Diamond key earned with video ads.
+    function keyAdGranted(userId) {
+      let changed = request.resource.data.diff(resource.data).affectedKeys();
+      return (changed.hasOnly(['skeleton'])
+              && request.resource.data.skeleton == resource.data.skeleton + 1
+              && adTicketUsed(userId, 'item.skeleton'))
+          || (changed.hasOnly(['diamond'])
+              && request.resource.data.diamond == resource.data.diamond + 1
+              && adTicketUsed(userId, 'item.diamond'));
+    }
+
+    // One Owner-made Game Item earned with video ads.
+    function stockAdGranted(userId) {
+      let old = resource == null ? {} : resource.data;
+      let changed = request.resource.data.diff(old).affectedKeys();
+      let k = request.resource.data.get('_k', '');
+      return k is string && k != '' && k != '_k'
+        && changed.hasOnly([k, '_k']) && changed.hasAny([k])
+        && request.resource.data[k] == old.get(k, 0) + 1
+        && adTicketUsed(userId, 'item.' + k);
+    }
+
+    match /gameStock/{userId} {
+      // Everybody can see everybody's Game Items in Info.
+      allow read: if signedIn();
+      allow create: if isOwner() || (isSelf(userId) && (stockAdGranted(userId) || stockBought() || stockDaily(userId) || stockDealGranted(userId)));
+      allow update: if isOwner()
+        || (isSelf(userId) && (stockAdGranted(userId) || stockBought() || stockDaily(userId) || stockDealGranted(userId)));
+    }
+
+    // One item grows by the quantity and the wallet pays price x quantity in the same write.
+    function stockBought() {
+      let old = resource == null ? {} : resource.data;
+      let changed = request.resource.data.diff(old).affectedKeys();
+      let key = request.resource.data.get('_k', '');
+      let after = request.resource.data[key];
+      let quantity = after - old.get(key, 0);
+      let price = get(/databases/$(database)/documents/gameShopItems/$(key)).data.price;
+      return key is string && key != '' && key != '_k'
+        && changed.hasOnly([key, '_k']) && changed.hasAny([key])
+        && after is int
+        && quantity >= 1
+        && quantity <= 1000
+        && price is int
+        && price > 0
+        && paidFor('stock/' + key + '/' + string(after), price * quantity);
+    }
+
+    // Keys bought in the Game Shop: one kind grows by the quantity and the wallet pays
+    // price x quantity in the same write.
+    function vaultKeyBought() {
+      let before = resource.data;
+      let after = request.resource.data;
+      let key = after.skeleton > before.skeleton ? 'skeleton' : 'diamond';
+      let quantity = after[key] - before[key];
+      let price = get(/databases/$(database)/documents/gameShop/main).data.price[key];
+      return quantity >= 1
+        && quantity <= 1000
+        && after.skeleton - before.skeleton + after.diamond - before.diamond == quantity
+        && price is int
+        && price > 0
+        && paidFor('keys/' + key + '/' + string(after[key]), price * quantity);
+    }
+
+    // The vault a user opened last. Opening pays (coins or a key) in the same write and records
+    // the server time. The prize is then decided by that time, so the phone cannot choose it:
+    // the second write ("claimed") must hold exactly the prize that the time and the vault give.
+    match /vaultPlays/{userId} {
+      allow read: if isSelf(userId) || isOwner();
+      allow create: if isSelf(userId) && vaultOpenShape() && vaultPaymentSeen(userId);
+      allow update: if isSelf(userId)
+        && ((resource.data.claimed == true && vaultOpenShape() && vaultPaymentSeen(userId))
+            || vaultClaimOk());
+    }
+
+    function vaultOpenShape() {
+      return request.resource.data.keys()
+             .hasOnly(['vaultId', 'method', 'at', 'claimed', 'kind', 'amount', 'itemId', 'doc'])
+        && request.resource.data.vaultId is string
+        && request.resource.data.method in ['coins', 'skeleton', 'diamond', 'ad', 'token']
+        && request.resource.data.at == request.time
+        && request.resource.data.claimed == false
+        && request.resource.data.kind == ''
+        && request.resource.data.amount == 0
+        && request.resource.data.itemId == ''
+        && request.resource.data.doc == ''
+        && get(/databases/$(database)/documents/vaults/$(request.resource.data.vaultId)).data.enabled == true
+        && get(/databases/$(database)/documents/vaults/$(request.resource.data.vaultId)).data.rewards.size() >= 1;
+    }
+
+    // The payment that goes with an opening: the price in coins, or one key.
+    function vaultPaymentSeen(userId) {
+      return (request.resource.data.method == 'ad'
+              && adTicketUsed(userId, 'vault.' + request.resource.data.vaultId))
+        || (request.resource.data.method == 'coins'
+              && walletTotal(getAfter(/databases/$(database)/documents/wallets/$(userId)).data)
+                 == walletTotal(get(/databases/$(database)/documents/wallets/$(userId)).data)
+                    - get(/databases/$(database)/documents/vaults/$(request.resource.data.vaultId)).data.price
+              && getAfter(/databases/$(database)/documents/wallets/$(userId)).data.authority
+                 == get(/databases/$(database)/documents/wallets/$(userId)).data.authority)
+        || (request.resource.data.method == 'token'
+            && getAfter(/databases/$(database)/documents/vaultTokens/$(userId)).data.get(request.resource.data.vaultId, 0)
+               == get(/databases/$(database)/documents/vaultTokens/$(userId)).data.get(request.resource.data.vaultId, 0) - 1)
+        || (request.resource.data.method == 'skeleton'
+            && getAfter(/databases/$(database)/documents/gameItems/$(userId)).data.skeleton
+               == get(/databases/$(database)/documents/gameItems/$(userId)).data.skeleton - 1)
+        || (request.resource.data.method == 'diamond'
+            && getAfter(/databases/$(database)/documents/gameItems/$(userId)).data.diamond
+               == get(/databases/$(database)/documents/gameItems/$(userId)).data.diamond - 1);
+    }
+
+    // Coins leave the wallet by exactly the vault's price (the vault record checks it too).
+    function vaultCoinsPaid(userId) {
+      return existsAfter(/databases/$(database)/documents/vaultPlays/$(userId))
+        && getAfter(/databases/$(database)/documents/vaultPlays/$(userId)).data.method == 'coins'
+        && getAfter(/databases/$(database)/documents/vaultPlays/$(userId)).data.at == request.time
+        && getAfter(/databases/$(database)/documents/vaultPlays/$(userId)).data.claimed == false
+        && knifeMoney(-get(/databases/$(database)/documents/vaults/$(getAfter(/databases/$(database)/documents/vaultPlays/$(userId)).data.vaultId)).data.price);
+    }
+
+    function vaultKeyPaid(userId) {
+      return existsAfter(/databases/$(database)/documents/vaultPlays/$(userId))
+        && getAfter(/databases/$(database)/documents/vaultPlays/$(userId)).data.at == request.time
+        && getAfter(/databases/$(database)/documents/vaultPlays/$(userId)).data.claimed == false
+        && ((getAfter(/databases/$(database)/documents/vaultPlays/$(userId)).data.method == 'skeleton'
+             && request.resource.data.skeleton == resource.data.skeleton - 1
+             && request.resource.data.diamond == resource.data.diamond)
+            || (getAfter(/databases/$(database)/documents/vaultPlays/$(userId)).data.method == 'diamond'
+                && request.resource.data.diamond == resource.data.diamond - 1
+                && request.resource.data.skeleton == resource.data.skeleton));
+    }
+
+    // The claim: the vault record goes from claimed false to true, with the verified prize.
+    function vaultClaimOk() {
+      return resource.data.claimed == false
+        && request.resource.data.keys()
+           .hasOnly(['vaultId', 'method', 'at', 'claimed', 'kind', 'amount', 'itemId', 'doc'])
+        && request.resource.data.claimed == true
+        && request.resource.data.vaultId == resource.data.vaultId
+        && request.resource.data.method == resource.data.method
+        && request.resource.data.at == resource.data.at
+        && request.resource.data.doc is string
+        && request.resource.data.doc.size() <= 40
+        && (vaultOpened()
+            && get(/databases/$(database)/documents/vaults/$(resource.data.vaultId)).data.rewards.size() >= 1
+            ? (request.resource.data.kind
+               == get(/databases/$(database)/documents/vaults/$(resource.data.vaultId)).data.rewards[
+                    (resource.data.at.toMillis() % 60)
+                    % get(/databases/$(database)/documents/vaults/$(resource.data.vaultId)).data.rewards.size()].kind
+               && request.resource.data.amount
+                  == get(/databases/$(database)/documents/vaults/$(resource.data.vaultId)).data.rewards[
+                       (resource.data.at.toMillis() % 60)
+                       % get(/databases/$(database)/documents/vaults/$(resource.data.vaultId)).data.rewards.size()].amount
+               && request.resource.data.itemId
+                  == get(/databases/$(database)/documents/vaults/$(resource.data.vaultId)).data.rewards[
+                       (resource.data.at.toMillis() % 60)
+                       % get(/databases/$(database)/documents/vaults/$(resource.data.vaultId)).data.rewards.size()].itemId)
+            : (request.resource.data.kind == 'none'
+               && request.resource.data.amount == 0
+               && request.resource.data.itemId == ''));
+    }
+
+    // True when this opening succeeded: coins always do; a key does with the owner's chance.
+    function vaultOpened() {
+      return resource.data.method == 'coins'
+        || resource.data.method == 'ad'
+        || resource.data.method == 'token'
+        || (resource.data.method == 'skeleton'
+            && resource.data.at.toMillis() % 100
+               < get(/databases/$(database)/documents/vaults/$(resource.data.vaultId)).data.skeletonChance)
+        || (resource.data.method == 'diamond'
+            && resource.data.at.toMillis() % 100
+               < get(/databases/$(database)/documents/vaults/$(resource.data.vaultId)).data.diamondChance);
+    }
+
+    // Prize "authority": the verified stars, added once.
+    function vaultAuthorityWon(userId) {
+      return exists(/databases/$(database)/documents/vaultPlays/$(userId))
+        && existsAfter(/databases/$(database)/documents/vaultPlays/$(userId))
+        && get(/databases/$(database)/documents/vaultPlays/$(userId)).data.claimed == false
+        && getAfter(/databases/$(database)/documents/vaultPlays/$(userId)).data.claimed == true
+        && getAfter(/databases/$(database)/documents/vaultPlays/$(userId)).data.kind == 'authority'
+        && request.resource.data.authority
+           == resource.data.authority
+              + getAfter(/databases/$(database)/documents/vaultPlays/$(userId)).data.amount
+        && request.resource.data.coins == resource.data.coins
+        && centsUnchanged()
+        && request.resource.data.get('lastAdAt', null) == resource.data.get('lastAdAt', null);
+    }
+
+    // Prize "knife": the verified tokens, added once.
+    function knifeTokenWonInVault(userId) {
+      return exists(/databases/$(database)/documents/vaultPlays/$(userId))
+        && existsAfter(/databases/$(database)/documents/vaultPlays/$(userId))
+        && get(/databases/$(database)/documents/vaultPlays/$(userId)).data.claimed == false
+        && getAfter(/databases/$(database)/documents/vaultPlays/$(userId)).data.claimed == true
+        && getAfter(/databases/$(database)/documents/vaultPlays/$(userId)).data.kind == 'knife'
+        && knifeSameGame()
+        && request.resource.data.tokens
+           == resource.data.tokens
+              + getAfter(/databases/$(database)/documents/vaultPlays/$(userId)).data.amount;
+    }
+
+    // Prize "skeleton" or "diamond": the verified keys, added once.
+    function vaultKeyWon(userId) {
+      return exists(/databases/$(database)/documents/vaultPlays/$(userId))
+        && existsAfter(/databases/$(database)/documents/vaultPlays/$(userId))
+        && get(/databases/$(database)/documents/vaultPlays/$(userId)).data.claimed == false
+        && getAfter(/databases/$(database)/documents/vaultPlays/$(userId)).data.claimed == true
+        && ((getAfter(/databases/$(database)/documents/vaultPlays/$(userId)).data.kind == 'skeleton'
+             && request.resource.data.skeleton
+                == resource.data.skeleton
+                   + getAfter(/databases/$(database)/documents/vaultPlays/$(userId)).data.amount
+             && request.resource.data.diamond == resource.data.diamond)
+            || (getAfter(/databases/$(database)/documents/vaultPlays/$(userId)).data.kind == 'diamond'
+                && request.resource.data.diamond
+                   == resource.data.diamond
+                      + getAfter(/databases/$(database)/documents/vaultPlays/$(userId)).data.amount
+                && request.resource.data.skeleton == resource.data.skeleton));
+    }
+
+    // Prize "gift": the one gift record named in the claim, for the person who opened.
+    function vaultGiftWon(giftId) {
+      return exists(/databases/$(database)/documents/vaultPlays/$(request.auth.uid))
+        && existsAfter(/databases/$(database)/documents/vaultPlays/$(request.auth.uid))
+        && get(/databases/$(database)/documents/vaultPlays/$(request.auth.uid)).data.claimed == false
+        && getAfter(/databases/$(database)/documents/vaultPlays/$(request.auth.uid)).data.claimed == true
+        && getAfter(/databases/$(database)/documents/vaultPlays/$(request.auth.uid)).data.kind == 'gift'
+        && getAfter(/databases/$(database)/documents/vaultPlays/$(request.auth.uid)).data.doc == giftId
+        && getAfter(/databases/$(database)/documents/vaultPlays/$(request.auth.uid)).data.itemId
+           == request.resource.data.itemId;
+    }
+
+    // ---------------------------------------------------------------- Gifts
+
+    // The gift shop (the small picture is inside the record).
+    match /gifts/{itemId} {
+      allow read: if signedIn();
+      allow write: if isOwner();
+    }
+
+    // A gift out of a broken Cannon barrel: the cannon record of the same write names it.
+    function cannonGift(giftId) {
+      let mine = /databases/$(database)/documents/cannon/$(request.auth.uid);
+      return request.resource.data.keys().hasOnly(['holder', 'itemId', 'name', 'price', 'at'])
+        && request.resource.data.holder == request.auth.uid
+        && request.resource.data.at == request.time
+        && request.resource.data.price == 0
+        && exists(mine)
+        && getAfter(mine).data.claimed == get(mine).data.claimed + 1
+        && get(mine).data.gift != giftId
+        && getAfter(mine).data.gift == giftId
+        && getAfter(mine).data.giftItem == request.resource.data.itemId
+        && request.resource.data.name
+           == get(/databases/$(database)/documents/gifts/$(request.resource.data.itemId)).data.name;
+    }
+
+    // Bought and won gifts. "holder" is the one person who has the gift. Giving it to a friend
+    // only changes the holder, so a gift can never be in two places.
+    match /ownedGifts/{giftId} {
+      allow read: if signedIn();
+      allow create: if signedIn() && cannonGift(giftId);
+      allow create: if signedIn()
+        && request.resource.data.keys().hasOnly(['holder', 'itemId', 'name', 'price', 'at'])
+        && request.resource.data.holder == request.auth.uid
+        && request.resource.data.at == request.time
+        && request.resource.data.name
+           == get(/databases/$(database)/documents/gifts/$(request.resource.data.itemId)).data.name
+        && request.resource.data.price
+           == get(/databases/$(database)/documents/gifts/$(request.resource.data.itemId)).data.price
+        && request.resource.data.price > 0
+        && ((giftId.matches('ad_.*')
+             && get(/databases/$(database)/documents/gifts/$(request.resource.data.itemId)).data.enabled == true
+             && adTicketUsed(request.auth.uid, 'gift.' + request.resource.data.itemId))
+            || (get(/databases/$(database)/documents/gifts/$(request.resource.data.itemId)).data.enabled == true
+             && paidFor('gift/' + giftId, request.resource.data.price))
+            || vaultGiftWon(giftId)
+            || dealGiftGranted(giftId));
+      allow update: if signedIn()
+        && resource.data.holder == request.auth.uid
+        && request.resource.data.diff(resource.data).affectedKeys()
+           .hasOnly(['holder', 'from', 'fromName', 'pairId', 'at'])
+        && request.resource.data.holder != request.auth.uid
+        && request.resource.data.from == request.auth.uid
+        && request.resource.data.fromName
+           == get(/databases/$(database)/documents/users/$(request.auth.uid)).data.name
+        && request.resource.data.at == request.time
+        && giftAllowed(request.resource.data.holder, request.resource.data.pairId);
+      // Level 16: the holder can hide a gift from their Info (or show it again).
+      allow update: if signedIn()
+        && resource.data.holder == request.auth.uid
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['hidden'])
+        && request.resource.data.hidden is bool
+        && hasAuthority(request.auth.uid, 389357350);
+      allow delete: if signedIn() && (resource.data.holder == request.auth.uid || isOwner());
+    }
+
+    // One sale record per gift bought, for the Owner.
+    match /giftSales/{purchaseId} {
+      allow read: if isOwner();
+      allow create: if signedIn()
+        && request.resource.data.keys().hasOnly(['userId', 'itemId', 'price', 'at'])
+        && request.resource.data.userId == request.auth.uid
+        && request.resource.data.at == request.time
+        && !exists(/databases/$(database)/documents/ownedGifts/$(purchaseId))
+        && getAfter(/databases/$(database)/documents/ownedGifts/$(purchaseId)).data.holder
+           == request.auth.uid
+        && getAfter(/databases/$(database)/documents/ownedGifts/$(purchaseId)).data.itemId
+           == request.resource.data.itemId
+        && getAfter(/databases/$(database)/documents/ownedGifts/$(purchaseId)).data.price
+           == request.resource.data.price;
+    }
+
+    // Background catalogue: small preview in "backgrounds", full picture in "backgroundImages".
+    match /backgrounds/{backgroundId} {
+      allow read: if signedIn();
+      allow write: if isOwner();
+    }
+
+    match /backgroundImages/{backgroundId} {
+      allow read: if signedIn();
+      allow write: if isOwner();
+    }
+
+    // One sale record per purchase, for the Owner's coin reports.
+    match /bgSales/{purchaseId} {
+      allow read: if isOwner();
+      allow create: if signedIn()
+        && request.resource.data.keys().hasOnly(['groupId', 'groupName', 'userId', 'bgId', 'bgName', 'price', 'at'])
+        && request.resource.data.userId == request.auth.uid
+        && request.resource.data.at == request.time
+        && request.resource.data.groupName is string
+        && request.resource.data.groupName.size() <= 40
+        && existsAfter(/databases/$(database)/documents/groups/$(request.resource.data.groupId)/purchases/$(purchaseId))
+        && getAfter(/databases/$(database)/documents/groups/$(request.resource.data.groupId)/purchases/$(purchaseId)).data.bgId
+           == request.resource.data.bgId
+        && getAfter(/databases/$(database)/documents/groups/$(request.resource.data.groupId)/purchases/$(purchaseId)).data.price
+           == request.resource.data.price;
+    }
+
+    // A user's own lists: favourite groups and recently visited groups.
+    match /users/{userId}/favoriteGroups/{groupId} {
+      allow read, write: if isSelf(userId);
+    }
+
+    match /users/{userId}/visits/{groupId} {
+      allow read, write: if isSelf(userId);
+    }
+
+    // The Owner's saved test accounts (his own list, read and written only by him).
+    match /ownerTestAccounts/{userId} {
+      allow read, write: if isOwner() && isSelf(userId);
+    }
+
+    // Everything else stays closed.
+
+    // ---------- Daily check-in ----------
+    // The Owner sets, per item, the most one check-in can give (dailyConfig/main.max). A user
+    // writes one dailyClaims record per day; the items arrive in the same write and are limited
+    // by that maximum. The day changes at 5 am Pakistan time (UTC + 5 hours).
+    match /dailyConfig/{docId} {
+      allow read: if signedIn();
+      allow write: if isOwner();
+    }
+
+    match /dailyClaims/{userId} {
+      allow read: if isSelf(userId) || isOwner();
+      allow create: if isSelf(userId) && dailyClaimWritten();
+      allow update: if isSelf(userId) && dailyClaimWritten() && resource.data.day != request.resource.data.day;
+    }
+
+    function dailyDay() {
+      let t = request.time + duration.value(5, 'h');
+      return string(t.year()) + '-' + string(t.month()) + '-' + string(t.day());
+    }
+
+    function dailyClaimWritten() {
+      let d = request.resource.data;
+      return d.keys().hasOnly(['day', 'at', 'stock', 'stockN'])
+        && d.day == dailyDay()
+        && d.at == request.time
+        && d.stock is string
+        && d.stockN is int
+        && d.stockN >= 0
+        && d.stockN <= 10
+        && (d.stockN == 0 || d.stock.size() > 0);
+    }
+
+    function dailyMax() {
+      return get(/databases/$(database)/documents/dailyConfig/main).data.max;
+    }
+
+    // Today's claim is written in this same write, and there was none for today before.
+    function dailyToday(userId) {
+      let path = /databases/$(database)/documents/dailyClaims/$(userId);
+      return getAfter(path).data.day == dailyDay()
+        && (!exists(path) || get(path).data.day != dailyDay());
+    }
+
+    function dailyCoins(userId) {
+      let add = request.resource.data.coins - resource.data.coins;
+      return dailyToday(userId)
+        && add >= 1
+        && add <= dailyMax().get('coins', 0)
+        && request.resource.data.authority == resource.data.authority
+        && centsUnchanged()
+        && request.resource.data.get('lastAdAt', null) == resource.data.get('lastAdAt', null);
+    }
+
+    function dailyStep(key) {
+      let up = request.resource.data[key] - resource.data[key];
+      return up >= 0 && up <= dailyMax().get(key, 0);
+    }
+
+    function cannonDaily(userId) {
+      let changed = request.resource.data.diff(resource.data).affectedKeys();
+      return dailyToday(userId)
+        && changed.hasAny(['gold', 'fire', 'explosive', 'green'])
+        && changed.hasOnly(['gold', 'fire', 'explosive', 'green', 'bought'])
+        && (!changed.hasAny(['gold']) || dailyStep('gold'))
+        && (!changed.hasAny(['fire']) || dailyStep('fire'))
+        && (!changed.hasAny(['explosive']) || dailyStep('explosive'))
+        && (!changed.hasAny(['green']) || dailyStep('green'));
+    }
+
+    // One Game Shop item, named in today's claim, grows by the amount in the claim.
+    function stockDaily(userId) {
+      let old = resource == null ? {} : resource.data;
+      let changed = request.resource.data.diff(old).affectedKeys();
+      let claim = getAfter(/databases/$(database)/documents/dailyClaims/$(userId)).data;
+      return dailyToday(userId)
+        && claim.stockN >= 1
+        && changed.size() == 1
+        && changed.hasOnly([claim.stock])
+        && request.resource.data[claim.stock] == old.get(claim.stock, 0) + claim.stockN
+        && claim.stockN <= dailyMax().get('s_' + claim.stock, 0);
+    }
+
+
+    // Weekly leaderboard: the week's starting point and prizes. Only the Owner writes.
+    match /leaderboardWeek/{docId} {
+      allow read: if signedIn();
+      allow write: if isOwner();
+    }
+
+
+    // ---------- Tic-Tac-Toe ----------
+    // A player sits in tttQueue (waiting, or pointing at the game they are in). Whoever joins a
+    // waiting player creates the game. Every move, payment, timeout and result is checked here.
+    match /tttQueue/{userId} {
+      allow read: if signedIn();
+      allow create: if isSelf(userId) && tttSeatOwn();
+      allow update: if (isSelf(userId) && tttSeatOwn()) || tttSeatTaken(userId);
+      allow delete: if isSelf(userId) || isOwner();
+    }
+
+    function tttSeatOwn() {
+      let d = request.resource.data;
+      return d.keys().hasOnly(['mode', 'stake', 'at', 'game', 'name'])
+        && d.mode in ['free', 'coin']
+        && d.stake is int
+        && (d.mode == 'free' ? d.stake == 0 : d.stake in [1, 5, 10, 50, 100])
+        && d.at == request.time
+        && d.name is string
+        && d.game is string
+        && (d.game == '' || tttIn(getAfter(/databases/$(database)/documents/tttGames/$(d.game)).data));
+    }
+
+    function tttIn(g) {
+      return g.a == request.auth.uid || g.b == request.auth.uid;
+    }
+
+    // Somebody joins a waiting player: only the game field of the waiting seat changes.
+    function tttSeatTaken(waiter) {
+      let d = request.resource.data;
+      let g = getAfter(/databases/$(database)/documents/tttGames/$(d.game)).data;
+      return signedIn()
+        && resource.data.game == ''
+        && d.game is string
+        && d.game != ''
+        && d.diff(resource.data).affectedKeys().hasOnly(['game'])
+        && g.a == waiter
+        && g.b == request.auth.uid
+        && g.mode == resource.data.mode
+        && g.stake == resource.data.stake
+        && g.prev == '';
+    }
+
+    match /tttGames/{gid} {
+      allow read: if signedIn() && (resource.data.a == request.auth.uid || resource.data.b == request.auth.uid || isOwner());
+      allow create: if signedIn() && tttGameNew(gid);
+      allow update: if signedIn() && tttGameChange();
+      allow delete: if isOwner();
+    }
+
+    function tttGameNew(gid) {
+      let d = request.resource.data;
+      return d.keys().hasOnly(['a', 'b', 'aName', 'bName', 'mode', 'stake', 'board', 'x', 'turn', 'status',
+               'winner', 'paidA', 'paidB', 'claimedA', 'claimedB', 'at', 'turnAt', 'rematchBy', 'next', 'prev'])
+        && d.b == request.auth.uid
+        && d.a != request.auth.uid
+        && d.aName is string && d.bName is string
+        && d.board == ['', '', '', '', '', '', '', '', '']
+        && d.x in [d.a, d.b]
+        && d.turn == d.x
+        && d.status == 'play'
+        && d.winner == ''
+        && d.mode in ['free', 'coin']
+        && (d.mode == 'free' ? d.stake == 0 : d.stake in [1, 5, 10, 50, 100])
+        && d.paidA == (d.mode == 'free')
+        && d.paidB == (d.mode == 'free')
+        && d.claimedA == false && d.claimedB == false
+        && d.at == request.time && d.turnAt == request.time
+        && d.rematchBy == '' && d.next == ''
+        && (d.prev == '' ? tttFromSeat(d) : tttFromRematch(gid, d));
+    }
+
+    function tttFromSeat(d) {
+      let q = get(/databases/$(database)/documents/tttQueue/$(d.a)).data;
+      return q.game == '' && q.mode == d.mode && q.stake == d.stake;
+    }
+
+    // A rematch: the other player asked, I accept, and whoever started the last game moves second.
+    function tttFromRematch(gid, d) {
+      let before = get(/databases/$(database)/documents/tttGames/$(d.prev)).data;
+      let after = getAfter(/databases/$(database)/documents/tttGames/$(d.prev)).data;
+      return before.status == 'done'
+        && before.winner != 'cancel'
+        && before.rematchBy != ''
+        && before.rematchBy != request.auth.uid
+        && before.next == ''
+        && after.next == gid
+        && d.a == before.rematchBy
+        && ((before.a == request.auth.uid && before.b == d.a) || (before.b == request.auth.uid && before.a == d.a))
+        && d.mode == before.mode
+        && d.stake == before.stake
+        && d.x != before.x;
+    }
+
+    function tttGameChange() {
+      let me = request.auth.uid;
+      let b = resource.data;
+      let a = request.resource.data;
+      let changed = a.diff(b).affectedKeys();
+      return (me == b.a || me == b.b)
+        && (tttPay(me, b, a, changed) || tttMove(me, b, a, changed) || tttResign(me, b, a, changed)
+            || tttTimeout(me, b, a, changed) || tttCancel(b, a, changed) || tttClaim(me, b, a, changed)
+            || tttAsk(me, b, a, changed) || tttLink(me, b, a, changed));
+    }
+
+    function tttWalletNow(me) {
+      return get(/databases/$(database)/documents/wallets/$(me)).data.coins;
+    }
+
+    function tttWalletAfter(me) {
+      return getAfter(/databases/$(database)/documents/wallets/$(me)).data.coins;
+    }
+
+    // My stake goes into the game; the wallet takes exactly the stake in the same write.
+    function tttPay(me, b, a, changed) {
+      return b.status == 'play'
+        && b.mode == 'coin'
+        && changed.hasOnly([me == b.a ? 'paidA' : 'paidB'])
+        && (me == b.a ? (!b.paidA && a.paidA) : (!b.paidB && a.paidB))
+        && tttWalletAfter(me) == tttWalletNow(me) - b.stake;
+    }
+
+    function tttBoardStep(o, n, m) {
+      return o.size() == 9 && n.size() == 9
+        && (o[0] == n[0] || (o[0] == '' && n[0] == m))
+        && (o[1] == n[1] || (o[1] == '' && n[1] == m))
+        && (o[2] == n[2] || (o[2] == '' && n[2] == m))
+        && (o[3] == n[3] || (o[3] == '' && n[3] == m))
+        && (o[4] == n[4] || (o[4] == '' && n[4] == m))
+        && (o[5] == n[5] || (o[5] == '' && n[5] == m))
+        && (o[6] == n[6] || (o[6] == '' && n[6] == m))
+        && (o[7] == n[7] || (o[7] == '' && n[7] == m))
+        && (o[8] == n[8] || (o[8] == '' && n[8] == m))
+        && ((o[0] == n[0] ? 0 : 1) + (o[1] == n[1] ? 0 : 1) + (o[2] == n[2] ? 0 : 1)
+            + (o[3] == n[3] ? 0 : 1) + (o[4] == n[4] ? 0 : 1) + (o[5] == n[5] ? 0 : 1)
+            + (o[6] == n[6] ? 0 : 1) + (o[7] == n[7] ? 0 : 1) + (o[8] == n[8] ? 0 : 1)) == 1;
+    }
+
+    function tttLine(n, i, j, k) {
+      return n[i] != '' && n[i] == n[j] && n[j] == n[k];
+    }
+
+    function tttWon(n) {
+      return tttLine(n, 0, 1, 2) || tttLine(n, 3, 4, 5) || tttLine(n, 6, 7, 8)
+        || tttLine(n, 0, 3, 6) || tttLine(n, 1, 4, 7) || tttLine(n, 2, 5, 8)
+        || tttLine(n, 0, 4, 8) || tttLine(n, 2, 4, 6);
+    }
+
+    function tttFull(n) {
+      return n[0] != '' && n[1] != '' && n[2] != '' && n[3] != '' && n[4] != ''
+        && n[5] != '' && n[6] != '' && n[7] != '' && n[8] != '';
+    }
+
+    function tttMove(me, b, a, changed) {
+      return b.status == 'play'
+        && b.paidA && b.paidB
+        && b.turn == me
+        && changed.hasAll(['board', 'turn', 'turnAt'])
+        && changed.hasOnly(['board', 'turn', 'turnAt', 'status', 'winner'])
+        && a.turnAt == request.time
+        && a.turn == (me == b.a ? b.b : b.a)
+        && tttBoardStep(b.board, a.board, me == b.x ? 'X' : 'O')
+        && (tttWon(a.board)
+            ? (a.status == 'done' && a.winner == me)
+            : (tttFull(a.board)
+                ? (a.status == 'done' && a.winner == 'draw')
+                : (a.status == 'play' && a.winner == '')));
+    }
+
+    function tttResign(me, b, a, changed) {
+      return b.status == 'play'
+        && b.paidA && b.paidB
+        && changed.hasOnly(['status', 'winner'])
+        && a.status == 'done'
+        && a.winner == (me == b.a ? b.b : b.a);
+    }
+
+    // The player on the move did not move for a minute: the other one wins.
+    function tttTimeout(me, b, a, changed) {
+      return b.status == 'play'
+        && b.paidA && b.paidB
+        && b.turn != me
+        && request.time > b.turnAt + duration.value(60, 's')
+        && changed.hasOnly(['status', 'winner'])
+        && a.status == 'done'
+        && a.winner == me;
+    }
+
+    // Somebody did not pay in a minute: the game is cancelled and payers get their stake back.
+    function tttCancel(b, a, changed) {
+      return b.status == 'play'
+        && !(b.paidA && b.paidB)
+        && request.time > b.at + duration.value(60, 's')
+        && changed.hasOnly(['status', 'winner'])
+        && a.status == 'done'
+        && a.winner == 'cancel';
+    }
+
+    // What a finished game owes a player: the pot to the winner, a stake back after a draw or a
+    // cancelled game, nothing to the loser.
+    function tttOwed(me, b) {
+      return b.mode != 'coin' ? 0
+        : (b.winner == me ? ((b.paidA && b.paidB) ? 2 * b.stake : 0)
+          : (b.winner == 'draw' ? ((b.paidA && b.paidB) ? b.stake : 0)
+            : (b.winner == 'cancel' ? ((me == b.a ? b.paidA : b.paidB) ? b.stake : 0) : 0)));
+    }
+
+    function tttClaim(me, b, a, changed) {
+      return b.status == 'done'
+        && changed.hasOnly([me == b.a ? 'claimedA' : 'claimedB'])
+        && (me == b.a ? (!b.claimedA && a.claimedA) : (!b.claimedB && a.claimedB))
+        && tttWalletAfter(me) == tttWalletNow(me) + tttOwed(me, b);
+    }
+
+    function tttAsk(me, b, a, changed) {
+      return b.status == 'done'
+        && b.winner != 'cancel'
+        && b.rematchBy == ''
+        && b.next == ''
+        && changed.hasOnly(['rematchBy'])
+        && a.rematchBy == me;
+    }
+
+    function tttLink(me, b, a, changed) {
+      return b.status == 'done'
+        && b.rematchBy != ''
+        && b.rematchBy != me
+        && b.next == ''
+        && changed.hasOnly(['next'])
+        && a.next is string
+        && a.next != ''
+        && existsAfter(/databases/$(database)/documents/tttGames/$(a.next));
+    }
+
+    // The wallet pays my stake into the game the seat points at, in the same write as the game says so.
+    function tttStakeDebited(userId) {
+      let gp = /databases/$(database)/documents/tttGames/$(get(/databases/$(database)/documents/tttQueue/$(userId)).data.game);
+      let b = get(gp).data;
+      let g = getAfter(gp).data;
+      return b.mode == 'coin'
+        && (userId == b.a ? (!b.paidA && g.paidA) : (!b.paidB && g.paidB))
+        && request.resource.data.coins == resource.data.coins - b.stake
+        && request.resource.data.authority == resource.data.authority
+        && centsUnchanged()
+        && request.resource.data.get('lastAdAt', null) == resource.data.get('lastAdAt', null);
+    }
+
+    // The wallet receives what the finished game owes, when the game says it was collected.
+    function tttCollected(userId) {
+      let gp = /databases/$(database)/documents/tttGames/$(get(/databases/$(database)/documents/tttQueue/$(userId)).data.game);
+      let b = get(gp).data;
+      let g = getAfter(gp).data;
+      return b.status == 'done'
+        && (userId == b.a ? (!b.claimedA && g.claimedA) : (!b.claimedB && g.claimedB))
+        && tttOwed(userId, b) > 0
+        && request.resource.data.coins == resource.data.coins + tttOwed(userId, b)
+        && request.resource.data.authority == resource.data.authority
+        && centsUnchanged()
+        && request.resource.data.get('lastAdAt', null) == resource.data.get('lastAdAt', null);
+    }
+
+    match /tttStats/{userId} {
+      allow read: if signedIn();
+      allow create, update: if isSelf(userId) && tttStatsStep(userId);
+    }
+
+    // One result is counted, in the same write as the game says it was collected.
+    function tttStatsStep(userId) {
+      let old = resource == null ? {} : resource.data;
+      let d = request.resource.data;
+      let gp = /databases/$(database)/documents/tttGames/$(get(/databases/$(database)/documents/tttQueue/$(userId)).data.game);
+      let b = get(gp).data;
+      let g = getAfter(gp).data;
+      let field = b.winner == userId ? 'wins' : (b.winner == 'draw' ? 'draws' : 'losses');
+      return b.status == 'done'
+        && b.winner != 'cancel'
+        && (userId == b.a ? (!b.claimedA && g.claimedA) : (!b.claimedB && g.claimedB))
+        && d.keys().hasOnly(['wins', 'draws', 'losses'])
+        && d.diff(old).affectedKeys().hasOnly([field])
+        && d[field] == old.get(field, 0) + 1;
+    }
+
+  }
+}
