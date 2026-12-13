@@ -60,7 +60,7 @@ service cloud.firestore {
     }
 
     // The info name is free to change: it stays as it is, or it is a valid new name.
-    function nameAllowed(userId) {
+    function nameAllowed() {
       return (resource != null && request.resource.data.name == resource.data.name)
         || validName(request.resource.data.name);
     }
@@ -103,7 +103,7 @@ service cloud.firestore {
         && noLinks(request.resource.data.get('bio', ''))
         && request.resource.data.get('gender', '') in ['', 'male', 'female']
         && request.resource.data.name is string
-        && nameAllowed(userId)
+        && nameAllowed()
         && request.resource.data.name.size() >= 1
         && request.resource.data.name.size() <= 50
         && request.resource.data.nameLower is string
@@ -2839,7 +2839,7 @@ service cloud.firestore {
             && request.resource.data.diamond is int
             && request.resource.data.skeleton >= 0
             && request.resource.data.diamond >= 0
-            && (keyAdGranted(userId) || vaultKeyPaid(userId) || vaultKeyWon(userId) || vaultKeyBought(userId) || keysDealGranted(userId)));
+            && (keyAdGranted(userId) || vaultKeyPaid(userId) || vaultKeyWon(userId) || vaultKeyBought() || keysDealGranted(userId)));
     }
 
     // The Owner sets what a Skeleton or Diamond key costs, and the pictures of the Game Shop.
@@ -2947,7 +2947,7 @@ service cloud.firestore {
 
     // Keys bought in the Game Shop: one kind grows by the quantity and the wallet pays
     // price x quantity in the same write.
-    function vaultKeyBought(userId) {
+    function vaultKeyBought() {
       let before = resource.data;
       let after = request.resource.data;
       let key = after.skeleton > before.skeleton ? 'skeleton' : 'diamond';
@@ -3388,7 +3388,7 @@ service cloud.firestore {
     match /tttGames/{gid} {
       allow read: if signedIn() && (resource.data.a == request.auth.uid || resource.data.b == request.auth.uid || isOwner());
       allow create: if signedIn() && tttGameNew(gid);
-      allow update: if signedIn() && tttGameChange(gid);
+      allow update: if signedIn() && tttGameChange();
       allow delete: if isOwner();
     }
 
@@ -3436,7 +3436,7 @@ service cloud.firestore {
         && d.x != before.x;
     }
 
-    function tttGameChange(gid) {
+    function tttGameChange() {
       let me = request.auth.uid;
       let b = resource.data;
       let a = request.resource.data;
