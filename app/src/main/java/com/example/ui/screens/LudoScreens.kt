@@ -130,9 +130,12 @@ private fun LudoLobby(onBack: () -> Unit, onOpen: (String) -> Unit) {
             SectionCard {
                 Text("New table", style = MaterialTheme.typography.titleMedium)
                 Text("Game type", style = MaterialTheme.typography.labelMedium)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf(Ludo.QUICK, Ludo.CLASSIC, Ludo.TEAM, Ludo.ARROW).forEach { m ->
-                        FilterChip(mode == m, { mode = m; if (m == Ludo.TEAM) max = 4 }, label = { Text(if (m == Ludo.TEAM) "Team Up" else Ludo.modeName(m)) })
+                listOf(listOf(Ludo.QUICK, Ludo.CLASSIC), listOf(Ludo.TEAM, Ludo.ARROW)).forEach { pair ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        pair.forEach { m ->
+                            FilterChip(mode == m, { mode = m; if (m == Ludo.TEAM) max = 4 },
+                                label = { Text(if (m == Ludo.TEAM) "Team Up" else Ludo.modeName(m), maxLines = 1, softWrap = false) })
+                        }
                     }
                 }
                 Text(Ludo.modeRule(mode), style = MaterialTheme.typography.bodySmall)
