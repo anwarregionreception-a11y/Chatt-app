@@ -2331,10 +2331,10 @@ service cloud.firestore {
     function ludoCollected(userId) {
       let b = get(/databases/$(database)/documents/ludoGames/$(request.resource.data.lastGroupId)).data;
       let g = getAfter(/databases/$(database)/documents/ludoGames/$(request.resource.data.lastGroupId)).data;
-      return b.status == 'done' && (b.mode == 'team' ? b.stake * 2 : b.stake * b.paid.size()) > 0
+      return b.status == 'done' && (b.mode == 'team' ? b.stake * 2 : ludoPot(b)) > 0
         && ((b.winnerUid == userId && !b.claimed && g.claimed == true)
             || (b.mate != '' && b.mate == userId && !b.claimed2 && g.claimed2 == true))
-        && request.resource.data.coins == resource.data.coins + (b.mode == 'team' ? b.stake * 2 : b.stake * b.paid.size())
+        && request.resource.data.coins == resource.data.coins + (b.mode == 'team' ? b.stake * 2 : ludoPot(b))
         && request.resource.data.authority == resource.data.authority
         && centsUnchanged()
         && request.resource.data.get('lastAdAt', null) == resource.data.get('lastAdAt', null);
