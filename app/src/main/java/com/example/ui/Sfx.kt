@@ -119,4 +119,51 @@ object Sfx {
         m.tone(500.0, 0.15, 0.15, 0.3, 300.0, true)
         play(m.out())
     }
+
+    // ---- Ludo sounds
+
+    /** Dice shaken in a cup: a quick rattle of little clicks. */
+    fun ludoRoll() {
+        val m = Mix(0.7)
+        var t = 0.0
+        while (t < 0.55) {
+            m.noise(t, 0.02, 0.45)
+            m.tone(1400.0 + Random.nextDouble() * 900.0, t, 0.03, 0.18)
+            t += 0.045 + Random.nextDouble() * 0.04
+        }
+        m.tone(260.0, 0.58, 0.1, 0.3, 140.0, true)
+        play(m.out())
+    }
+
+    /** One step of a token: a short wooden tick. */
+    fun ludoStep() {
+        val m = Mix(0.1)
+        m.tone(760.0, 0.0, 0.06, 0.35, 420.0, true)
+        m.noise(0.0, 0.015, 0.2)
+        play(m.out())
+    }
+
+    /** A token is sent back to its yard. */
+    fun ludoKill() {
+        val m = Mix(0.6)
+        m.tone(620.0, 0.0, 0.2, 0.4, 180.0, true)
+        m.tone(300.0, 0.18, 0.3, 0.4, 90.0, true)
+        m.noise(0.0, 0.05, 0.3)
+        play(m.out())
+    }
+
+    /** A token reaches home: a short bright run. */
+    fun ludoHome() {
+        val m = Mix(0.8)
+        listOf(659.0, 784.0, 988.0, 1319.0).forEachIndexed { i, f -> m.tone(f, i * 0.09, 0.25, 0.32) }
+        play(m.out())
+    }
+
+    /** It is my turn: two soft notes. */
+    fun ludoTurn() {
+        val m = Mix(0.7)
+        m.tone(880.0, 0.0, 0.22, 0.35)
+        m.tone(1175.0, 0.16, 0.4, 0.35)
+        play(m.out())
+    }
 }

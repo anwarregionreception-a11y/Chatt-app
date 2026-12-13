@@ -28,8 +28,11 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.remote.LudoGame
 import com.example.domain.Ludo
+import com.example.ui.Sfx
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+
+private const val TURN_SECONDS = 10
 
 private val DiceFaces = listOf("", "⚀", "⚁", "⚂", "⚃", "⚄", "⚅")
 
@@ -403,22 +406,68 @@ private fun GameBody(
             else vm.ludo.moveToken(g.id, seat, Ludo.pick(g.tokens, g.acting(), g.dice, legal, g.mode))
             return@LaunchedEffect
         }
-        // An idle player (or one who left the app) is played automatically after 40 seconds
+        // A player whose phone did not play (left the app) is played by the driver after 16 seconds
         if (!bot && driver && g.seats[seat] != me) {
-            val wait = g.turnAt + 41_000L - System.currentTimeMillis()
+            val wait = g.turnAt + 16_000L - System.currentTimeMillis()
             if (wait > 0) delay(wait)
             if (g.dice == 0) vm.ludo.roll(g.id, seat)
             else vm.ludo.moveToken(g.id, seat, Ludo.pick(g.tokens, g.acting(), g.dice, legal, g.mode))
         }
     }
-    // My own turn that I left idle: the driver is me, so play it after 40 seconds
-    LaunchedEffect(g.id, g.turn, g.dice, g.status, g.turnAt) {
-        if (g.status == "play" && iControl && driver && g.seats[g.turn] == me) {
-            val wait = g.turnAt + 41_000L - System.currentTimeMillis()
-            if (wait > 0) delay(wait)
-            if (g.dice == 0) vm.ludo.roll(g.id, g.turn)
-            else vm.ludo.moveToken(g.id, g.turn, Ludo.pick(g.tokens, g.acting(), g.dice, legal, g.mode))
+    // My own turn: 10 seconds to roll, and 10 seconds to move. Miss one and Auto plays for me
+    // (on this phone) until I untick the robot box.
+    var autoMe by rememberSaveable(g.id) { mutableStateOf(false) }
+    var secsLeft by remember { mutableIntStateOf(TURN_SECONDS) }
+    val myOwnTurn = isPlayer && g.status == "play" && g.seats[g.turn] == me && g.turn !in g.left
+    LaunchedEffect(g.id, g.turn, g.dice, g.status, g.turnAt, autoMe, myOwnTurn) {
+        if (!myOwnTurn) return@LaunchedEffect
+        if (autoMe) {
+            delay(900)
+        } else {
+            val deadline = System.currentTimeMillis() + TURN_SECONDS * 1000L
+            while (true) {
+                val left = deadline - System.currentTimeMillis()
+                secsLeft = ((left + 999) / 1000).toInt().coerceIn(0, TURN_SECONDS)
+                if (left <= 0) break
+                delay(200)
+            }
+            autoMe = true
+            return@LaunchedEffect
         }
+        if (g.dice == 0) vm.ludo.roll(g.id, g.turn)
+        else vm.ludo.moveToken(g.id, g.turn, Ludo.pick(g.tokens, g.acting(), g.dice, legal, g.mode))
+    }
+
+    // Sounds (a small speaker button turns them off)
+    var soundOn by rememberSaveable { mutableStateOf(true) }
+    var seenRolls by remember(g.id) { mutableIntStateOf(g.rolls) }
+    LaunchedEffect(g.rolls) {
+        if (g.rolls != seenRolls) { seenRolls = g.rolls; if (soundOn) Sfx.ludoRoll() }
+    }
+    var seenTokens by remember(g.id) { mutableStateOf(g.tokens) }
+    LaunchedEffect(g.tokens) {
+        val before = seenTokens
+        seenTokens = g.tokens
+        if (!soundOn || before.size != g.tokens.size || before == g.tokens) return@LaunchedEffect
+        var steps = 0
+        var killed = false
+        var home = false
+        g.tokens.forEachIndexed { i, now ->
+            val was = before[i]
+            if (was != now) {
+                if (now == -1 && was >= 0) killed = true
+                else {
+                    steps = maxOf(steps, if (was < 0) 1 else minOf(kotlin.math.abs(now - was), 6))
+                    if (now == 56) home = true
+                }
+            }
+        }
+        repeat(steps) { Sfx.ludoStep(); delay(140) }
+        if (killed) Sfx.ludoKill()
+        if (home) Sfx.ludoHome()
+    }
+    LaunchedEffect(g.id, g.turn, g.dice, g.status) {
+        if (soundOn && myOwnTurn && g.dice == 0) Sfx.ludoTurn()
     }
     // The winner collects the pot once
     LaunchedEffect(g.status, g.claimed, g.claimed2) {
@@ -483,6 +532,20 @@ private fun GameBody(
                             Text("🎲 Roll")
                         }
                     }
+                }
+            }
+            if (isPlayer) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Checkbox(autoMe, { autoMe = it })
+                    Text(
+                        if (autoMe) "🤖 Auto is playing for you - untick to play yourself"
+                        else if (myOwnTurn) "🤖 Auto  (⏱ $secsLeft s)"
+                        else "🤖 Auto",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (autoMe) Galaxy.Gold else Galaxy.Muted
+                    )
+                    Spacer(Modifier.weight(1f))
+                    TextButton(onClick = { soundOn = !soundOn }) { Text(if (soundOn) "🔊" else "🔇") }
                 }
             }
             if (isPlayer && g.watch) OutlinedButton(onClick = onProxy) { Text("Let a viewer play for me") }
