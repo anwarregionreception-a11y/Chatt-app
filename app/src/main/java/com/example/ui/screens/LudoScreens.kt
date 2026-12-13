@@ -34,6 +34,9 @@ import kotlinx.coroutines.launch
 
 private const val TURN_SECONDS = 10
 
+/** The gift table this phone opened with "Play to win gifts" (this phone starts it when it is full or after 60 s). */
+private object LudoMatch { var hosting: String = "" }
+
 private val DiceFaces = listOf("", "⚀", "⚁", "⚂", "⚃", "⚄", "⚅")
 
 /** Shows the Ludo video ads the Owner set (Ad Goals, "ludo") and then runs [proceed]. */
@@ -83,15 +86,29 @@ private fun LudoLobby(onBack: () -> Unit, onOpen: (String) -> Unit) {
     var max by rememberSaveable { mutableIntStateOf(2) }
     var stake by rememberSaveable { mutableLongStateOf(0L) }
     var watch by rememberSaveable { mutableStateOf(true) }
+    var prize by rememberSaveable { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
+
+    fun quickPrize() {
+        if (busy) return
+        adGate {
+            busy = true
+            scope.launch {
+                vm.ludo.quickPrize(me, myName)
+                    .onSuccess { LudoMatch.hosting = it; onOpen(it) }
+                    .onFailure { vm.showMessage(it.message ?: "Could not find a gift table") }
+                busy = false
+            }
+        }
+    }
 
     fun create(robots: Boolean) {
         if (busy) return
         adGate {
             busy = true
             scope.launch {
-                vm.ludo.create(me, myName, mode, 0L, max, watch, robots)
-                    .onSuccess { onOpen(it) }
+                vm.ludo.create(me, myName, mode, 0L, max, watch, robots, prize = prize && !robots)
+                    .onSuccess { LudoMatch.hosting = ""; onOpen(it) }
                     .onFailure { vm.showMessage(it.message ?: "Could not make the table") }
                 busy = false
             }
@@ -131,6 +148,17 @@ private fun LudoLobby(onBack: () -> Unit, onOpen: (String) -> Unit) {
         }
         item {
             SectionCard {
+                Text("🎁 Play to win gifts", style = MaterialTheme.typography.titleMedium)
+                Text(
+                    "Up to 4 real players, each for themselves (Arrow). It starts when 4 are here, or after 60 seconds if " +
+                        "at least 2 are. The winner gets a random gift.",
+                    style = MaterialTheme.typography.bodySmall
+                )
+                Button(onClick = { quickPrize() }, enabled = !busy, modifier = Modifier.fillMaxWidth()) { Text("🎁 Play to win gifts") }
+            }
+        }
+        item {
+            SectionCard {
                 Text("New table", style = MaterialTheme.typography.titleMedium)
                 Text("Game type", style = MaterialTheme.typography.labelMedium)
                 listOf(listOf(Ludo.QUICK, Ludo.CLASSIC), listOf(Ludo.TEAM, Ludo.ARROW)).forEach { pair ->
@@ -147,6 +175,10 @@ private fun LudoLobby(onBack: () -> Unit, onOpen: (String) -> Unit) {
                     listOf(2, 3, 4).forEach { n -> FilterChip(max == n, { max = n }, enabled = mode != Ludo.TEAM || n == 4, label = { Text("$n") }) }
                 }
                 // Coin stakes are switched off for now: every table is free. (stake stays 0.)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("🎁 Winner gets a gift (real players only, not with robots)", Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+                    Switch(prize, { prize = it })
+                }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("Watch my game (viewers can look, not play)", Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
                     Switch(watch, { watch = it })
@@ -172,7 +204,7 @@ private fun LudoLobby(onBack: () -> Unit, onOpen: (String) -> Unit) {
         if (waiting.isEmpty()) item { Text(if (lobby.data == null) "Loading..." else "No open tables. Make one!", style = MaterialTheme.typography.bodySmall) }
         items(waiting, key = { "w_" + it.id }) { g ->
             SectionCard {
-                Text("${g.names[0]}'s table", fontWeight = FontWeight.Bold)
+                Text((if (g.prize) "🎁 " else "") + "${g.names[0]}'s table", fontWeight = FontWeight.Bold)
                 Text(
                     "${Ludo.modeName(g.mode)} - " +
                         (if (g.stake == 0L) "free" else "${g.stake} coins") +
@@ -378,6 +410,42 @@ private fun GameBody(
         if (canWatch && g.watch && g.status != "gone") vm.ludo.addWatcher(me, g.id)
     }
 
+    // A gift table opened by "Play to win gifts": this phone starts it (4 players, or 2+ after 60 s)
+    val latest by rememberUpdatedState(g)
+    LaunchedEffect(g.id) {
+        if (!(g.prize && g.host == me && LudoMatch.hosting == g.id)) return@LaunchedEffect
+        val begun = System.currentTimeMillis()
+        while (true) {
+            delay(1000)
+            val cur = latest
+            if (cur.status != "wait") return@LaunchedEffect
+            val seated = cur.seats.count { it != "" && it != "x" }
+            if (cur.seats.none { it == "" }) { vm.ludo.start(me, cur.id, false); return@LaunchedEffect }
+            if (System.currentTimeMillis() - begun >= 60_000L) {
+                if (seated >= 2) vm.ludo.start(me, cur.id, false)
+                else {
+                    vm.ludo.leave(me, cur.id)
+                    vm.showMessage("Nobody joined yet. Try again in a moment.")
+                    onClose()
+                }
+                return@LaunchedEffect
+            }
+        }
+    }
+
+    // The winner of a gift table gets a random gift (once)
+    var prizeText by remember(g.id) { mutableStateOf<String?>(null) }
+    LaunchedEffect(g.status, g.winnerUid, g.mate) {
+        if (g.status == "done" && g.prize && (g.winnerUid == me || (g.mate.isNotEmpty() && g.mate == me))) {
+            vm.ludo.claimPrize(me, g.id)
+                .onSuccess { w ->
+                    val name = RingStyles.everything.firstOrNull { it.id == w.ring }?.name ?: "Ring ${w.ring}"
+                    prizeText = "$name ring for ${w.days} day" + (if (w.days == 1L) "" else "s")
+                }
+                .onFailure { vm.showMessage(it.message ?: "Could not give the gift") }
+        }
+    }
+
     if (g.status == "wait" || g.status == "gone") {
         WaitingRoom(g, me, onInfo, onInvite, onClose)
         return
@@ -407,11 +475,15 @@ private fun GameBody(
             return@LaunchedEffect
         }
         // A player whose phone did not play (left the app) is played by the driver after 16 seconds
+        // (tried again after 41 seconds in case the rules still wait that long)
         if (!bot && driver && g.seats[seat] != me) {
-            val wait = g.turnAt + 16_000L - System.currentTimeMillis()
-            if (wait > 0) delay(wait)
-            if (g.dice == 0) vm.ludo.roll(g.id, seat)
-            else vm.ludo.moveToken(g.id, seat, Ludo.pick(g.tokens, g.acting(), g.dice, legal, g.mode))
+            for (after in listOf(16_000L, 41_000L)) {
+                val wait = g.turnAt + after - System.currentTimeMillis()
+                if (wait > 0) delay(wait)
+                val r = if (g.dice == 0) vm.ludo.roll(g.id, seat)
+                else vm.ludo.moveToken(g.id, seat, Ludo.pick(g.tokens, g.acting(), g.dice, legal, g.mode))
+                if (r.isSuccess) break
+            }
         }
     }
     // My own turn: 10 seconds to roll, and 10 seconds to move. Miss one and Auto plays for me
@@ -486,7 +558,7 @@ private fun GameBody(
     ) {
         val pot = g.stake * g.paid.size
         Text(
-            Ludo.modeName(g.mode) + (if (pot > 0) " - pot $pot coins" else " - free") +
+            (if (g.prize) "🎁 " else "") + Ludo.modeName(g.mode) + (if (pot > 0) " - pot $pot coins" else " - free") +
                 (if (g.watchers.isNotEmpty()) " - 👁 ${g.watchers.size}" else ""),
             color = Galaxy.Muted, style = MaterialTheme.typography.labelMedium
         )
@@ -508,6 +580,14 @@ private fun GameBody(
             else g.names.getOrNull(g.winner).orEmpty()
             SectionCard {
                 Text("🏆 $winName wins!", style = MaterialTheme.typography.titleLarge, color = LudoColors.getOrElse(g.winner) { Galaxy.Gold })
+                if (g.prize) {
+                    val won = g.winnerUid == me || (g.mate.isNotEmpty() && g.mate == me)
+                    Text(
+                        if (prizeText != null) "🎁 You won: $prizeText (find it in Shop > Profile Rings)"
+                        else if (won) "🎁 Getting your gift..." else "🎁 This was a gift game",
+                        color = Galaxy.Gold, style = MaterialTheme.typography.bodyMedium
+                    )
+                }
                 if (g.stake > 0L) Text(
                     if (g.mode == Ludo.TEAM) "Pot: ${g.stake * g.paid.size} coins, shared by the team (${g.stake * 2} each)"
                     else "Pot: ${g.stake * g.paid.size} coins",

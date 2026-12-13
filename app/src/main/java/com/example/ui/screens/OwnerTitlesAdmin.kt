@@ -97,6 +97,7 @@ fun RingsAdmin() {
                 repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
             }
         }
+        LudoPrizesAdmin()
     }
 }
 
@@ -222,6 +223,74 @@ fun OwnerTitlesInfo() {
                 val rightsText = t.rights.mapNotNull { TitleRight.from(it)?.detail }
                 if (rightsText.isNotEmpty()) Text("Rights: " + rightsText.joinToString("; "), style = MaterialTheme.typography.bodySmall)
                 Text("Given by the Owner.", style = MaterialTheme.typography.labelSmall)
+            }
+        }
+    }
+}
+
+
+/** Owner panel: the rings a Ludo "Play to win gifts" winner can get (a random one, by chance). */
+@Composable
+fun LudoPrizesAdmin() {
+    val viewModel = LocalAppViewModel.current
+    val prizes = rememberLive("admin_ludo_prizes") { viewModel.ludo.observePrizes() }.data.orEmpty()
+    var pick by remember { mutableIntStateOf(0) }
+    var days by remember { mutableStateOf("7") }
+    var weight by remember { mutableStateOf("1") }
+
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("🎁 Ludo gifts", style = MaterialTheme.typography.titleLarge)
+        Text(
+            "The winner of a \"Play to win gifts\" game gets one of these rings at random. Chance: a ring with chance 2 " +
+                "comes up twice as often as one with chance 1. The ring lasts the days you set.",
+            style = MaterialTheme.typography.bodySmall
+        )
+        Text(
+            if (prizes.isEmpty()) "No gift chosen yet - winners get nothing until you add some."
+            else "Gifts now: " + prizes.entries.sortedBy { it.key }.joinToString("  ") {
+                "#${it.key} (${it.value.first}d, chance ${it.value.second})"
+            },
+            style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold
+        )
+        Text("Tap a ring below, set days and chance, then Save. Tap a gift ring and Remove to take it out.", style = MaterialTheme.typography.bodySmall)
+        RingStyles.everything.chunked(5).forEach { row ->
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                row.forEach { style ->
+                    val isPrize = style.id in prizes
+                    Column(
+                        Modifier.weight(1f).clickable {
+                            pick = style.id
+                            prizes[style.id]?.let { days = it.first.toString(); weight = it.second.toString() }
+                        },
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        RingPreview(style.id, 48.dp)
+                        Text(
+                            (if (isPrize) "🎁" else "") + style.id,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = if (style.id == pick) FontWeight.Bold else FontWeight.Normal,
+                            color = if (style.id == pick) Color(0xFFFFC83D) else Color.Unspecified
+                        )
+                    }
+                }
+                repeat(5 - row.size) { Spacer(Modifier.weight(1f)) }
+            }
+        }
+        if (pick > 0) {
+            Text("Ring #$pick ${RingStyles.everything.firstOrNull { it.id == pick }?.name.orEmpty()}", fontWeight = FontWeight.Bold)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(days, { days = it.filter(Char::isDigit).take(4) }, label = { Text("Days") }, singleLine = true, modifier = Modifier.weight(1f))
+                OutlinedTextField(weight, { weight = it.filter(Char::isDigit).take(4) }, label = { Text("Chance") }, singleLine = true, modifier = Modifier.weight(1f))
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = {
+                    viewModel.runAction("Gift saved") {
+                        viewModel.ludo.setPrize(pick, days.toLongOrNull() ?: 0L, weight.toLongOrNull() ?: 0L)
+                    }
+                }) { Text("Save as gift") }
+                if (pick in prizes) OutlinedButton(onClick = {
+                    viewModel.runAction("Gift removed") { viewModel.ludo.removePrize(pick) }
+                }) { Text("Remove") }
             }
         }
     }
