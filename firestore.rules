@@ -234,7 +234,6 @@ service cloud.firestore {
             && request.resource.data.authority is int
             && request.resource.data.coins >= 0
             && ((request.resource.data.get('lastPurchase', '') == 'ttt' && (tttStakeDebited(userId) || tttCollected(userId)))
-                || (request.resource.data.get('lastPurchase', '').matches('ludo/.*') && (ludoCollected(userId) || ludoRefund(userId)))
                 || (request.resource.data.get('lastPurchase', '') == 'daily' && dailyCoins(userId))
                 || spending() || cannonCollected(userId) || adReward() || vaultCoinsPaid(userId)
                 || vaultAuthorityWon(userId) || lotteryTicketPaid(userId) || lotteryPrizePaid(userId) || knifeTokenPaid(userId) || knifeCollected(userId)
@@ -2482,6 +2481,18 @@ service cloud.firestore {
     function ludoClaim(b, a, me, k) {
       return (k.hasOnly(['claimed']) && b.status == 'done' && b.winnerUid == me && !b.claimed && a.claimed == true)
         || (k.hasOnly(['claimed2']) && b.status == 'done' && b.mate != '' && b.mate == me && !b.claimed2 && a.claimed2 == true);
+    }
+
+    // Ludo coins (stake refund and winner's pot) live in their own rule, apart from the long
+    // wallet rule above. Taking a stake out is the normal spending() rule.
+    match /wallets/{userId} {
+      allow update: if isSelf(userId)
+        && request.resource.data.keys().hasOnly(['coins', 'authority', 'lastGroupId', 'lastAdAt', 'lastPurchase', 'cents'])
+        && request.resource.data.coins is int
+        && request.resource.data.authority is int
+        && request.resource.data.coins >= 0
+        && request.resource.data.get('lastPurchase', '').matches('ludo/.*')
+        && (ludoCollected(userId) || ludoRefund(userId));
     }
 
     match /ludoInvites/{inviteId} {
