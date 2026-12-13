@@ -123,7 +123,7 @@ class CloudLudoService {
     }
 
     private fun credit(tx: com.google.firebase.firestore.Transaction, uid: String, gid: String, amount: Long, walletSnap: DocumentSnapshot) {
-        tx.update(wallet(uid), mapOf("coins" to (walletSnap.getLong("coins") ?: 0L) + amount, "lastPurchase" to "ludo/$gid"))
+        tx.update(wallet(uid), mapOf("coins" to (walletSnap.getLong("coins") ?: 0L) + amount, "lastPurchase" to "ludo", "lastGroupId" to gid))
     }
 
     suspend fun join(uid: String, name: String, gid: String): Result<Unit> = cloudCall {

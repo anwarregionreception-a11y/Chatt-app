@@ -2329,7 +2329,7 @@ service cloud.firestore {
     function ludoPot(g) { return g.stake * g.paid.size(); }
 
     function ludoCollected(userId) {
-      let gp = /databases/$(database)/documents/ludoGames/$(request.resource.data.lastPurchase.split('/')[1]);
+      let gp = /databases/$(database)/documents/ludoGames/$(request.resource.data.lastGroupId);
       let b = get(gp).data;
       let g = getAfter(gp).data;
       let share = b.mode == 'team' ? b.stake * 2 : ludoPot(b);
@@ -2343,7 +2343,7 @@ service cloud.firestore {
     }
 
     function ludoRefund(userId) {
-      let gp = /databases/$(database)/documents/ludoGames/$(request.resource.data.lastPurchase.split('/')[1]);
+      let gp = /databases/$(database)/documents/ludoGames/$(request.resource.data.lastGroupId);
       let b = get(gp).data;
       let g = getAfter(gp).data;
       return (b.status == 'wait' || b.status == 'gone') && b.stake > 0
@@ -2491,7 +2491,8 @@ service cloud.firestore {
         && request.resource.data.coins is int
         && request.resource.data.authority is int
         && request.resource.data.coins >= 0
-        && request.resource.data.get('lastPurchase', '').matches('ludo/.*')
+        && request.resource.data.get('lastPurchase', '') == 'ludo'
+        && request.resource.data.lastGroupId is string
         && (ludoCollected(userId) || ludoRefund(userId));
     }
 
