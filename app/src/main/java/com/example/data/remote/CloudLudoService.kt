@@ -16,8 +16,10 @@ class LudoGame(
     val status: String, val winner: Int, val winnerUid: String, val claimed: Boolean,
     val proxy: Map<String, String>, val watchers: List<String>, val left: List<Int>,
     val watch: Boolean, val at: Long, val turnAt: Long, val msg: String,
-    val rolls: Int = 0, val mate: String = "", val claimed2: Boolean = false, val prize: Boolean = false
+    val rolls: Int = 0, val mate: String = "", val claimed2: Boolean = false, val prize: Boolean = false, val kills: Int = 0
 ) {
+    /** Quick Master: this seat has killed at least once, so its Home lane is open. */
+    fun killedBefore(seat: Int): Boolean = mode != Ludo.MASTER || (kills shr seat) and 1 == 1
     /** The seat whose tokens move now (the partner's when the roller has finished in Team Up). */
     fun acting(): Int = Ludo.acting(tokens, turn, mode)
     fun playing(s: Int) = seats[s] != "" && seats[s] != "x"
@@ -58,7 +60,7 @@ class CloudLudoService {
             strs("watchers"), ints("left"), getBoolean("watch") ?: true,
             getTimestamp("at")?.toDate()?.time ?: 0L, getTimestamp("turnAt")?.toDate()?.time ?: 0L,
             getString("msg").orEmpty(), (getLong("rolls") ?: 0L).toInt(), getString("mate").orEmpty(),
-            getBoolean("claimed2") ?: false, getBoolean("prize") ?: false
+            getBoolean("claimed2") ?: false, getBoolean("prize") ?: false, (getLong("kills") ?: 0L).toInt()
         )
     }
 
@@ -84,7 +86,7 @@ class CloudLudoService {
     ): Result<String> = cloudCall {
         withTimeout(CLOUD_TIMEOUT_MS * 2) {
             require(max in 2..4) { "2 to 4 players" }
-            require(mode in listOf(Ludo.QUICK, Ludo.CLASSIC, Ludo.TEAM, Ludo.ARROW)) { "Unknown game type" }
+            require(mode in listOf(Ludo.QUICK, Ludo.CLASSIC, Ludo.TEAM, Ludo.ARROW, Ludo.MASTER)) { "Unknown game type" }
             require(mode != Ludo.TEAM || max == 4) { "Team Up needs 4 players" }
             require(stake == 0L || stake == 1L) { "The stake is 1 coin" }
             require(stake == 0L || !robotsNow) { "Robots only play for fun" }
@@ -109,6 +111,7 @@ class CloudLudoService {
                 "rolls" to 0L, "mate" to "", "claimed2" to false
             )
             if (prize) data["prize"] = true
+            if (mode == Ludo.MASTER) data["kills"] = 0L
             db.runTransaction { tx ->
                 if (stake > 0L) debit(tx, uid, ref.id, stake)
                 tx.set(ref, data)
@@ -186,7 +189,7 @@ class CloudLudoService {
                 check(g.status == "play" && g.turn == expectTurn && g.dice == 0) { "Not now" }
                 val d = (1..6).random()
                 val sixes = if (d == 6) g.sixes + 1 else 0
-                val legal = Ludo.legal(g.tokens, g.acting(), d)
+                val legal = Ludo.legal(g.tokens, g.acting(), d, g.mode, g.killedBefore(g.acting()))
                 val upd = hashMapOf<String, Any>(
                     "roll" to d.toLong(), "rollSeat" to g.turn.toLong(), "rolls" to (g.rolls + 1).toLong(), "turnAt" to FieldValue.serverTimestamp()
                 )
@@ -212,12 +215,13 @@ class CloudLudoService {
                 val g = tx.get(ref).toGame() ?: error("Table not found")
                 check(g.status == "play" && g.turn == expectTurn && g.dice > 0) { "Not now" }
                 val mover = g.acting()
-                check(k in Ludo.legal(g.tokens, mover, g.dice)) { "That token cannot move" }
-                val m = Ludo.move(g.tokens, mover, k, g.dice, g.mode)
+                check(k in Ludo.legal(g.tokens, mover, g.dice, g.mode, g.killedBefore(mover))) { "That token cannot move" }
+                val m = Ludo.move(g.tokens, mover, k, g.dice, g.mode, g.killedBefore(mover))
                 val upd = hashMapOf<String, Any>(
                     "tokens" to m.tokens.map { it.toLong() }, "dice" to 0L, "turnAt" to FieldValue.serverTimestamp(),
                     "msg" to (if (m.killed) "${g.names[g.turn]} sent a token home!" else if (m.home) "${g.names[g.turn]} reached home!" else "")
                 )
+                if (g.mode == Ludo.MASTER && m.killed && !g.killedBefore(mover)) upd["kills"] = (g.kills or (1 shl mover)).toLong()
                 if (Ludo.won(m.tokens, g.turn, g.mode)) {
                     upd["status"] = "done"; upd["winner"] = g.turn.toLong(); upd["winnerUid"] = g.seats[g.turn]
                     upd["mate"] = if (g.mode == Ludo.TEAM) g.seats[Ludo.partner(g.turn)] else ""

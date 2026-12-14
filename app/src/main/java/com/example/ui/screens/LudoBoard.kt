@@ -46,12 +46,17 @@ private fun spot(seat: Int, p: Int, k: Int): Offset {
         val o = listOf(Offset(-0.6f, 0f), Offset(0f, -0.6f), Offset(0.6f, 0f), Offset(0f, 0.6f))[seat]
         return Offset(7.5f + o.x + (k - 1.5f) * 0.12f, 7.5f + o.y)
     }
-    val (c, r) = if (p <= 50) Ludo.track[Ludo.cellOf(seat, p)] else Ludo.column(seat, p)
+    val (c, r) = when {
+        p == Ludo.LOOP -> Ludo.track[Ludo.cellOf(seat, 51)]
+        p <= 50 -> Ludo.track[Ludo.cellOf(seat, p)]
+        else -> Ludo.column(seat, p)
+    }
     return Offset(c + 0.5f, r + 0.5f)
 }
 
 /** Like [spot] for a position that is between two squares while a token is walking. */
 private fun walkSpot(seat: Int, pf: Float, k: Int): Offset {
+    if (pf > 56.5f) return spot(seat, Ludo.LOOP, k)
     val lo = kotlin.math.floor(pf.toDouble()).toInt().coerceIn(-1, 56)
     val hi = (lo + 1).coerceAtMost(56)
     val f = pf - lo
@@ -77,14 +82,14 @@ private fun DrawScope.star(center: Offset, radius: Float, color: Color) {
 @Composable
 fun LudoBoard(
     tokens: List<Int>, legal: Set<Int>, tapSeat: Int?, onTap: (Int) -> Unit, modifier: Modifier = Modifier,
-    arrows: Boolean = false
+    arrows: Boolean = false, locked: Set<Int> = emptySet()
 ) {
     // Each token walks square by square to its new place (and snaps home when it is sent back)
     val walk = remember { List(16) { Animatable(tokens[it].toFloat()) } }
     tokens.forEachIndexed { i, target ->
         LaunchedEffect(i, target) {
             val a = walk[i]
-            if (target < a.value || target == Ludo.YARD) a.snapTo(target.toFloat())
+            if (target < a.value || target == Ludo.YARD || target == Ludo.LOOP) a.snapTo(target.toFloat())
             else a.animateTo(target.toFloat(), tween(((target - a.value) * 130).toInt().coerceIn(160, 1100), easing = LinearEasing))
         }
     }
@@ -152,6 +157,16 @@ fun LudoBoard(
         for (s in 0 until 4) for (p in 51..55) {
             val (c, r) = Ludo.column(s, p)
             drawRoundRect(LudoColors[s].copy(alpha = 0.55f), Offset(c * cell + 2, r * cell + 2), Size(cell - 4, cell - 4), CornerRadius(cell * 0.2f))
+        }
+        // Quick Master: a padlock on the Home lane of every seat that has not killed yet
+        for (s in locked) {
+            val (c, r) = Ludo.column(s, 53)
+            val cx = (c + 0.5f) * cell
+            val cy = (r + 0.5f) * cell
+            drawRoundRect(Color.Black.copy(alpha = 0.45f), Offset(cx - cell * 2.5f, cy - cell * 0.5f).let { if (s % 2 == 0) it else Offset(cx - cell * 0.5f, cy - cell * 2.5f) },
+                if (s % 2 == 0) Size(cell * 5f, cell) else Size(cell, cell * 5f), CornerRadius(cell * 0.2f))
+            drawArc(Color(0xFFFFE08A), 180f, 180f, false, Offset(cx - cell * 0.22f, cy - cell * 0.5f), Size(cell * 0.44f, cell * 0.5f), style = Stroke(cell * 0.09f))
+            drawRoundRect(Color(0xFFFFE08A), Offset(cx - cell * 0.3f, cy - cell * 0.12f), Size(cell * 0.6f, cell * 0.42f), CornerRadius(cell * 0.08f))
         }
         // Centre
         val mid = Offset(7.5f * cell, 7.5f * cell)

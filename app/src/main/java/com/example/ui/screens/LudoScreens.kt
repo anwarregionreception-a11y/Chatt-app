@@ -161,7 +161,7 @@ private fun LudoLobby(onBack: () -> Unit, onOpen: (String) -> Unit) {
             SectionCard {
                 Text("New table", style = MaterialTheme.typography.titleMedium)
                 Text("Game type", style = MaterialTheme.typography.labelMedium)
-                listOf(listOf(Ludo.QUICK, Ludo.CLASSIC), listOf(Ludo.TEAM, Ludo.ARROW)).forEach { pair ->
+                listOf(listOf(Ludo.QUICK, Ludo.CLASSIC), listOf(Ludo.TEAM, Ludo.ARROW), listOf(Ludo.MASTER)).forEach { pair ->
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         pair.forEach { m ->
                             FilterChip(mode == m, { mode = m; if (m == Ludo.TEAM) max = 4 },
@@ -454,7 +454,7 @@ private fun GameBody(
     val proxyFor = g.proxy[g.turn.toString()]
     val iControl = g.status == "play" && ((g.seats[g.turn] == me && g.turn !in g.left) || proxyFor == me)
     val mover = g.acting()
-    val legal = if (g.dice > 0) Ludo.legal(g.tokens, mover, g.dice) else emptyList()
+    val legal = if (g.dice > 0) Ludo.legal(g.tokens, mover, g.dice, g.mode, g.killedBefore(mover)) else emptyList()
 
     // The robots and idle players are moved by the first human at the table
     val driver = g.driver() == me
@@ -471,7 +471,7 @@ private fun GameBody(
         if (bot && driver) {
             delay(1100)
             if (g.dice == 0) vm.ludo.roll(g.id, seat)
-            else vm.ludo.moveToken(g.id, seat, Ludo.pick(g.tokens, g.acting(), g.dice, legal, g.mode))
+            else vm.ludo.moveToken(g.id, seat, Ludo.pick(g.tokens, g.acting(), g.dice, legal, g.mode, g.killedBefore(g.acting())))
             return@LaunchedEffect
         }
         // A player whose phone did not play (left the app) is played by the driver after 16 seconds
@@ -481,7 +481,7 @@ private fun GameBody(
                 val wait = g.turnAt + after - System.currentTimeMillis()
                 if (wait > 0) delay(wait)
                 val r = if (g.dice == 0) vm.ludo.roll(g.id, seat)
-                else vm.ludo.moveToken(g.id, seat, Ludo.pick(g.tokens, g.acting(), g.dice, legal, g.mode))
+                else vm.ludo.moveToken(g.id, seat, Ludo.pick(g.tokens, g.acting(), g.dice, legal, g.mode, g.killedBefore(g.acting())))
                 if (r.isSuccess) break
             }
         }
@@ -507,7 +507,7 @@ private fun GameBody(
             return@LaunchedEffect
         }
         if (g.dice == 0) vm.ludo.roll(g.id, g.turn)
-        else vm.ludo.moveToken(g.id, g.turn, Ludo.pick(g.tokens, g.acting(), g.dice, legal, g.mode))
+        else vm.ludo.moveToken(g.id, g.turn, Ludo.pick(g.tokens, g.acting(), g.dice, legal, g.mode, g.killedBefore(g.acting())))
     }
 
     // Sounds (a small speaker button turns them off)
@@ -562,6 +562,15 @@ private fun GameBody(
                 (if (g.watchers.isNotEmpty()) " - 👁 ${g.watchers.size}" else ""),
             color = Galaxy.Muted, style = MaterialTheme.typography.labelMedium
         )
+        if (g.mode == Ludo.MASTER) {
+            val mine = g.seatOf(me)
+            Text(
+                if (mine >= 0 && !g.killedBefore(mine)) "🔒 Kill 1 token to unlock Home! (your tokens keep going round until then)"
+                else if (mine >= 0) "🔓 Home is open - bring any 1 token home to win"
+                else "Quick Master: a seat needs 1 kill before its tokens may enter Home",
+                color = Galaxy.Gold, style = MaterialTheme.typography.labelMedium, textAlign = TextAlign.Center
+            )
+        }
         if (g.mode == Ludo.TEAM) Text("Team A: Red + Yellow   -   Team B: Green + Blue", color = Galaxy.Muted, style = MaterialTheme.typography.labelSmall)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             SeatBadge(g, 0, onInfo); SeatBadge(g, 1, onInfo)
@@ -569,6 +578,7 @@ private fun GameBody(
         LudoBoard(
             tokens = g.tokens, legal = legal.toSet(), tapSeat = if (iControl && g.dice > 0) mover else null,
             arrows = g.mode == Ludo.ARROW,
+            locked = if (g.mode == Ludo.MASTER) (0 until 4).filter { g.active(it) && !g.killedBefore(it) }.toSet() else emptySet(),
             onTap = { k -> scope.launch { vm.ludo.moveToken(g.id, g.turn, k).onFailure { vm.showMessage(it.message ?: "") } } }
         )
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
