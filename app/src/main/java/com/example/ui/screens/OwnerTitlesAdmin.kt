@@ -300,6 +300,7 @@ fun LudoPrizesAdmin() {
 
 
 /** Owner panel: Ludo gifts made of items (keys, balls, tokens, authority, gifts, costumes...) with a quantity. */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 fun LudoItemPrizesAdmin() {
     val viewModel = LocalAppViewModel.current
