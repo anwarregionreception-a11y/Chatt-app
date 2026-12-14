@@ -97,7 +97,6 @@ fun RingsAdmin() {
                 repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
             }
         }
-        LudoPrizesAdmin()
         LudoItemPrizesAdmin()
     }
 }
@@ -309,7 +308,6 @@ fun LudoItemPrizesAdmin() {
     val shopItems = catalog?.items ?: com.example.data.remote.GameShop.ITEMS
     val avatarItems = rememberLive("ludo_admin_avatars") { viewModel.store.observeAvatarShop() }.data.orEmpty()
     val giftItems = rememberLive("ludo_admin_gifts") { viewModel.gifts.observeShop() }.data.orEmpty()
-    val vaultItems = rememberLive("ludo_admin_vaults") { viewModel.vaults.observeVaults() }.data.orEmpty()
     val nameOf = rememberGrantNames()
     var title by remember { mutableStateOf("") }
     var weight by remember { mutableStateOf("1") }
@@ -325,29 +323,24 @@ fun LudoItemPrizesAdmin() {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("🎁 Ludo item gifts", style = MaterialTheme.typography.titleLarge)
         Text(
-            "Make a gift of items: Game items (Vault, Skeleton and Diamond keys, Cannon balls, Spin and Premium wheel tokens, " +
-                "Claw, Basketball, Crazy Knife tokens, Lottery tickets...), Authority, Costumes, Gifts, Vault tokens - each with a " +
+            "Make a gift from: Cannon balls (Gold, Fire, Explosive), Costumes and Shop gifts. Cannon balls have a " +
                 "quantity. The winner gets one gift at random (a higher Chance comes up more often).",
             style = MaterialTheme.typography.bodySmall
         )
         OutlinedTextField(title, { title = it.take(40) }, label = { Text("Gift name (example: 5 Diamond keys)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
         androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf("items" to "Game items", "authority" to "Authority", "costume" to "Costumes", "gift" to "Gifts", "vault" to "Vault token")
+            listOf("items" to "Cannon balls", "costume" to "Costumes", "gift" to "Shop gifts")
                 .forEach { (key, label) -> FilterChip(selected = group == key, onClick = { group = key }, label = { Text(label) }) }
         }
         fun toggle(key: String) { chosen = if (key in chosen) chosen - key else chosen + (key to "1") }
         androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             when (group) {
-                "items" -> shopItems.forEach { i -> FilterChip(selected = i.id in chosen, onClick = { toggle(i.id) }, label = { Text(i.title) }) }
-                "authority" -> FilterChip(selected = "authority" in chosen, onClick = { toggle("authority") }, label = { Text("Authority (stars)") })
+                "items" -> shopItems.filter { it.id in setOf("gold", "fire", "explosive") }.forEach { i -> FilterChip(selected = i.id in chosen, onClick = { toggle(i.id) }, label = { Text(i.title) }) }
                 "costume" -> avatarItems.filter { it.enabled }.forEach { c ->
                     FilterChip(selected = "costume:${c.id}" in chosen, onClick = { toggle("costume:${c.id}") }, label = { Text(c.name) })
                 }
-                "gift" -> giftItems.filter { it.enabled }.forEach { g ->
+                else -> giftItems.filter { it.enabled }.forEach { g ->
                     FilterChip(selected = "gift:${g.id}" in chosen, onClick = { toggle("gift:${g.id}") }, label = { Text(g.name) })
-                }
-                else -> vaultItems.forEach { v ->
-                    FilterChip(selected = "vault:${v.id}" in chosen, onClick = { toggle("vault:${v.id}") }, label = { Text(v.name) })
                 }
             }
         }

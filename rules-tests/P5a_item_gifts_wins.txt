@@ -3611,23 +3611,14 @@ service cloud.firestore {
     function ludoWinOk(wid) {
       let d = request.resource.data;
       let g = get(/databases/$(database)/documents/ludoGames/$(d.gid)).data;
-      return d.keys().hasOnly(['gid', 'uid', 'ring', 'days', 'at'])
+      return d.keys().hasOnly(['gid', 'uid', 'prize', 'deal', 'at'])
         && d.uid == request.auth.uid && wid == d.gid + '_' + d.uid && d.at == request.time
-        && g.status == 'done' && g.prize == true
-        && (g.winnerUid == d.uid || g.mate == d.uid)
-        && d.days == get(/databases/$(database)/documents/ludoPrizes/$(string(d.ring))).data.days;
-    }
-
-    match /avatars/{userId}/ringBuys/{pid} {
-      allow create: if isSelf(userId) && ludoRingGift(userId, pid);
-    }
-
-    function ludoRingGift(userId, pid) {
-      let d = request.resource.data;
-      let w = getAfter(/databases/$(database)/documents/ludoWins/$(pid)).data;
-      return d.keys().hasOnly(['itemId', 'price', 'days', 'boughtAt'])
-        && d.boughtAt == request.time && d.price == 0
-        && w.uid == userId && w.ring == d.itemId && w.days == d.days;
+        && d.prize is string && d.deal == 'L_' + wid
+        && g.status == 'done' && g.prize == true && g.mode == 'arrow'
+        && g.winnerUid == d.uid
+        && g.tokens[g.winner * 4] == 56 && g.tokens[g.winner * 4 + 1] == 56
+        && g.tokens[g.winner * 4 + 2] == 56 && g.tokens[g.winner * 4 + 3] == 56
+        && get(/databases/$(database)/documents/ludoPrizes/$(d.prize)).data.kind == 'deal';
     }
   }
 }

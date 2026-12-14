@@ -3611,11 +3611,29 @@ service cloud.firestore {
     function ludoWinOk(wid) {
       let d = request.resource.data;
       let g = get(/databases/$(database)/documents/ludoGames/$(d.gid)).data;
-      return d.keys().hasOnly(['gid', 'uid', 'ring', 'days', 'at'])
+      return d.keys().hasOnly(['gid', 'uid', 'prize', 'deal', 'at'])
         && d.uid == request.auth.uid && wid == d.gid + '_' + d.uid && d.at == request.time
-        && g.status == 'done' && g.prize == true
-        && (g.winnerUid == d.uid || g.mate == d.uid)
-        && d.days == get(/databases/$(database)/documents/ludoPrizes/$(string(d.ring))).data.days;
+        && d.prize is string && d.deal == 'L_' + wid
+        && g.status == 'done' && g.prize == true && g.mode == 'arrow'
+        && g.winnerUid == d.uid
+        && g.tokens[g.winner * 4] == 56 && g.tokens[g.winner * 4 + 1] == 56
+        && g.tokens[g.winner * 4 + 2] == 56 && g.tokens[g.winner * 4 + 3] == 56
+        && get(/databases/$(database)/documents/ludoPrizes/$(d.prize)).data.kind == 'deal';
+    }
+
+    match /deals/{dealId} {
+      allow create: if signedIn() && ludoDealMade(dealId);
+    }
+
+    function ludoDealMade(dealId) {
+      let d = request.resource.data;
+      let w = getAfter(/databases/$(database)/documents/ludoWins/$(d.win)).data;
+      return d.keys().hasOnly(['title', 'kind', 'price', 'salePrice', 'enabled', 'grants', 'until', 'at', 'win'])
+        && d.win is string && dealId == 'L_' + d.win
+        && !exists(/databases/$(database)/documents/ludoWins/$(d.win))
+        && w.uid == request.auth.uid && w.deal == dealId
+        && d.price == 0 && d.salePrice == 0 && d.enabled == true && d.until == 0
+        && d.grants == get(/databases/$(database)/documents/ludoPrizes/$(w.prize)).data.grants;
     }
   }
 }

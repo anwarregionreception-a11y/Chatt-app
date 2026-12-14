@@ -444,7 +444,7 @@ val first = g.winnerUid == uid && !g.claimed
                 }
                 return@withTimeout PrizeWin((old.getLong("ring") ?: 0L).toInt(), old.getLong("days") ?: 0L)
             }
-            val list = db.collection("ludoPrizes").get().await().documents
+            val list = db.collection("ludoPrizes").get().await().documents.filter { it.getString("kind") == "deal" }
             check(list.isNotEmpty()) { "The Owner has not chosen gifts yet" }
             val weights = list.map { (it.getLong("weight") ?: 1L).coerceAtLeast(1L) }
             var roll = (1..weights.sum().toInt()).random()
