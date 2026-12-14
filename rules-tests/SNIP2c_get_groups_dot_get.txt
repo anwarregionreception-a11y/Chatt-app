@@ -1,0 +1,6 @@
+
+    match /zzGetOther/{id} {
+      allow read: if get(/databases/$(database)/documents/groups/$(id)).data.get('isPublic', false) == true;
+    }
+  }
+}
