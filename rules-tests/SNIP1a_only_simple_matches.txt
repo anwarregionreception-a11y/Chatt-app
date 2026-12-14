@@ -1,0 +1,11 @@
+
+    match /ludoPrizes/{ringId} {
+      allow read: if signedIn();
+      allow write: if isOwner();
+    }
+
+    match /ludoWins/{wid} {
+      allow read: if signedIn();
+    }
+  }
+}
