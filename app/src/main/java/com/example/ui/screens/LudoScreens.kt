@@ -439,8 +439,10 @@ private fun GameBody(
         if (g.status == "done" && g.prize && (g.winnerUid == me || (g.mate.isNotEmpty() && g.mate == me))) {
             vm.ludo.claimPrize(me, g.id)
                 .onSuccess { w ->
-                    val name = RingStyles.everything.firstOrNull { it.id == w.ring }?.name ?: "Ring ${w.ring}"
-                    prizeText = "$name ring for ${w.days} day" + (if (w.days == 1L) "" else "s")
+                    prizeText = if (w.ring > 0) {
+                        val name = RingStyles.everything.firstOrNull { it.id == w.ring }?.name ?: "Ring ${w.ring}"
+                        "$name ring for ${w.days} day" + (if (w.days == 1L) "" else "s")
+                    } else w.title
                 }
                 .onFailure { vm.showMessage(it.message ?: "Could not give the gift") }
         }
@@ -593,7 +595,7 @@ private fun GameBody(
                 if (g.prize) {
                     val won = g.winnerUid == me || (g.mate.isNotEmpty() && g.mate == me)
                     Text(
-                        if (prizeText != null) "🎁 You won: $prizeText (find it in Shop > Profile Rings)"
+                        if (prizeText != null) "🎁 You won: $prizeText" + (if (prizeText!!.contains(" ring for ")) " (find it in Shop > Profile Rings)" else " (added to your account)")
                         else if (won) "🎁 Getting your gift..." else "🎁 This was a gift game",
                         color = Galaxy.Gold, style = MaterialTheme.typography.bodyMedium
                     )

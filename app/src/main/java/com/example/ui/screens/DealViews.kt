@@ -46,7 +46,7 @@ private fun activityOf(context: android.content.Context): android.app.Activity? 
 
 /** Names of everything a deal can hold: Game Shop items, authority, costumes, gifts, vault tokens. */
 @Composable
-private fun rememberGrantNames(): (String) -> String {
+internal fun rememberGrantNames(): (String) -> String {
     val vm = LocalAppViewModel.current
     val catalog = rememberLive("deal_names_cat") { vm.gameShop.observeCatalog() }.data
     val avatars = rememberLive("deal_names_av") { vm.store.observeAvatarShop() }.data.orEmpty()
@@ -63,7 +63,7 @@ private fun rememberGrantNames(): (String) -> String {
     }
 }
 
-private fun grantLine(name: (String) -> String, key: String, qty: Long): String =
+internal fun grantLine(name: (String) -> String, key: String, qty: Long): String =
     if (key.startsWith("gift:") || key.startsWith("costume:")) name(key) else "${name(key)} x$qty"
 
 /** An old rate with a red cross over it. */

@@ -98,6 +98,7 @@ fun RingsAdmin() {
             }
         }
         LudoPrizesAdmin()
+        LudoItemPrizesAdmin()
     }
 }
 
@@ -233,7 +234,8 @@ fun OwnerTitlesInfo() {
 @Composable
 fun LudoPrizesAdmin() {
     val viewModel = LocalAppViewModel.current
-    val prizes = rememberLive("admin_ludo_prizes") { viewModel.ludo.observePrizes() }.data.orEmpty()
+    val allPrizes = rememberLive("admin_ludo_prizes") { viewModel.ludo.observePrizes() }.data.orEmpty()
+    val prizes = allPrizes.filter { it.kind == "ring" }.associate { it.ring to (it.days to it.weight) }
     var pick by remember { mutableIntStateOf(0) }
     var days by remember { mutableStateOf("7") }
     var weight by remember { mutableStateOf("1") }
@@ -246,10 +248,10 @@ fun LudoPrizesAdmin() {
             style = MaterialTheme.typography.bodySmall
         )
         Text(
-            if (prizes.isEmpty()) "No gift chosen yet - winners get nothing until you add some."
-            else "Gifts now: " + prizes.entries.sortedBy { it.key }.joinToString("  ") {
+            if (allPrizes.isEmpty()) "No gift chosen yet - winners get nothing until you add some."
+            else "Ring gifts now: " + (if (prizes.isEmpty()) "none" else prizes.entries.sortedBy { it.key }.joinToString("  ") {
                 "#${it.key} (${it.value.first}d, chance ${it.value.second})"
-            },
+            }),
             style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold
         )
         Text("Tap a ring below, set days and chance, then Save. Tap a gift ring and Remove to take it out.", style = MaterialTheme.typography.bodySmall)
@@ -289,8 +291,91 @@ fun LudoPrizesAdmin() {
                     }
                 }) { Text("Save as gift") }
                 if (pick in prizes) OutlinedButton(onClick = {
-                    viewModel.runAction("Gift removed") { viewModel.ludo.removePrize(pick) }
+                    viewModel.runAction("Gift removed") { viewModel.ludo.removePrize(pick.toString()) }
                 }) { Text("Remove") }
+            }
+        }
+    }
+}
+
+
+/** Owner panel: Ludo gifts made of items (keys, balls, tokens, authority, gifts, costumes...) with a quantity. */
+@Composable
+fun LudoItemPrizesAdmin() {
+    val viewModel = LocalAppViewModel.current
+    val all = rememberLive("admin_ludo_prizes") { viewModel.ludo.observePrizes() }.data.orEmpty().filter { it.kind == "deal" }
+    val catalog = rememberLive("ludo_admin_catalog") { viewModel.gameShop.observeCatalog() }.data
+    val shopItems = catalog?.items ?: com.example.data.remote.GameShop.ITEMS
+    val avatarItems = rememberLive("ludo_admin_avatars") { viewModel.store.observeAvatarShop() }.data.orEmpty()
+    val giftItems = rememberLive("ludo_admin_gifts") { viewModel.gifts.observeShop() }.data.orEmpty()
+    val vaultItems = rememberLive("ludo_admin_vaults") { viewModel.vaults.observeVaults() }.data.orEmpty()
+    val nameOf = rememberGrantNames()
+    var title by remember { mutableStateOf("") }
+    var weight by remember { mutableStateOf("1") }
+    var group by remember { mutableStateOf("items") }
+    var chosen by remember { mutableStateOf(mapOf<String, String>()) }
+    val grants = chosen.mapNotNull { (k, v) ->
+        val one = k.startsWith("gift:") || k.startsWith("costume:")
+        (if (one) 1L else v.toLongOrNull()?.takeIf { it >= 1 })?.let { k to it }
+    }.toMap()
+    val customCount = grants.keys.count { k -> ':' !in k && k != "authority" && com.example.data.remote.GameShop.ITEMS.none { it.id == k } }
+    val vaultCount = grants.keys.count { it.startsWith("vault:") }
+
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("🎁 Ludo item gifts", style = MaterialTheme.typography.titleLarge)
+        Text(
+            "Make a gift of items: Game items (Vault, Skeleton and Diamond keys, Cannon balls, Spin and Premium wheel tokens, " +
+                "Claw, Basketball, Crazy Knife tokens, Lottery tickets...), Authority, Costumes, Gifts, Vault tokens - each with a " +
+                "quantity. The winner gets one gift at random (a higher Chance comes up more often).",
+            style = MaterialTheme.typography.bodySmall
+        )
+        OutlinedTextField(title, { title = it.take(40) }, label = { Text("Gift name (example: 5 Diamond keys)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+        androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf("items" to "Game items", "authority" to "Authority", "costume" to "Costumes", "gift" to "Gifts", "vault" to "Vault token")
+                .forEach { (key, label) -> FilterChip(selected = group == key, onClick = { group = key }, label = { Text(label) }) }
+        }
+        fun toggle(key: String) { chosen = if (key in chosen) chosen - key else chosen + (key to "1") }
+        androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            when (group) {
+                "items" -> shopItems.forEach { i -> FilterChip(selected = i.id in chosen, onClick = { toggle(i.id) }, label = { Text(i.title) }) }
+                "authority" -> FilterChip(selected = "authority" in chosen, onClick = { toggle("authority") }, label = { Text("Authority (stars)") })
+                "costume" -> avatarItems.filter { it.enabled }.forEach { c ->
+                    FilterChip(selected = "costume:${c.id}" in chosen, onClick = { toggle("costume:${c.id}") }, label = { Text(c.name) })
+                }
+                "gift" -> giftItems.filter { it.enabled }.forEach { g ->
+                    FilterChip(selected = "gift:${g.id}" in chosen, onClick = { toggle("gift:${g.id}") }, label = { Text(g.name) })
+                }
+                else -> vaultItems.forEach { v ->
+                    FilterChip(selected = "vault:${v.id}" in chosen, onClick = { toggle("vault:${v.id}") }, label = { Text(v.name) })
+                }
+            }
+        }
+        chosen.forEach { (key, qty) ->
+            if (key.startsWith("gift:") || key.startsWith("costume:")) Text("\u2022 ${nameOf(key)} (1)", style = MaterialTheme.typography.bodyMedium)
+            else DigitsField("How many: ${nameOf(key)}", qty, 6, Modifier.fillMaxWidth()) { v -> chosen = chosen + (key to v) }
+        }
+        if (customCount > 1) Text("Use at most one Owner-made item in one gift.", color = MaterialTheme.colorScheme.error)
+        if (vaultCount > 1) Text("Use only one vault token in one gift.", color = MaterialTheme.colorScheme.error)
+        DigitsField("Chance (1 or more)", weight, 4, Modifier.fillMaxWidth()) { weight = it }
+        Button(
+            enabled = title.isNotBlank() && grants.isNotEmpty() && customCount <= 1 && vaultCount <= 1 && (weight.toLongOrNull() ?: 0L) >= 1L,
+            onClick = {
+                viewModel.runAction("Gift added") {
+                    viewModel.ludo.addItemPrize(title, grants, weight.toLongOrNull() ?: 1L).also {
+                        if (it.isSuccess) { title = ""; chosen = emptyMap(); weight = "1" }
+                    }
+                }
+            },
+            modifier = Modifier.fillMaxWidth()
+        ) { Text("Add this gift") }
+        if (all.isEmpty()) Text("No item gifts yet.", style = MaterialTheme.typography.bodySmall)
+        all.forEach { p ->
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(Modifier.weight(1f)) {
+                    Text("${p.title}  (chance ${p.weight})", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodyMedium)
+                    Text(p.grants.entries.joinToString(" + ") { (id, q) -> grantLine(nameOf, id, q) }, style = MaterialTheme.typography.bodySmall)
+                }
+                OutlinedButton(onClick = { viewModel.runAction("Gift removed") { viewModel.ludo.removePrize(p.id) } }) { Text("Remove") }
             }
         }
     }

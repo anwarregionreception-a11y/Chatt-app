@@ -32,7 +32,7 @@ class CloudDealService {
     private val col = db.collection("deals")
 
     fun observe(): Flow<Live<List<Deal>>> = col.live { snap ->
-        snap.documents.map { d ->
+        snap.documents.filter { !it.id.startsWith("L_") }.map { d ->
             Deal(
                 d.id, d.getString("title").orEmpty(), d.getString("kind") ?: "other",
                 d.getLong("price") ?: 0L, d.getLong("salePrice") ?: 0L,

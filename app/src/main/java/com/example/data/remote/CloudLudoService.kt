@@ -344,13 +344,24 @@ val first = g.winnerUid == uid && !g.claimed
 
     // ---------------------------------------------------------------- Gift games
 
-    /** The prizes the Owner chose: ring number -> (days, weight). */
-    fun observePrizes(): Flow<Live<Map<Int, Pair<Long, Long>>>> =
+    /** A gift the Owner chose: a ring (ring + days) or a set of items (title + grants), with its chance. */
+    class LudoPrize(
+        val id: String, val kind: String, val ring: Int, val days: Long, val weight: Long,
+        val title: String, val grants: Map<String, Long>
+    )
+
+    fun observePrizes(): Flow<Live<List<LudoPrize>>> =
         db.collection("ludoPrizes").live { snap ->
-            snap.documents.mapNotNull { d ->
-                val ring = d.id.toIntOrNull() ?: return@mapNotNull null
-                ring to ((d.getLong("days") ?: 1L) to (d.getLong("weight") ?: 1L))
-            }.toMap()
+            snap.documents.map { d ->
+                val grants = (d.get("grants") as? Map<*, *>).orEmpty().mapNotNull { (k, v) ->
+                    val n = (v as? Number)?.toLong() ?: return@mapNotNull null
+                    (k as? String)?.let { it to n }
+                }.toMap()
+                LudoPrize(
+                    d.id, d.getString("kind") ?: "ring", d.id.toIntOrNull() ?: 0, d.getLong("days") ?: 1L,
+                    (d.getLong("weight") ?: 1L).coerceAtLeast(1L), d.getString("title").orEmpty(), grants
+                )
+            }.sortedBy { it.id }
         }
 
     suspend fun setPrize(ring: Int, days: Long, weight: Long): Result<Unit> = cloudCall {
@@ -363,8 +374,22 @@ val first = g.winnerUid == uid && !g.claimed
         }
     }
 
-    suspend fun removePrize(ring: Int): Result<Unit> = cloudCall {
-        withTimeout(CLOUD_TIMEOUT_MS) { db.collection("ludoPrizes").document(ring.toString()).delete().await(); Unit }
+    /** A prize of items (keys, balls, tokens, authority, gifts, costumes...) - the same items a Deal can hold. */
+    suspend fun addItemPrize(title: String, grants: Map<String, Long>, weight: Long): Result<Unit> = cloudCall {
+        withTimeout(CLOUD_TIMEOUT_MS) {
+            require(title.isNotBlank()) { "Give the gift a name" }
+            require(grants.isNotEmpty()) { "Choose what the winner gets" }
+            require(weight >= 1L) { "Chance must be 1 or more" }
+            val id = "d_" + java.lang.Long.toString(System.currentTimeMillis(), 36)
+            db.collection("ludoPrizes").document(id).set(
+                mapOf("kind" to "deal", "title" to title.take(40), "grants" to grants, "weight" to weight)
+            ).await()
+            Unit
+        }
+    }
+
+    suspend fun removePrize(id: String): Result<Unit> = cloudCall {
+        withTimeout(CLOUD_TIMEOUT_MS) { db.collection("ludoPrizes").document(id).delete().await(); Unit }
     }
 
     private suspend fun waitingPrizeTables(uid: String): List<LudoGame> {
@@ -398,37 +423,62 @@ val first = g.winnerUid == uid && !g.claimed
         }
     }
 
-    class PrizeWin(val ring: Int, val days: Long)
+    /** What a winner got: a ring ([ring] > 0, for [days]) or items (named [title]). */
+    class PrizeWin(val ring: Int, val days: Long, val title: String = "")
 
-    /** A winner of a finished gift table gets one random ring of the Owner's list (once per game). */
+    /** A winner of a finished gift table gets one random gift of the Owner's list (once per game). */
     suspend fun claimPrize(uid: String, gid: String): Result<PrizeWin> = cloudCall {
-        withTimeout(CLOUD_TIMEOUT_MS * 3) {
+        withTimeout(CLOUD_TIMEOUT_MS * 4) {
             val winId = "${gid}_$uid"
             val win = db.collection("ludoWins").document(winId)
             val old = win.get().await()
-            if (old.exists()) return@withTimeout PrizeWin((old.getLong("ring") ?: 0L).toInt(), old.getLong("days") ?: 0L)
-            val list = db.collection("ludoPrizes").get().await().documents.mapNotNull { d ->
-                val ring = d.id.toIntOrNull() ?: return@mapNotNull null
-                Triple(ring, d.getLong("days") ?: 1L, (d.getLong("weight") ?: 1L).coerceAtLeast(1L))
+            if (old.exists()) {
+                val dealId = old.getString("deal")
+                if (dealId != null) {
+                    // items: make sure the deal was really taken (it may have failed the first time)
+                    if (!db.collection("dealBuys").document("${uid}_$dealId").get().await().exists()) {
+                        CloudDealService().buy(uid, dealId).getOrThrow()
+                    }
+                    val title = db.collection("deals").document(dealId).get().await().getString("title").orEmpty()
+                    return@withTimeout PrizeWin(0, 0L, title)
+                }
+                return@withTimeout PrizeWin((old.getLong("ring") ?: 0L).toInt(), old.getLong("days") ?: 0L)
             }
+            val list = db.collection("ludoPrizes").get().await().documents
             check(list.isNotEmpty()) { "The Owner has not chosen gifts yet" }
-            var roll = (1..list.sumOf { it.third }.toInt()).random()
-            var pick = list.last()
-            for (p in list) { roll -= p.third.toInt(); if (roll <= 0) { pick = p; break } }
+            val weights = list.map { (it.getLong("weight") ?: 1L).coerceAtLeast(1L) }
+            var roll = (1..weights.sum().toInt()).random()
+            var index = list.lastIndex
+            for (n in list.indices) { roll -= weights[n].toInt(); if (roll <= 0) { index = n; break } }
+            val pick = list[index]
+            if (pick.getString("kind") == "deal") {
+                val dealId = "L_$winId"
+                val grants = (pick.get("grants") as? Map<*, *>).orEmpty()
+                val title = pick.getString("title").orEmpty()
+                db.runTransaction { tx ->
+                    check(!tx.get(win).exists()) { "Already collected" }
+                    tx.set(win, mapOf("gid" to gid, "uid" to uid, "prize" to pick.id, "deal" to dealId, "at" to FieldValue.serverTimestamp()))
+                    tx.set(
+                        db.collection("deals").document(dealId), mapOf(
+                            "title" to title, "kind" to "other", "price" to 0L, "salePrice" to 0L, "enabled" to true,
+                            "grants" to grants, "until" to 0L, "at" to System.currentTimeMillis(), "win" to winId
+                        )
+                    )
+                    null
+                }.await()
+                CloudDealService().buy(uid, dealId).getOrThrow()
+                return@withTimeout PrizeWin(0, 0L, title)
+            }
+            val ring = pick.id.toIntOrNull() ?: error("Bad gift")
+            val days = pick.getLong("days") ?: 1L
             val buy = db.collection("avatars").document(uid).collection("ringBuys").document(winId)
             db.runTransaction { tx ->
                 check(!tx.get(win).exists()) { "Already collected" }
-                tx.set(win, mapOf(
-                    "gid" to gid, "uid" to uid, "ring" to pick.first.toLong(), "days" to pick.second,
-                    "at" to FieldValue.serverTimestamp()
-                ))
-                tx.set(buy, mapOf(
-                    "itemId" to pick.first.toLong(), "price" to 0L, "days" to pick.second,
-                    "boughtAt" to FieldValue.serverTimestamp()
-                ))
+                tx.set(win, mapOf("gid" to gid, "uid" to uid, "ring" to ring.toLong(), "days" to days, "at" to FieldValue.serverTimestamp()))
+                tx.set(buy, mapOf("itemId" to ring.toLong(), "price" to 0L, "days" to days, "boughtAt" to FieldValue.serverTimestamp()))
                 null
             }.await()
-            PrizeWin(pick.first, pick.second)
+            PrizeWin(ring, days)
         }
     }
 }
