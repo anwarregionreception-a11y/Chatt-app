@@ -273,6 +273,7 @@ private fun LudoGameView(gid: String, onClose: () -> Unit) {
     var confirmExit by remember { mutableStateOf(false) }
     var invite by remember { mutableStateOf(false) }
     var pickProxy by remember { mutableStateOf(false) }
+    val chatState = remember { LudoChatState() }
 
     Scaffold(
         containerColor = Galaxy.Navy, contentColor = Galaxy.Text,
@@ -290,9 +291,9 @@ private fun LudoGameView(gid: String, onClose: () -> Unit) {
             when {
                 g == null && live.error != null -> Text(live.error.orEmpty(), Modifier.padding(16.dp), color = MaterialTheme.colorScheme.error)
                 g == null -> LoadingBar()
-                else -> GameBody(g, me, myName, onInfo = { u, n -> info = u to n }, onInvite = { invite = true }, onProxy = { pickProxy = true }, onClose = onClose)
+                else -> GameBody(g, me, myName, onInfo = { u, n -> info = u to n }, onInvite = { invite = true }, onProxy = { pickProxy = true }, onClose = onClose, chat = chatState)
             }
-            if (g != null && g.status == "play") LudoChatLayer(g, me, myName, canSpeak = g.seatOf(me) >= 0 && g.seatOf(me) !in g.left)
+            if (g != null && g.status == "play") LudoChatLayer(g, me, myName, chatState)
         }
     }
 
@@ -387,11 +388,14 @@ private fun InviteDialog(g: LudoGame, me: String, myName: String, onDone: () -> 
 @Composable
 private fun GameBody(
     g: LudoGame, me: String, myName: String,
-    onInfo: (String, String) -> Unit, onInvite: () -> Unit, onProxy: () -> Unit, onClose: () -> Unit
+    onInfo: (String, String) -> Unit, onInvite: () -> Unit, onProxy: () -> Unit, onClose: () -> Unit, chat: LudoChatState
 ) {
     val vm = LocalAppViewModel.current
     val scope = rememberCoroutineScope()
     val mySeat = g.seatOf(me)
+    // Every player sees his own colour at the bottom left (the board turns, the game itself does not change)
+    val turns = if (mySeat >= 0) (3 - mySeat + 4) % 4 else 0
+    fun seatAt(pos: Int) = (pos - turns + 4) % 4
     val isPlayer = mySeat >= 0 && mySeat !in g.left
     val canWatch = !isPlayer && me !in g.watchers
 
@@ -565,16 +569,19 @@ private fun GameBody(
         }
         if (g.mode == Ludo.TEAM) Text("Team A: Red + Yellow   -   Team B: Green + Blue", color = Galaxy.Muted, style = MaterialTheme.typography.labelSmall)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            SeatBadge(g, 0, onInfo); SeatBadge(g, 1, onInfo)
+            SeatBadge(g, seatAt(0), onInfo); SeatBadge(g, seatAt(1), onInfo)
         }
         LudoBoard(
+            modifier = Modifier.graphicsLayer { rotationZ = turns * 90f },
             tokens = g.tokens, legal = legal.toSet(), tapSeat = if (iControl && g.dice > 0) mover else null,
             arrows = g.mode == Ludo.ARROW,
             locked = if (g.mode == Ludo.MASTER) (0 until 4).filter { g.active(it) && !g.killedBefore(it) }.toSet() else emptySet(),
             onTap = { k -> scope.launch { vm.ludo.moveToken(g.id, g.turn, k).onFailure { vm.showMessage(it.message ?: "") } } }
         )
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            SeatBadge(g, 3, onInfo); SeatBadge(g, 2, onInfo)
+            SeatBadge(g, seatAt(3), onInfo)
+            if (isPlayer && g.status == "play") LudoChatButtons(chat)
+            SeatBadge(g, seatAt(2), onInfo)
         }
 
         if (g.status == "done") {

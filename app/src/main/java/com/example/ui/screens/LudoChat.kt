@@ -173,17 +173,34 @@ private fun DrawScope.drawReaction(id: Int) {
     }
 }
 
+class LudoChatState {
+    var chatOpen by mutableStateOf(false)
+    var emojiOpen by mutableStateOf(false)
+}
+
+@Composable
+fun LudoChatButtons(state: LudoChatState) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Button(onClick = { state.chatOpen = true }, contentPadding = PaddingValues(horizontal = 18.dp, vertical = 4.dp)) { Text("Chat") }
+        Button(
+            onClick = { state.emojiOpen = true }, contentPadding = PaddingValues(horizontal = 12.dp, vertical = 2.dp),
+            colors = ButtonDefaults.buttonColors(containerColor = Galaxy.Gold, contentColor = Color(0xFF241A00))
+        ) { LudoReactionArt(0, 22.dp); Spacer(Modifier.width(6.dp)); Text("Emoji") }
+    }
+}
+
 private class Pop(val key: Long, val msg: LudoChatMsg)
 
 /** The chat and reaction buttons plus the bubbles of the table. A bubble stays for 3 seconds. */
 @Composable
-fun LudoChatLayer(g: LudoGame, me: String, myName: String, canSpeak: Boolean, modifier: Modifier = Modifier) {
+fun LudoChatLayer(g: LudoGame, me: String, myName: String, state: LudoChatState, modifier: Modifier = Modifier) {
     val vm = LocalAppViewModel.current
     val scope = rememberCoroutineScope()
     val pops = remember(g.id) { mutableStateListOf<Pop>() }
     var counter by remember(g.id) { mutableLongStateOf(0L) }
-    var chatOpen by remember { mutableStateOf(false) }
-    var emojiOpen by remember { mutableStateOf(false) }
+    val chatOpen = state.chatOpen
+    val emojiOpen = state.emojiOpen
+    val turns = g.seatOf(me).let { if (it >= 0) (3 - it + 4) % 4 else 0 }
     var lastSent by remember { mutableLongStateOf(0L) }
 
     LaunchedEffect(g.id) {
@@ -209,7 +226,7 @@ fun LudoChatLayer(g: LudoGame, me: String, myName: String, canSpeak: Boolean, mo
         // bubbles near the seat of the sender (top: seats 0 and 1, bottom: seats 3 and 2)
         pops.toList().forEach { p ->
             key(p.key) {
-                val align = when (p.msg.seat) {
+                val align = when ((p.msg.seat + turns) % 4) {
                     0 -> Alignment.TopStart; 1 -> Alignment.TopEnd; 3 -> Alignment.BottomStart; else -> Alignment.BottomEnd
                 }
                 val color = LudoColors.getOrElse(p.msg.seat) { Galaxy.Gold }
@@ -228,27 +245,13 @@ fun LudoChatLayer(g: LudoGame, me: String, myName: String, canSpeak: Boolean, mo
                 }
             }
         }
-        if (canSpeak) {
-            Row(
-                Modifier.align(Alignment.BottomCenter).padding(bottom = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically
-            ) {
-                Button(onClick = { chatOpen = true }, contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp)) { Text("Chat") }
-                Button(
-                    onClick = { emojiOpen = true }, contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = Galaxy.Gold, contentColor = Color(0xFF241A00))
-                ) {
-                    LudoReactionArt(0, 24.dp); Spacer(Modifier.width(6.dp)); Text("Emoji")
-                }
-            }
-        }
     }
 
     if (chatOpen) {
         var text by remember { mutableStateOf("") }
         val words = text.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }.size
         AlertDialog(
-            onDismissRequest = { chatOpen = false },
+            onDismissRequest = { state.chatOpen = false },
             title = { Text("Chat") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -263,15 +266,15 @@ fun LudoChatLayer(g: LudoGame, me: String, myName: String, canSpeak: Boolean, mo
                 }
             },
             confirmButton = {
-                TextButton(enabled = words in 1..30, onClick = { send(text.trim(), -1); chatOpen = false }) { Text("Send") }
+                TextButton(enabled = words in 1..30, onClick = { send(text.trim(), -1); state.chatOpen = false }) { Text("Send") }
             },
-            dismissButton = { TextButton(onClick = { chatOpen = false }) { Text("Cancel") } }
+            dismissButton = { TextButton(onClick = { state.chatOpen = false }) { Text("Cancel") } }
         )
     }
 
     if (emojiOpen) {
         AlertDialog(
-            onDismissRequest = { emojiOpen = false },
+            onDismissRequest = { state.emojiOpen = false },
             title = { Text("Emoji") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -280,7 +283,7 @@ fun LudoChatLayer(g: LudoGame, me: String, myName: String, canSpeak: Boolean, mo
                             for (c in 0 until 5) {
                                 val id = row * 5 + c
                                 Column(
-                                    Modifier.clip(RoundedCornerShape(10.dp)).clickable { send("", id); emojiOpen = false }.padding(2.dp),
+                                    Modifier.clip(RoundedCornerShape(10.dp)).clickable { send("", id); state.emojiOpen = false }.padding(2.dp),
                                     horizontalAlignment = Alignment.CenterHorizontally
                                 ) {
                                     LudoReactionArt(id, 44.dp)
@@ -292,7 +295,7 @@ fun LudoChatLayer(g: LudoGame, me: String, myName: String, canSpeak: Boolean, mo
                 }
             },
             confirmButton = {},
-            dismissButton = { TextButton(onClick = { emojiOpen = false }) { Text("Close") } }
+            dismissButton = { TextButton(onClick = { state.emojiOpen = false }) { Text("Close") } }
         )
     }
 }
