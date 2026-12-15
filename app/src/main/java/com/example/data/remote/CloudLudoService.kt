@@ -213,6 +213,25 @@ class CloudLudoService {
         }
     }
 
+    /** Takes back the dice just rolled (it is then rolled again). Only before a token has moved. */
+    suspend fun undoRoll(gid: String, expectTurn: Int): Result<Unit> = cloudCall {
+        withTimeout(CLOUD_TIMEOUT_MS * 2) {
+            val ref = games().document(gid)
+            db.runTransaction { tx ->
+                val g = tx.get(ref).toGame() ?: error("Table not found")
+                check(g.status == "play" && g.turn == expectTurn && g.dice > 0) { "Too late to undo" }
+                tx.update(
+                    ref, mapOf(
+                        "dice" to 0L, "sixes" to (if (g.dice == 6) maxOf(0, g.sixes - 1) else g.sixes).toLong(),
+                        "msg" to "", "turnAt" to FieldValue.serverTimestamp()
+                    )
+                )
+                null
+            }.await()
+            Unit
+        }
+    }
+
     /** Moves token [k] of the seat whose turn it is. */
     suspend fun moveToken(gid: String, expectTurn: Int, k: Int): Result<Unit> = cloudCall {
         withTimeout(CLOUD_TIMEOUT_MS * 2) {

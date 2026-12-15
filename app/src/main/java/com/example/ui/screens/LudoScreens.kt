@@ -2,6 +2,7 @@ package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -231,7 +232,10 @@ private fun LudoLobby(onBack: () -> Unit, onOpen: (String) -> Unit) {
 }
 
 @Composable
-private fun SeatBadge(g: LudoGame, seat: Int, onInfo: (String, String) -> Unit, modifier: Modifier = Modifier) {
+private fun SeatBadge(
+    g: LudoGame, seat: Int, onInfo: (String, String) -> Unit, modifier: Modifier = Modifier,
+    timerFrac: Float? = null, autoOn: Boolean = false, onAuto: (() -> Unit)? = null
+) {
     val uid = g.seats[seat]
     if (uid == "x" || uid == "") {
         Box(modifier.size(64.dp), contentAlignment = Alignment.Center) {
@@ -255,7 +259,16 @@ private fun SeatBadge(g: LudoGame, seat: Int, onInfo: (String, String) -> Unit, 
                     Text("🤖", fontSize = 26.sp)
                 }
             } else RingedPicture(uid, g.names[seat], 52.dp)
+            // the turn timer: a green pie that empties in 10 seconds
+            if (timerFrac != null) Canvas(Modifier.matchParentSize()) {
+                drawArc(Color(0xAA2ED573), -90f, 360f * timerFrac, true)
+            }
         }
+        if (autoOn) Text(
+            "AUTO ✓", Modifier.clip(RoundedCornerShape(6.dp)).background(Color(0xFF7C3AED)).clickable { onAuto?.invoke() }
+                .padding(horizontal = 6.dp, vertical = 1.dp),
+            color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold
+        )
         Text(
             g.names[seat], maxLines = 1, style = MaterialTheme.typography.labelSmall,
             color = LudoColors[seat], fontWeight = FontWeight.Bold, textAlign = TextAlign.Center
@@ -465,7 +478,7 @@ private fun GameBody(
         val bot = g.seats[seat] == "bot"
         val mineToPlay = iControl
         if (mineToPlay && g.dice > 0 && legal.size == 1) {
-            delay(600)
+            delay(if (LudoGems.count >= 2) 1700L else 600L)
             vm.ludo.moveToken(g.id, seat, legal.first())
             return@LaunchedEffect
         }
@@ -514,6 +527,17 @@ private fun GameBody(
     // Sounds (a small speaker button turns them off)
     var soundOn by rememberSaveable { mutableStateOf(true) }
     var diceDlg by remember { mutableStateOf(false) }
+    var watchersDlg by remember { mutableStateOf(false) }
+    val appContext = androidx.compose.ui.platform.LocalContext.current
+    LaunchedEffect(Unit) { LudoGems.load(appContext) }
+    val gemAd = rememberAdGate(strict = true)
+    var tick by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    var turnStart by remember(g.id) { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(g.id, g.turn, g.dice, g.turnAt, g.status) { turnStart = System.currentTimeMillis() }
+    LaunchedEffect(g.id, g.status) { while (g.status == "play") { tick = System.currentTimeMillis(); delay(100) } }
+    fun frac(seat: Int): Float? =
+        if (g.status == "play" && g.turn == seat) (1f - (tick - turnStart) / (TURN_SECONDS * 1000f)).coerceIn(0f, 1f) else null
+    if (watchersDlg) LudoWatchersDialog(g.watchers) { watchersDlg = false }
     if (diceDlg) LudoDiceDialog { diceDlg = false }
     var seenRolls by remember(g.id) { mutableIntStateOf(g.rolls) }
     LaunchedEffect(g.rolls) {
@@ -560,11 +584,30 @@ private fun GameBody(
         verticalArrangement = Arrangement.spacedBy(8.dp), horizontalAlignment = Alignment.CenterHorizontally
     ) {
         val pot = g.stake * g.paid.size
-        Text(
-            (if (g.prize) "🎁 " else "") + Ludo.modeName(g.mode) + (if (pot > 0) " - pot $pot coins" else " - free") +
-                (if (g.watchers.isNotEmpty()) " - 👁 ${g.watchers.size}" else ""),
-            color = Galaxy.Muted, style = MaterialTheme.typography.labelMedium
-        )
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
+                Ludo.modeName(g.mode) + " - free", Modifier.weight(1f),
+                color = Galaxy.Muted, style = MaterialTheme.typography.labelMedium, maxLines = 1
+            )
+            Row(
+                Modifier.clip(RoundedCornerShape(20.dp)).background(Color(0x33FFFFFF)).clickable { watchersDlg = true }
+                    .padding(horizontal = 10.dp, vertical = 5.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) { Text("👁 ${g.watchers.size}", style = MaterialTheme.typography.labelLarge) }
+            Row(
+                Modifier.clip(RoundedCornerShape(20.dp)).background(Color(0x33FFFFFF)).padding(start = 8.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                LudoGemIcon(20.dp)
+                Text("${LudoGems.count}", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                TextButton(
+                    onClick = {
+                        gemAd({ LudoGems.add(appContext, 3); vm.showMessage("+3 gems") }, { vm.showMessage("No video ad could be shown") })
+                    },
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
+                ) { Text("+3 ▶", color = Galaxy.Gold, fontWeight = FontWeight.Bold) }
+            }
+        }
         if (g.mode == Ludo.MASTER) {
             val mine = g.seatOf(me)
             Text(
@@ -576,7 +619,8 @@ private fun GameBody(
         }
         if (g.mode == Ludo.TEAM) Text("Team A: Red + Yellow   -   Team B: Green + Blue", color = Galaxy.Muted, style = MaterialTheme.typography.labelSmall)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            SeatBadge(g, seatAt(0), onInfo); SeatBadge(g, seatAt(1), onInfo)
+            SeatBadge(g, seatAt(0), onInfo, timerFrac = frac(seatAt(0)), autoOn = autoMe && seatAt(0) == mySeat, onAuto = { autoMe = false; vm.showMessage("AUTO is off. If you miss a turn, AUTO turns on again.") })
+            SeatBadge(g, seatAt(1), onInfo, timerFrac = frac(seatAt(1)), autoOn = autoMe && seatAt(1) == mySeat, onAuto = { autoMe = false; vm.showMessage("AUTO is off. If you miss a turn, AUTO turns on again.") })
         }
         LudoBoard(
             modifier = Modifier.graphicsLayer { rotationZ = turns * 90f },
@@ -586,9 +630,9 @@ private fun GameBody(
             onTap = { k -> scope.launch { vm.ludo.moveToken(g.id, g.turn, k).onFailure { vm.showMessage(it.message ?: "") } } }
         )
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            SeatBadge(g, seatAt(3), onInfo)
+            SeatBadge(g, seatAt(3), onInfo, timerFrac = frac(seatAt(3)), autoOn = autoMe && seatAt(3) == mySeat, onAuto = { autoMe = false; vm.showMessage("AUTO is off. If you miss a turn, AUTO turns on again.") })
             if (isPlayer && g.status == "play") LudoChatButtons(chat)
-            SeatBadge(g, seatAt(2), onInfo)
+            SeatBadge(g, seatAt(2), onInfo, timerFrac = frac(seatAt(2)), autoOn = autoMe && seatAt(2) == mySeat, onAuto = { autoMe = false; vm.showMessage("AUTO is off. If you miss a turn, AUTO turns on again.") })
         }
 
         if (g.status == "done") {
@@ -623,6 +667,17 @@ private fun GameBody(
                         else "$turnName is playing...",
                         color = LudoColors[g.turn], fontWeight = FontWeight.Bold
                     )
+                    if (iControl && g.dice > 0) {
+                        OutlinedButton(
+                            onClick = {
+                                if (!LudoGems.spend(appContext, 2)) { vm.showMessage("You need 2 gems. Tap +3 ▶ to get gems."); return@OutlinedButton }
+                                scope.launch {
+                                    vm.ludo.undoRoll(g.id, g.turn).onFailure { LudoGems.add(appContext, 2); vm.showMessage(it.message ?: "Could not undo") }
+                                }
+                            },
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 2.dp)
+                        ) { Text("↺ Roll again  (2 "); LudoGemIcon(16.dp); Text(")") }
+                    }
                     if (iControl && g.dice == 0) {
                         Button(onClick = { scope.launch { vm.ludo.roll(g.id, g.turn).onFailure { vm.showMessage(it.message ?: "") } } }) {
                             Text("🎲 Roll")

@@ -175,3 +175,75 @@ fun LudoDiceDialog(onDismiss: () -> Unit) {
         confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } }
     )
 }
+
+
+/** Gems: earned by watching a video ad, spent to undo a dice roll. Kept on this phone. */
+object LudoGems {
+    var count by mutableIntStateOf(4)
+    private var loaded = false
+    private fun prefs(c: Context) = c.getSharedPreferences("ludo_gems", Context.MODE_PRIVATE)
+
+    fun load(c: Context) {
+        if (loaded) return
+        loaded = true
+        count = try {
+            val p = prefs(c)
+            if (p.contains("n")) p.getInt("n", 4).coerceAtLeast(0) else 4
+        } catch (_: Exception) { 4 }
+    }
+
+    private fun save(c: Context) { try { prefs(c).edit().putInt("n", count).apply() } catch (_: Exception) {} }
+    fun add(c: Context, n: Int) { count += n; save(c) }
+    fun spend(c: Context, n: Int): Boolean { if (count < n) return false; count -= n; save(c); return true }
+}
+
+@Composable
+fun LudoGemIcon(size: Dp) {
+    Canvas(Modifier.size(size)) {
+        val u = this.size.minDimension / 100f
+        val top = Color(0xFF8CFFB0); val mid = Color(0xFF2ED573); val dark = Color(0xFF0B7A3A)
+        fun poly(c: Color, vararg p: Float) {
+            val path = Path()
+            path.moveTo(p[0] * u, p[1] * u)
+            var i = 2
+            while (i < p.size) { path.lineTo(p[i] * u, p[i + 1] * u); i += 2 }
+            path.close()
+            drawPath(path, c)
+        }
+        poly(mid, 14f, 36f, 30f, 12f, 70f, 12f, 86f, 36f, 50f, 90f)
+        poly(top, 30f, 12f, 70f, 12f, 62f, 36f, 38f, 36f)
+        poly(Color(0xFF58E58C), 14f, 36f, 30f, 12f, 38f, 36f)
+        poly(dark, 62f, 36f, 70f, 12f, 86f, 36f, 50f, 90f)
+        poly(Color(0xFF1FB35B), 14f, 36f, 38f, 36f, 50f, 90f)
+        poly(Color(0xFF16A04F), 38f, 36f, 62f, 36f, 50f, 90f)
+        drawCircle(Color.White.copy(alpha = 0.7f), 3.2f * u, Offset(40f * u, 22f * u))
+    }
+}
+
+/** Who is watching the game (the eye): picture and name of every viewer. */
+@Composable
+fun LudoWatchersDialog(uids: List<String>, onDismiss: () -> Unit) {
+    val auth = remember { com.example.data.remote.CloudAuthService() }
+    var names by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
+    LaunchedEffect(uids) {
+        val out = HashMap<String, String>()
+        uids.forEach { u -> out[u] = auth.fetchProfile(u).getOrNull()?.name.orEmpty(); names = HashMap(out) }
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("👁 Watching (${uids.size})") },
+        text = {
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (uids.isEmpty()) Text("Nobody is watching yet.", style = MaterialTheme.typography.bodySmall)
+                uids.take(40).forEach { u ->
+                    val n = names[u].orEmpty().ifBlank { "Player" }
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        RingedPicture(u, n, 40.dp)
+                        Text(n, style = MaterialTheme.typography.titleSmall, maxLines = 1)
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } }
+    )
+}
