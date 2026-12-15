@@ -1,6 +1,0 @@
-
-    match /zzGetGame2/{id} {
-      allow read: if get(/databases/$(database)/documents/ludoGames/$(id)).data.get('prize', false) == true;
-    }
-  }
-}

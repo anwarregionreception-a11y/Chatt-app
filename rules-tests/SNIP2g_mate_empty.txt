@@ -1,6 +1,0 @@
-
-    match /zzP3/{id} {
-      allow read: if get(/databases/$(database)/documents/ludoGames/$(id)).data.mate == '';
-    }
-  }
-}

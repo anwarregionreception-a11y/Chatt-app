@@ -1,6 +1,0 @@
-
-    match /zzGetGame/{id} {
-      allow read: if get(/databases/$(database)/documents/ludoGames/$(id)).data.status == 'done';
-    }
-  }
-}
