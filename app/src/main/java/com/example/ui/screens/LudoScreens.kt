@@ -127,7 +127,7 @@ private fun LudoLobby(onBack: () -> Unit, onOpen: (String) -> Unit) {
     }
 
     ListPage(title = "Ludo", onBack = onBack) {
-        item { WinnersBoard("ludo") }
+        item { WeeklyLudoBoard() }
         if (mine != null) item {
             SectionCard {
                 Text("Your game is still on", style = MaterialTheme.typography.titleSmall)
@@ -148,17 +148,6 @@ private fun LudoLobby(onBack: () -> Unit, onOpen: (String) -> Unit) {
         }
         item {
             SectionCard {
-                Text("🎁 Play to win gifts", style = MaterialTheme.typography.titleMedium)
-                Text(
-                    "Up to 4 real players, each for themselves (Arrow). It starts when 4 are here, or after 60 seconds if " +
-                        "at least 2 are. The winner gets a random gift.",
-                    style = MaterialTheme.typography.bodySmall
-                )
-                Button(onClick = { quickPrize() }, enabled = !busy, modifier = Modifier.fillMaxWidth()) { Text("🎁 Play to win gifts") }
-            }
-        }
-        item {
-            SectionCard {
                 Text("New table", style = MaterialTheme.typography.titleMedium)
                 Text("Game type", style = MaterialTheme.typography.labelMedium)
                 listOf(listOf(Ludo.QUICK, Ludo.CLASSIC), listOf(Ludo.TEAM, Ludo.ARROW), listOf(Ludo.MASTER)).forEach { pair ->
@@ -175,10 +164,6 @@ private fun LudoLobby(onBack: () -> Unit, onOpen: (String) -> Unit) {
                     listOf(2, 3, 4).forEach { n -> FilterChip(max == n, { max = n }, enabled = mode != Ludo.TEAM || n == 4, label = { Text("$n") }) }
                 }
                 // Coin stakes are switched off for now: every table is free. (stake stays 0.)
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("🎁 Winner gets a gift (real players only, not with robots)", Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
-                    Switch(prize, { prize = it })
-                }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("Watch my game (viewers can look, not play)", Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
                     Switch(watch, { watch = it })
@@ -714,4 +699,67 @@ private fun RollingDice(value: Int, rolls: Int) {
         Modifier.size(72.dp).graphicsLayer { rotationZ = spin.value }.clip(RoundedCornerShape(16.dp)).background(Color.White),
         contentAlignment = Alignment.Center
     ) { Text(DiceFaces[shown.coerceIn(0, 6)].ifEmpty { "\uD83C\uDFB2" }, fontSize = 52.sp, color = Color(0xFF222244)) }
+}
+
+
+private fun weekStartMillis(): Long {
+    val c = java.util.Calendar.getInstance()
+    c.firstDayOfWeek = java.util.Calendar.MONDAY
+    c.set(java.util.Calendar.HOUR_OF_DAY, 0); c.set(java.util.Calendar.MINUTE, 0)
+    c.set(java.util.Calendar.SECOND, 0); c.set(java.util.Calendar.MILLISECOND, 0)
+    val back = (c.get(java.util.Calendar.DAY_OF_WEEK) + 5) % 7 // Monday = 0
+    c.add(java.util.Calendar.DAY_OF_YEAR, -back)
+    return c.timeInMillis
+}
+
+/** This week's most active Ludo players (Monday to Sunday). The Owner sends the rewards by hand. */
+@Composable
+private fun WeeklyLudoBoard() {
+    val vm = LocalAppViewModel.current
+    val scope = rememberCoroutineScope()
+    val start = remember { weekStartMillis() }
+    var rows by remember { mutableStateOf<List<com.example.data.remote.LudoWeekRow>?>(null) }
+    var loading by remember { mutableStateOf(false) }
+    var byWins by rememberSaveable { mutableStateOf(true) }
+    fun load() {
+        if (loading) return
+        loading = true
+        scope.launch {
+            vm.ludo.weekBoard(start).onSuccess { rows = it }.onFailure { vm.showMessage(it.message ?: "Could not load the leaderboard") }
+            loading = false
+        }
+    }
+    LaunchedEffect(Unit) { load() }
+    val daysLeft = (((start + 7 * 86_400_000L) - System.currentTimeMillis()) / 86_400_000L).coerceAtLeast(0L)
+    SectionCard {
+        Text("🏆 Weekly Ludo leaderboard", style = MaterialTheme.typography.titleMedium)
+        Text(
+            "Monday to Sunday ($daysLeft days left). The top players get a reward from the Owner at the end of the week. " +
+                "Only finished games with 2 or more real players count.",
+            style = MaterialTheme.typography.bodySmall
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilterChip(byWins, { byWins = true }, label = { Text("Most wins") })
+            FilterChip(!byWins, { byWins = false }, label = { Text("Most played") })
+            OutlinedButton(onClick = { load() }, enabled = !loading) { Text(if (loading) "..." else "Refresh") }
+        }
+        val list = rows
+        if (list == null) Text(if (loading) "Loading..." else "No data yet", style = MaterialTheme.typography.bodySmall)
+        else {
+            val top = (if (byWins) list.sortedWith(compareByDescending<com.example.data.remote.LudoWeekRow> { it.wins }.thenByDescending { it.played })
+                else list.sortedWith(compareByDescending<com.example.data.remote.LudoWeekRow> { it.played }.thenByDescending { it.wins }))
+                .filter { if (byWins) it.wins > 0 else it.played > 0 }.take(10)
+            if (top.isEmpty()) Text("No finished games this week yet.", style = MaterialTheme.typography.bodySmall)
+            top.forEachIndexed { i, r ->
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("#${i + 1}", style = MaterialTheme.typography.labelLarge, modifier = Modifier.width(34.dp))
+                    RingedPicture(r.uid, r.name, 36.dp)
+                    Column(Modifier.weight(1f)) {
+                        Text(r.name.ifBlank { "Player" }, style = MaterialTheme.typography.titleSmall, maxLines = 1)
+                        Text("${r.wins} wins · ${r.played} games", style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            }
+        }
+    }
 }

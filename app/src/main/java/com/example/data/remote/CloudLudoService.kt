@@ -31,6 +31,8 @@ class LudoGame(
     fun driver(): String? = humans().firstOrNull()?.let { seats[it] }
 }
 
+class LudoWeekRow(val uid: String, val name: String, val played: Int, val wins: Int)
+
 class LudoInvite(val id: String, val gid: String, val from: String, val fromName: String, val at: Long)
 
 /**
@@ -479,6 +481,39 @@ val first = g.winnerUid == uid && !g.claimed
                 null
             }.await()
             PrizeWin(ring, days)
+        }
+    }
+
+    private var boardAt = 0L
+    private var boardSince = 0L
+    private var boardRows: List<LudoWeekRow> = emptyList()
+
+    /**
+     * Games finished since [since] (the start of this week), counted per real player. A game counts when it is done,
+     * had 2 or more real players and was really played (10+ dice rolls). Kept for 3 minutes to save reads.
+     */
+    suspend fun weekBoard(since: Long): Result<List<LudoWeekRow>> = cloudCall {
+        withTimeout(CLOUD_TIMEOUT_MS * 3) {
+            if (boardSince == since && System.currentTimeMillis() - boardAt < 180_000L) return@withTimeout boardRows
+            val docs = games().whereGreaterThanOrEqualTo("at", com.google.firebase.Timestamp(java.util.Date(since)))
+                .limit(2000).get().await().documents
+            val played = HashMap<String, Int>(); val wins = HashMap<String, Int>(); val names = HashMap<String, String>()
+            for (d in docs) {
+                val g = d.toGame() ?: continue
+                if (g.status != "done" || g.rolls < 10) continue
+                val humans = (0 until 4).filter { g.playing(it) && g.seats[it] != "bot" }
+                if (humans.size < 2) continue
+                humans.forEach { s ->
+                    val u = g.seats[s]
+                    played[u] = (played[u] ?: 0) + 1
+                    if (g.names[s].isNotBlank()) names[u] = g.names[s]
+                }
+                if (g.winnerUid.isNotEmpty()) wins[g.winnerUid] = (wins[g.winnerUid] ?: 0) + 1
+                if (g.mate.isNotEmpty()) wins[g.mate] = (wins[g.mate] ?: 0) + 1
+            }
+            boardRows = played.keys.map { LudoWeekRow(it, names[it].orEmpty(), played[it] ?: 0, wins[it] ?: 0) }
+            boardSince = since; boardAt = System.currentTimeMillis()
+            boardRows
         }
     }
 }

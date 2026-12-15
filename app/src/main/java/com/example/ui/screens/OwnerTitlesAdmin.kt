@@ -97,7 +97,6 @@ fun RingsAdmin() {
                 repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
             }
         }
-        LudoItemPrizesAdmin()
     }
 }
 
