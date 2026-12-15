@@ -92,6 +92,7 @@ private fun LudoLobby(onBack: () -> Unit, onOpen: (String) -> Unit) {
     var oneMode by rememberSaveable { mutableStateOf(Ludo.CLASSIC) }
     var showRules by remember { mutableStateOf(false) }
     var showLeague by remember { mutableStateOf(false) }
+    var showDice by remember { mutableStateOf(false) }
     LaunchedEffect(pager.currentPage, oneMode) {
         when (pager.currentPage) {
             0 -> { mode = oneMode; max = 2 }
@@ -140,13 +141,17 @@ private fun LudoLobby(onBack: () -> Unit, onOpen: (String) -> Unit) {
     }
 
     if (showRules) LudoRulesDialog { showRules = false }
+    if (showDice) LudoDiceDialog { showDice = false }
     if (showLeague) LudoLeagueDialog { showLeague = false }
     ListPage(title = "Ludo", onBack = onBack) {
         item {
+          Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(onClick = { showLeague = true }, modifier = Modifier.weight(1f)) { Text("🏆 League") }
                 OutlinedButton(onClick = { showRules = true }, modifier = Modifier.weight(1f)) { Text("📖 Game rules") }
             }
+            OutlinedButton(onClick = { showDice = true }, modifier = Modifier.fillMaxWidth()) { Text("🎲 My dice") }
+          }
         }
         if (mine != null) item {
             SectionCard {
@@ -508,6 +513,8 @@ private fun GameBody(
 
     // Sounds (a small speaker button turns them off)
     var soundOn by rememberSaveable { mutableStateOf(true) }
+    var diceDlg by remember { mutableStateOf(false) }
+    if (diceDlg) LudoDiceDialog { diceDlg = false }
     var seenRolls by remember(g.id) { mutableIntStateOf(g.rolls) }
     LaunchedEffect(g.rolls) {
         if (g.rolls != seenRolls) { seenRolls = g.rolls; if (soundOn) Sfx.ludoRoll() }
@@ -634,6 +641,7 @@ private fun GameBody(
                         color = if (autoMe) Galaxy.Gold else Galaxy.Muted
                     )
                     Spacer(Modifier.weight(1f))
+                    TextButton(onClick = { diceDlg = true }) { Text("🎲 Dice") }
                     TextButton(onClick = { soundOn = !soundOn }) { Text(if (soundOn) "🔊" else "🔇") }
                 }
             }
@@ -697,20 +705,33 @@ private fun WaitingRoom(g: LudoGame, me: String, onInfo: (String, String) -> Uni
 /** The dice: it tumbles for a moment each time somebody rolls, then shows the number. */
 @Composable
 private fun RollingDice(value: Int, rolls: Int) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    LaunchedEffect(Unit) { LudoDice.load(context) }
     var shown by remember { mutableIntStateOf(value) }
     val first = remember { rolls }
-    val spin = remember { androidx.compose.animation.core.Animatable(0f) }
+    val spinX = remember { androidx.compose.animation.core.Animatable(0f) }
+    val spinY = remember { androidx.compose.animation.core.Animatable(0f) }
+    val hop = remember { androidx.compose.animation.core.Animatable(1f) }
     LaunchedEffect(rolls) {
         if (rolls == first) { shown = value; return@LaunchedEffect }
-        launch { spin.snapTo(0f); spin.animateTo(360f, androidx.compose.animation.core.tween(560)) }
-        repeat(7) { shown = (1..6).random(); delay(75) }
+        launch { spinX.snapTo(0f); spinX.animateTo(720f, androidx.compose.animation.core.tween(620)) }
+        launch { spinY.snapTo(0f); spinY.animateTo(540f, androidx.compose.animation.core.tween(620)) }
+        launch {
+            hop.animateTo(1.28f, androidx.compose.animation.core.tween(240))
+            hop.animateTo(1f, androidx.compose.animation.core.spring(androidx.compose.animation.core.Spring.DampingRatioMediumBouncy))
+        }
+        repeat(8) { shown = (1..6).random(); delay(75) }
         shown = value
     }
-    LaunchedEffect(value) { if (spin.value == 0f || spin.value >= 360f) shown = value }
-    Box(
-        Modifier.size(72.dp).graphicsLayer { rotationZ = spin.value }.clip(RoundedCornerShape(16.dp)).background(Color.White),
-        contentAlignment = Alignment.Center
-    ) { Text(DiceFaces[shown.coerceIn(0, 6)].ifEmpty { "\uD83C\uDFB2" }, fontSize = 52.sp, color = Color(0xFF222244)) }
+    LaunchedEffect(value) { if (spinX.value == 0f || spinX.value >= 720f) shown = value }
+    LudoDiceFace(
+        LudoDice.style, shown, 84.dp,
+        Modifier.graphicsLayer {
+            rotationX = spinX.value; rotationY = spinY.value
+            scaleX = hop.value; scaleY = hop.value
+            cameraDistance = 16f * density
+        }
+    )
 }
 
 
