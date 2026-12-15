@@ -2322,187 +2322,6 @@ service cloud.firestore {
       allow delete: if isSelf(userId) || isOwner();
     }
 
-    // ---------------------------------------------------------------- Ludo
-    // ludoGames/{id}: one table. Seats hold a User ID, 'bot', '' (open) or 'x' (not used).
-    // A stake leaves the wallet when a player sits (wallet rule spending()), the winner collects
-    // stake x players once, and a player who leaves a waiting table gets the stake back.
-    function ludoCollected(userId) {
-      let b = get(/databases/$(database)/documents/ludoGames/$(request.resource.data.lastGroupId)).data;
-      let g = getAfter(/databases/$(database)/documents/ludoGames/$(request.resource.data.lastGroupId)).data;
-      return b.status == 'done' && (b.mode == 'team' ? b.stake * 2 : b.stake * b.paid.size()) > 0
-        && ((b.winnerUid == userId && !b.claimed && g.claimed == true)
-            || (b.mate != '' && b.mate == userId && !b.claimed2 && g.claimed2 == true))
-        && request.resource.data.coins == resource.data.coins + (b.mode == 'team' ? b.stake * 2 : b.stake * b.paid.size())
-        && request.resource.data.authority == resource.data.authority
-        && centsUnchanged()
-        && request.resource.data.get('lastAdAt', null) == resource.data.get('lastAdAt', null);
-    }
-
-    function ludoRefund(userId) {
-      let b = get(/databases/$(database)/documents/ludoGames/$(request.resource.data.lastGroupId)).data;
-      let g = getAfter(/databases/$(database)/documents/ludoGames/$(request.resource.data.lastGroupId)).data;
-      return (b.status == 'wait' || b.status == 'gone') && b.stake > 0
-        && b.paid.hasAny([userId]) && !g.paid.hasAny([userId])
-        && request.resource.data.coins == resource.data.coins + b.stake
-        && request.resource.data.authority == resource.data.authority
-        && centsUnchanged()
-        && request.resource.data.get('lastAdAt', null) == resource.data.get('lastAdAt', null);
-    }
-
-    match /ludoGames/{gid} {
-      allow read: if signedIn();
-      allow create: if signedIn() && ludoNew();
-      allow update: if signedIn() && ludoChange();
-    }
-
-    function ludoNew() {
-      let d = request.resource.data;
-      let me = request.auth.uid;
-      return d.keys().hasOnly(['host', 'mode', 'stake', 'max', 'seats', 'names', 'paid', 'tokens', 'turn', 'dice',
-               'roll', 'rollSeat', 'sixes', 'status', 'winner', 'winnerUid', 'claimed', 'proxy', 'watchers', 'left',
-               'watch', 'at', 'turnAt', 'msg', 'rolls', 'mate', 'claimed2'])
-        && d.host == me && d.seats.size() == 4 && d.seats[0] == me && d.names.size() == 4
-        && d.mode in ['quick', 'classic', 'team', 'arrow'] && (d.mode != 'team' || d.max == 4) && d.stake in [0, 1] && d.max in [2, 3, 4]
-        && d.tokens == [-1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1]
-        && d.turn == 0 && d.dice == 0 && d.roll == 0 && d.rollSeat == 0 && d.sixes == 0
-        && d.winner == -1 && d.winnerUid == '' && d.claimed == false && d.rolls == 0 && d.mate == '' && d.claimed2 == false
-        && d.proxy == {} && d.watchers == [] && d.left == [] && d.watch is bool && d.msg == ''
-        && d.at == request.time && d.turnAt == request.time
-        && (d.stake == 0
-            ? (d.status in ['wait', 'play'] && d.paid == [])
-            : (d.status == 'wait' && d.paid == [me] && !d.seats.hasAny(['bot'])
-               && getAfter(/databases/$(database)/documents/wallets/$(me)).data.coins
-                  == get(/databases/$(database)/documents/wallets/$(me)).data.coins - d.stake));
-    }
-
-    function ludoChange() {
-      let b = resource.data;
-      let a = request.resource.data;
-      let me = request.auth.uid;
-      let k = a.diff(b).affectedKeys();
-      return ludoJoin(b, a, me, k) || ludoStart(b, a, me, k) || ludoStep(b, a, me, k)
-        || ludoLeave(b, a, me, k) || ludoWatch(b, a, me, k) || ludoProxy(b, a, me, k) || ludoClaim(b, a, me, k);
-    }
-
-    function ludoJoin(b, a, me, k) {
-      return k.hasOnly(['seats', 'names', 'paid']) && b.status == 'wait'
-        && !b.seats.hasAny([me]) && a.seats.hasAny([me]) && a.seats.size() == 4 && a.names.size() == 4
-        && (a.seats[0] == b.seats[0] || (b.seats[0] == '' && a.seats[0] == me))
-        && (a.seats[1] == b.seats[1] || (b.seats[1] == '' && a.seats[1] == me))
-        && (a.seats[2] == b.seats[2] || (b.seats[2] == '' && a.seats[2] == me))
-        && (a.seats[3] == b.seats[3] || (b.seats[3] == '' && a.seats[3] == me))
-        && (b.stake == 0
-            ? a.paid == b.paid
-            : (a.paid.size() == b.paid.size() + 1 && a.paid.hasAny([me]) && !b.paid.hasAny([me])
-               && getAfter(/databases/$(database)/documents/wallets/$(me)).data.coins
-                  == get(/databases/$(database)/documents/wallets/$(me)).data.coins - b.stake));
-    }
-
-    function ludoStart(b, a, me, k) {
-      return k.hasOnly(['seats', 'names', 'status', 'turn', 'dice', 'sixes', 'turnAt'])
-        && b.status == 'wait' && a.status == 'play' && b.host == me
-        && a.turnAt == request.time && a.dice == 0 && a.sixes == 0 && a.turn == 0
-        && a.seats.size() == 4 && a.names.size() == 4
-        && (b.seats[0] != '' ? a.seats[0] == b.seats[0] : a.seats[0] in ['x', 'bot'])
-        && (b.seats[1] != '' ? a.seats[1] == b.seats[1] : a.seats[1] in ['x', 'bot'])
-        && (b.seats[2] != '' ? a.seats[2] == b.seats[2] : a.seats[2] in ['x', 'bot'])
-        && (b.seats[3] != '' ? a.seats[3] == b.seats[3] : a.seats[3] in ['x', 'bot'])
-        && (a.seats[1] != 'x' || a.seats[2] != 'x' || a.seats[3] != 'x')
-        && (b.mode != 'team' || (a.seats[1] != 'x' && a.seats[2] != 'x' && a.seats[3] != 'x'))
-        && (b.stake == 0 || !a.seats.hasAny(['bot']));
-    }
-
-    function ludoWonBy(a, t, mode) {
-      let m = (t + 2) % 4;
-      return mode == 'quick'
-        ? (a.tokens[t * 4] == 56 || a.tokens[t * 4 + 1] == 56 || a.tokens[t * 4 + 2] == 56 || a.tokens[t * 4 + 3] == 56)
-        : ((a.tokens[t * 4] == 56 && a.tokens[t * 4 + 1] == 56 && a.tokens[t * 4 + 2] == 56 && a.tokens[t * 4 + 3] == 56)
-           && (mode != 'team'
-               || (a.tokens[m * 4] == 56 && a.tokens[m * 4 + 1] == 56 && a.tokens[m * 4 + 2] == 56 && a.tokens[m * 4 + 3] == 56)));
-    }
-
-    function ludoStep(b, a, me, k) {
-      return k.hasOnly(['tokens', 'turn', 'dice', 'roll', 'rollSeat', 'sixes', 'status', 'winner', 'winnerUid', 'turnAt', 'msg', 'rolls', 'mate'])
-        && b.status == 'play' && a.turnAt == request.time
-        && (b.seats[b.turn] == me
-            || b.proxy.get(string(b.turn), '') == me
-            || (b.seats.hasAny([me])
-                && (b.seats[b.turn] == 'bot' || request.time > b.turnAt + duration.value(40, 's'))))
-        && a.tokens.size() == 16 && a.dice in [0, 1, 2, 3, 4, 5, 6] && a.roll in [0, 1, 2, 3, 4, 5, 6]
-        && a.sixes in [0, 1, 2] && a.turn in [0, 1, 2, 3]
-        && (a.rolls == b.rolls || a.rolls == b.rolls + 1)
-        && (a.status == 'done'
-            ? (a.winner == b.turn && a.winnerUid == b.seats[b.turn] && ludoWonBy(a, b.turn, b.mode)
-               && a.mate == (b.mode == 'team' ? b.seats[(b.turn + 2) % 4] : ''))
-            : (a.status == 'play' && b.seats[a.turn] != '' && b.seats[a.turn] != 'x' && !(a.turn in b.left)));
-    }
-
-    function ludoLeave(b, a, me, k) {
-      return (k.hasOnly(['seats', 'names', 'paid', 'status'])
-              && (b.status == 'wait' || b.status == 'gone')
-              && (b.seats.hasAny([me]) || b.paid.hasAny([me]))
-              && !a.seats.hasAny([me]) && !a.paid.hasAny([me])
-              && a.paid.size() == b.paid.size() - (b.paid.hasAny([me]) ? 1 : 0)
-              && (a.status == b.status || (b.status == 'wait' && b.host == me && a.status == 'gone'))
-              && (a.seats[0] == b.seats[0] || (b.seats[0] == me && a.seats[0] == ''))
-              && (a.seats[1] == b.seats[1] || (b.seats[1] == me && a.seats[1] == ''))
-              && (a.seats[2] == b.seats[2] || (b.seats[2] == me && a.seats[2] == ''))
-              && (a.seats[3] == b.seats[3] || (b.seats[3] == me && a.seats[3] == '')))
-        || (k.hasOnly(['left', 'turnAt', 'msg', 'status', 'winner', 'winnerUid', 'turn', 'dice', 'sixes', 'mate'])
-            && b.status == 'play' && b.seats.hasAny([me]) && a.turnAt == request.time
-            && a.left.size() == b.left.size() + 1 && a.left.hasAll(b.left)
-            && a.left[a.left.size() - 1] in [0, 1, 2, 3]
-            && b.seats[a.left[a.left.size() - 1]] == me
-            && (a.status == 'play'
-                || (a.status == 'done' && a.winnerUid != me && b.seats.hasAny([a.winnerUid])
-                    && b.seats[a.winner] == a.winnerUid && !(a.winner in a.left)
-                    && a.mate == (b.mode == 'team' ? b.seats[(a.winner + 2) % 4] : '')
-                    && (b.mode != 'team' || a.winner % 2 != a.left[a.left.size() - 1] % 2))));
-    }
-
-    function ludoWatch(b, a, me, k) {
-      return k.hasOnly(['watchers']) && b.watch == true && !b.watchers.hasAny([me])
-        && a.watchers.hasAll(b.watchers) && a.watchers.hasAny([me])
-        && a.watchers.size() == b.watchers.size() + 1 && a.watchers.size() <= 40;
-    }
-
-    function ludoProxy(b, a, me, k) {
-      let seat = b.seats[0] == me ? '0' : (b.seats[1] == me ? '1' : (b.seats[2] == me ? '2' : '3'));
-      return k.hasOnly(['proxy']) && b.status == 'play' && b.seats.hasAny([me])
-        && a.proxy.diff(b.proxy).affectedKeys().hasOnly([seat])
-        && (a.proxy.get(seat, '') == '' || b.watchers.hasAny([a.proxy[seat]]));
-    }
-
-    function ludoClaim(b, a, me, k) {
-      return (k.hasOnly(['claimed']) && b.status == 'done' && b.winnerUid == me && !b.claimed && a.claimed == true)
-        || (k.hasOnly(['claimed2']) && b.status == 'done' && b.mate != '' && b.mate == me && !b.claimed2 && a.claimed2 == true);
-    }
-
-    // Ludo coins (stake refund and winner's pot) live in their own rule, apart from the long
-    // wallet rule above. Taking a stake out is the normal spending() rule.
-    match /wallets/{userId} {
-      allow update: if isSelf(userId)
-        && request.resource.data.keys().hasOnly(['coins', 'authority', 'lastGroupId', 'lastAdAt', 'lastPurchase', 'cents'])
-        && request.resource.data.coins is int
-        && request.resource.data.authority is int
-        && request.resource.data.coins >= 0
-        && request.resource.data.get('lastPurchase', '') == 'ludo'
-        && request.resource.data.lastGroupId is string
-        && (ludoCollected(userId) || ludoRefund(userId));
-    }
-
-    match /ludoInvites/{inviteId} {
-      allow read: if signedIn() && (resource.data.to == request.auth.uid || resource.data.from == request.auth.uid);
-      allow create: if signedIn()
-        && request.resource.data.keys().hasOnly(['to', 'from', 'fromName', 'gid', 'at'])
-        && request.resource.data.from == request.auth.uid
-        && request.resource.data.to is string && request.resource.data.gid is string
-        && request.resource.data.fromName is string && request.resource.data.fromName.size() <= 40
-        && request.resource.data.at == request.time
-        && inviteId == request.resource.data.gid + '_' + request.resource.data.to;
-      allow delete: if signedIn() && (resource.data.to == request.auth.uid || resource.data.from == request.auth.uid);
-    }
-
     // Animated Info rings (1 to 25): the Owner gives them, everyone sees them.
     match /rings/{userId} {
       allow read: if signedIn();
@@ -3631,5 +3450,148 @@ service cloud.firestore {
         && d[field] == old.get(field, 0) + 1;
     }
 
+    // ---------------------------------------------------------------- Ludo
+    // ludoGames/{id}: one table. Seats hold a User ID, 'bot', '' (open) or 'x' (not used).
+    // A stake leaves the wallet when a player sits (wallet rule spending()), the winner collects
+    // stake x players once, and a player who leaves a waiting table gets the stake back.
+
+    match /ludoGames/{gid} {
+      allow read: if signedIn();
+      allow create: if signedIn() && ludoNew();
+      allow update: if signedIn() && ludoChange();
+    }
+
+    function ludoNew() {
+      let d = request.resource.data;
+      let me = request.auth.uid;
+      return d.keys().hasOnly(['host', 'mode', 'stake', 'max', 'seats', 'names', 'paid', 'tokens', 'turn', 'dice',
+               'roll', 'rollSeat', 'sixes', 'status', 'winner', 'winnerUid', 'claimed', 'proxy', 'watchers', 'left',
+               'watch', 'at', 'turnAt', 'msg', 'rolls', 'mate', 'claimed2', 'kills'])
+        && d.host == me && d.seats.size() == 4 && d.seats[0] == me && d.names.size() == 4
+        && d.mode in ['quick', 'classic', 'team', 'arrow', 'master'] && (d.mode != 'team' || d.max == 4) && d.stake == 0 && d.max in [2, 3, 4]
+        && d.tokens == [-1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1]
+        && d.turn == 0 && d.dice == 0 && d.roll == 0 && d.rollSeat == 0 && d.sixes == 0
+        && d.winner == -1 && d.winnerUid == '' && d.claimed == false && d.rolls == 0 && d.mate == '' && d.claimed2 == false
+        && d.proxy == {} && d.watchers == [] && d.left == [] && d.watch is bool && d.msg == ''
+        && d.at == request.time && d.turnAt == request.time
+        && d.status in ['wait', 'play'] && d.paid == [];
+    }
+
+    function ludoChange() {
+      let b = resource.data;
+      let a = request.resource.data;
+      let me = request.auth.uid;
+      let k = a.diff(b).affectedKeys();
+      return ludoJoin(b, a, me, k) || ludoStart(b, a, me, k) || ludoStep(b, a, me, k)
+        || ludoLeave(b, a, me, k) || ludoWatch(b, a, me, k) || ludoProxy(b, a, me, k);
+    }
+
+    function ludoJoin(b, a, me, k) {
+      return k.hasOnly(['seats', 'names', 'paid']) && b.status == 'wait'
+        && !b.seats.hasAny([me]) && a.seats.hasAny([me]) && a.seats.size() == 4 && a.names.size() == 4
+        && (a.seats[0] == b.seats[0] || (b.seats[0] == '' && a.seats[0] == me))
+        && (a.seats[1] == b.seats[1] || (b.seats[1] == '' && a.seats[1] == me))
+        && (a.seats[2] == b.seats[2] || (b.seats[2] == '' && a.seats[2] == me))
+        && (a.seats[3] == b.seats[3] || (b.seats[3] == '' && a.seats[3] == me))
+        && a.paid == b.paid;
+    }
+
+    function ludoStart(b, a, me, k) {
+      return k.hasOnly(['seats', 'names', 'status', 'turn', 'dice', 'sixes', 'turnAt'])
+        && b.status == 'wait' && a.status == 'play' && b.host == me
+        && a.turnAt == request.time && a.dice == 0 && a.sixes == 0 && a.turn == 0
+        && a.seats.size() == 4 && a.names.size() == 4
+        && (b.seats[0] != '' ? a.seats[0] == b.seats[0] : a.seats[0] in ['x', 'bot'])
+        && (b.seats[1] != '' ? a.seats[1] == b.seats[1] : a.seats[1] in ['x', 'bot'])
+        && (b.seats[2] != '' ? a.seats[2] == b.seats[2] : a.seats[2] in ['x', 'bot'])
+        && (b.seats[3] != '' ? a.seats[3] == b.seats[3] : a.seats[3] in ['x', 'bot'])
+        && (a.seats[1] != 'x' || a.seats[2] != 'x' || a.seats[3] != 'x')
+        && (b.mode != 'team' || (a.seats[1] != 'x' && a.seats[2] != 'x' && a.seats[3] != 'x'));
+    }
+
+    function ludoWonBy(a, t, mode) {
+      let m = (t + 2) % 4;
+      return (mode == 'quick' || mode == 'master')
+        ? (a.tokens[t * 4] == 56 || a.tokens[t * 4 + 1] == 56 || a.tokens[t * 4 + 2] == 56 || a.tokens[t * 4 + 3] == 56)
+        : ((a.tokens[t * 4] == 56 && a.tokens[t * 4 + 1] == 56 && a.tokens[t * 4 + 2] == 56 && a.tokens[t * 4 + 3] == 56)
+           && (mode != 'team'
+               || (a.tokens[m * 4] == 56 && a.tokens[m * 4 + 1] == 56 && a.tokens[m * 4 + 2] == 56 && a.tokens[m * 4 + 3] == 56)));
+    }
+
+    function ludoStep(b, a, me, k) {
+      return k.hasOnly(['tokens', 'turn', 'dice', 'roll', 'rollSeat', 'sixes', 'status', 'winner', 'winnerUid', 'turnAt', 'msg', 'rolls', 'mate', 'kills'])
+        && b.status == 'play' && a.turnAt == request.time
+        && (b.seats[b.turn] == me
+            || b.proxy.get(string(b.turn), '') == me
+            || (b.seats.hasAny([me])
+                && (b.seats[b.turn] == 'bot' || request.time > b.turnAt + duration.value(15, 's'))))
+        && a.tokens.size() == 16 && a.dice in [0, 1, 2, 3, 4, 5, 6] && a.roll in [0, 1, 2, 3, 4, 5, 6]
+        && a.sixes in [0, 1, 2] && a.turn in [0, 1, 2, 3]
+        && (a.rolls == b.rolls || a.rolls == b.rolls + 1)
+        && (a.status == 'done'
+            ? (a.winner == b.turn && a.winnerUid == b.seats[b.turn] && ludoWonBy(a, b.turn, b.mode)
+               && a.mate == (b.mode == 'team' ? b.seats[(b.turn + 2) % 4] : ''))
+            : (a.status == 'play' && b.seats[a.turn] != '' && b.seats[a.turn] != 'x' && !(a.turn in b.left)));
+    }
+
+    function ludoLeave(b, a, me, k) {
+      return (k.hasOnly(['seats', 'names', 'paid', 'status'])
+              && (b.status == 'wait' || b.status == 'gone')
+              && b.seats.hasAny([me]) && !a.seats.hasAny([me]) && a.paid == b.paid
+              && (a.status == b.status || (b.status == 'wait' && b.host == me && a.status == 'gone'))
+              && (a.seats[0] == b.seats[0] || (b.seats[0] == me && a.seats[0] == ''))
+              && (a.seats[1] == b.seats[1] || (b.seats[1] == me && a.seats[1] == ''))
+              && (a.seats[2] == b.seats[2] || (b.seats[2] == me && a.seats[2] == ''))
+              && (a.seats[3] == b.seats[3] || (b.seats[3] == me && a.seats[3] == '')))
+        || (k.hasOnly(['left', 'turnAt', 'msg', 'status', 'winner', 'winnerUid', 'turn', 'dice', 'sixes', 'mate'])
+            && b.status == 'play' && b.seats.hasAny([me]) && a.turnAt == request.time
+            && a.left.size() == b.left.size() + 1 && a.left.hasAll(b.left)
+            && a.left[a.left.size() - 1] in [0, 1, 2, 3]
+            && b.seats[a.left[a.left.size() - 1]] == me
+            && (a.status == 'play'
+                || (a.status == 'done' && a.winnerUid != me && b.seats.hasAny([a.winnerUid])
+                    && b.seats[a.winner] == a.winnerUid && !(a.winner in a.left)
+                    && a.mate == (b.mode == 'team' ? b.seats[(a.winner + 2) % 4] : '')
+                    && (b.mode != 'team' || a.winner % 2 != a.left[a.left.size() - 1] % 2))));
+    }
+
+    function ludoWatch(b, a, me, k) {
+      return k.hasOnly(['watchers']) && b.watch == true && !b.watchers.hasAny([me])
+        && a.watchers.hasAll(b.watchers) && a.watchers.hasAny([me])
+        && a.watchers.size() == b.watchers.size() + 1 && a.watchers.size() <= 40;
+    }
+
+    function ludoProxy(b, a, me, k) {
+      let seat = b.seats[0] == me ? '0' : (b.seats[1] == me ? '1' : (b.seats[2] == me ? '2' : '3'));
+      return k.hasOnly(['proxy']) && b.status == 'play' && b.seats.hasAny([me])
+        && a.proxy.diff(b.proxy).affectedKeys().hasOnly([seat])
+        && (a.proxy.get(seat, '') == '' || b.watchers.hasAny([a.proxy[seat]]));
+    }
+
+    match /ludoInvites/{inviteId} {
+      allow read: if signedIn() && (resource.data.to == request.auth.uid || resource.data.from == request.auth.uid);
+      allow create: if signedIn()
+        && request.resource.data.keys().hasOnly(['to', 'from', 'fromName', 'gid', 'at'])
+        && request.resource.data.from == request.auth.uid
+        && request.resource.data.to is string && request.resource.data.gid is string
+        && request.resource.data.fromName is string && request.resource.data.fromName.size() <= 40
+        && request.resource.data.at == request.time
+        && inviteId == request.resource.data.gid + '_' + request.resource.data.to;
+      allow delete: if signedIn() && (resource.data.to == request.auth.uid || resource.data.from == request.auth.uid);
+    }
+
+
+    match /ludoChat/{cid} {
+      allow read: if signedIn();
+      allow create: if signedIn()
+        && request.resource.data.keys().hasOnly(['gid', 'uid', 'name', 'seat', 'text', 'emoji', 'to', 'at'])
+        && request.resource.data.uid == request.auth.uid && request.resource.data.at == request.time
+        && request.resource.data.gid is string && request.resource.data.name is string
+        && request.resource.data.name.size() <= 40 && request.resource.data.text is string
+        && request.resource.data.text.size() <= 250
+        && request.resource.data.seat in [0, 1, 2, 3] && request.resource.data.emoji >= -1 && request.resource.data.emoji <= 15
+        && request.resource.data.to in [-1, 0, 1, 2, 3];
+      allow delete: if isOwner();
+    }
   }
 }
