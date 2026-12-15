@@ -1,7 +1,21 @@
 package com.example.ui.screens
 
 import android.content.Context
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.foundation.Canvas
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.graphicsLayer
+import kotlin.math.max
+import kotlin.math.sqrt
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -24,6 +38,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.launch
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
@@ -164,8 +179,8 @@ fun LudoDiceDialog(onDismiss: () -> Unit) {
                             .padding(8.dp),
                         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        LudoDiceFace(i, 6, 52.dp)
-                        LudoDiceFace(i, 3, 40.dp)
+                        LudoCube(i, 5, 0, 62.dp)
+                        LudoCube(i, 3, 0, 46.dp)
                         Text(name, Modifier.weight(1f), fontWeight = FontWeight.Bold)
                         if (on) Text("In use", color = Galaxy.Gold, fontSize = 12.sp)
                     }
@@ -201,7 +216,6 @@ object LudoGems {
 fun LudoGemIcon(size: Dp) {
     Canvas(Modifier.size(size)) {
         val u = this.size.minDimension / 100f
-        val top = Color(0xFF8CFFB0); val mid = Color(0xFF2ED573); val dark = Color(0xFF0B7A3A)
         fun poly(c: Color, vararg p: Float) {
             val path = Path()
             path.moveTo(p[0] * u, p[1] * u)
@@ -209,14 +223,170 @@ fun LudoGemIcon(size: Dp) {
             while (i < p.size) { path.lineTo(p[i] * u, p[i + 1] * u); i += 2 }
             path.close()
             drawPath(path, c)
+            drawPath(path, Color(0xFF0B6B35), style = Stroke(1.8f * u, join = StrokeJoin.Round))
         }
-        poly(mid, 14f, 36f, 30f, 12f, 70f, 12f, 86f, 36f, 50f, 90f)
-        poly(top, 30f, 12f, 70f, 12f, 62f, 36f, 38f, 36f)
-        poly(Color(0xFF58E58C), 14f, 36f, 30f, 12f, 38f, 36f)
-        poly(dark, 62f, 36f, 70f, 12f, 86f, 36f, 50f, 90f)
-        poly(Color(0xFF1FB35B), 14f, 36f, 38f, 36f, 50f, 90f)
-        poly(Color(0xFF16A04F), 38f, 36f, 62f, 36f, 50f, 90f)
-        drawCircle(Color.White.copy(alpha = 0.7f), 3.2f * u, Offset(40f * u, 22f * u))
+        drawCircle(Color(0x332ED573), 49f * u, Offset(50f * u, 52f * u))
+        // crown
+        poly(Color(0xFF6EF0A4), 20f, 36f, 35f, 14f, 42f, 36f)
+        poly(Color(0xFF2ED573), 80f, 36f, 65f, 14f, 58f, 36f)
+        poly(Color(0xFFC9FFDB), 35f, 14f, 65f, 14f, 58f, 36f, 42f, 36f)
+        // pavilion
+        poly(Color(0xFF1FB35B), 20f, 36f, 42f, 36f, 50f, 92f)
+        poly(Color(0xFF3BE381), 42f, 36f, 58f, 36f, 50f, 92f)
+        poly(Color(0xFF0E8A45), 58f, 36f, 80f, 36f, 50f, 92f)
+        // shine
+        drawLine(Color.White.copy(alpha = 0.85f), Offset(43f * u, 20f * u), Offset(50f * u, 20f * u), strokeWidth = 3.4f * u, cap = StrokeCap.Round)
+        fun sparkle(cx: Float, cy: Float, r: Float) {
+            val p = Path()
+            p.moveTo(cx * u, (cy - r) * u); p.lineTo((cx + r * 0.28f) * u, (cy - r * 0.28f) * u)
+            p.lineTo((cx + r) * u, cy * u); p.lineTo((cx + r * 0.28f) * u, (cy + r * 0.28f) * u)
+            p.lineTo(cx * u, (cy + r) * u); p.lineTo((cx - r * 0.28f) * u, (cy + r * 0.28f) * u)
+            p.lineTo((cx - r) * u, cy * u); p.lineTo((cx - r * 0.28f) * u, (cy - r * 0.28f) * u); p.close()
+            drawPath(p, Color.White)
+        }
+        sparkle(84f, 14f, 11f); sparkle(14f, 22f, 7f)
+    }
+}
+
+// ---------------------------------------------------------------- the 3D dice
+
+private class V3(val x: Float, val y: Float, val z: Float)
+private fun rotX(v: V3, a: Float): V3 { val c = cos(a); val s = sin(a); return V3(v.x, v.y * c - v.z * s, v.y * s + v.z * c) }
+private fun rotY(v: V3, a: Float): V3 { val c = cos(a); val s = sin(a); return V3(v.x * c + v.z * s, v.y, -v.x * s + v.z * c) }
+private fun rotZ(v: V3, a: Float): V3 { val c = cos(a); val s = sin(a); return V3(v.x * c - v.y * s, v.x * s + v.y * c, v.z) }
+private fun add(a: V3, b: V3, kb: Float = 1f, c: V3? = null, kc: Float = 0f) =
+    V3(a.x + b.x * kb + (c?.x ?: 0f) * kc, a.y + b.y * kb + (c?.y ?: 0f) * kc, a.z + b.z * kb + (c?.z ?: 0f) * kc)
+
+private class FaceDef(val n: V3, val u: V3, val v: V3)
+private val CubeFaces = mapOf(
+    1 to FaceDef(V3(0f, 0f, 1f), V3(1f, 0f, 0f), V3(0f, 1f, 0f)),
+    6 to FaceDef(V3(0f, 0f, -1f), V3(-1f, 0f, 0f), V3(0f, 1f, 0f)),
+    2 to FaceDef(V3(0f, 1f, 0f), V3(1f, 0f, 0f), V3(0f, 0f, -1f)),
+    5 to FaceDef(V3(0f, -1f, 0f), V3(1f, 0f, 0f), V3(0f, 0f, 1f)),
+    3 to FaceDef(V3(1f, 0f, 0f), V3(0f, 0f, -1f), V3(0f, 1f, 0f)),
+    4 to FaceDef(V3(-1f, 0f, 0f), V3(0f, 0f, 1f), V3(0f, 1f, 0f))
+)
+
+/** Turns the cube so that the face with [value] looks at the player. */
+private fun faceUp(p: V3, value: Int): V3 = when (value) {
+    6 -> rotY(p, PI.toFloat())
+    2 -> rotX(p, (PI / 2).toFloat())
+    5 -> rotX(p, (-PI / 2).toFloat())
+    3 -> rotY(p, (-PI / 2).toFloat())
+    4 -> rotY(p, (PI / 2).toFloat())
+    else -> p
+}
+
+private fun pipOutline(style: Int): List<Pair<Float, Float>> = when (style) {
+    0 -> (0 until 8).map { i -> val a = PI / 4 * i - PI / 2; val r = if (i % 2 == 0) 1f else 0.36f; (r * cos(a)).toFloat() to (r * sin(a)).toFloat() }
+    3 -> (0 until 6).map { i -> val a = PI / 3 * i; cos(a).toFloat() to sin(a).toFloat() }
+    4 -> listOf(0f to -1f, 0.85f to 0f, 0f to 1f, -0.85f to 0f)
+    else -> (0 until 14).map { i -> val a = PI * 2 / 14 * i; cos(a).toFloat() to sin(a).toFloat() }
+}
+
+private val PipColors = listOf(Color(0xFF7FF3FF), Color(0xFFFFD66B), Color(0xFFFF8A2B), Color(0xFFFFFFFF), Color(0xFFD61F45))
+private val PipInner = listOf(Color.White, Color(0xFF5A3A00), Color(0xFFFFE27A), Color(0xFF8FD8FF), Color(0xFFFF8A9A))
+
+/**
+ * A real 3D dice (a cube that tumbles in the air). It turns by itself when [rollKey] changes and then stops
+ * with [value] looking at you. Give [onClick] to make it the "tap to roll" dice.
+ */
+@Composable
+fun LudoCube(
+    style: Int, value: Int, rollKey: Int, size: Dp, modifier: Modifier = Modifier,
+    hint: Boolean = false, onClick: (() -> Unit)? = null
+) {
+    val look = Looks[style.coerceIn(0, Looks.lastIndex)]
+    val v = value.coerceIn(1, 6)
+    val first = remember { rollKey }
+    val progress = remember { Animatable(1f) }
+    val hop = remember { Animatable(0f) }
+    var spin by remember { mutableStateOf(floatArrayOf(0f, 0f, 0f)) }
+    LaunchedEffect(rollKey) {
+        if (rollKey == first) return@LaunchedEffect
+        val turns = { (1.5f + Math.random().toFloat() * 1.5f) * 2f * PI.toFloat() * (if (Math.random() < 0.5) 1f else -1f) }
+        spin = floatArrayOf(turns(), turns(), turns())
+        progress.snapTo(0f)
+        launch { hop.snapTo(0f); hop.animateTo(1f, tween(900, easing = LinearEasing)) }
+        progress.animateTo(1f, tween(900, easing = FastOutSlowInEasing))
+    }
+    val idle = rememberInfiniteTransition(label = "idle")
+    val wobble by idle.animateFloat(-1f, 1f, infiniteRepeatable(tween(1100), RepeatMode.Reverse), label = "w")
+    val glow by idle.animateFloat(0.25f, 1f, infiniteRepeatable(tween(700), RepeatMode.Reverse), label = "g")
+    Canvas(
+        modifier.size(size).then(if (onClick != null) Modifier.clickable { onClick() } else Modifier)
+    ) {
+        val s = this.size.minDimension
+        val cx = s / 2f
+        val rest = 1f - progress.value
+        val hopY = -kotlin.math.sin(PI * hop.value).toFloat() * s * 0.18f
+        val cy = s * 0.5f + hopY
+        val k = s * 0.255f
+        val wob = if (hint) wobble * 0.10f else 0f
+        if (hint) {
+            drawRoundRect(
+                Color(0xFFFFE04A).copy(alpha = 0.35f + 0.5f * glow), Offset(1f, 1f), Size(s - 2f, s - 2f),
+                androidx.compose.ui.geometry.CornerRadius(s * 0.2f), style = Stroke(s * 0.045f)
+            )
+        }
+        // the shadow on the floor
+        drawOval(Color(0x44000000), Offset(cx - s * 0.30f, s * 0.84f - hopY * 0.2f), Size(s * 0.60f, s * 0.09f))
+        val tiltX = -0.5f + wob; val tiltY = 0.62f
+        fun place(p: V3): V3 {
+            var q = faceUp(p, v)
+            q = rotX(rotY(rotZ(q, spin[2] * rest), spin[1] * rest), spin[0] * rest)
+            q = rotY(q, tiltY)
+            q = rotX(q, tiltX)
+            return q
+        }
+        fun proj(q: V3): Offset { val f = 5f / (5f - q.z); return Offset(cx + q.x * f * k, cy - q.y * f * k) }
+        val light = V3(-0.35f, 0.6f, 0.72f)
+        val ll = sqrt(light.x * light.x + light.y * light.y + light.z * light.z)
+        class Vis(val value: Int, val z: Float, val b: Float)
+        val vis = ArrayList<Vis>()
+        for ((fv, def) in CubeFaces) {
+            val nr = place(def.n)
+            if (nr.z <= 0.02f) continue
+            val b = max(0f, (nr.x * light.x + nr.y * light.y + nr.z * light.z) / ll)
+            vis.add(Vis(fv, nr.z, b))
+        }
+        vis.sortBy { it.z }
+        for (f in vis) {
+            val def = CubeFaces.getValue(f.value)
+            fun pt(a: Float, b: Float) = proj(place(add(def.n, def.u, a, def.v, b)))
+            fun poly(scale: Float): Path {
+                val c = listOf(pt(scale, scale), pt(-scale, scale), pt(-scale, -scale), pt(scale, -scale))
+                return Path().apply { moveTo(c[0].x, c[0].y); lineTo(c[1].x, c[1].y); lineTo(c[2].x, c[2].y); lineTo(c[3].x, c[3].y); close() }
+            }
+            val face = lerp(look.bottom, look.top, (0.25f + 0.75f * f.b).coerceIn(0f, 1f))
+            val rim = lerp(face, look.edge, 0.38f)
+            val round = Stroke(k * 0.30f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+            val p1 = poly(0.86f)
+            drawPath(p1, rim); drawPath(p1, rim, style = round)
+            val p2 = poly(0.8f)
+            drawPath(p2, face); drawPath(p2, face, style = Stroke(k * 0.16f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+            drawPath(p2, Color.White.copy(alpha = 0.10f * f.b))
+            // the pips
+            val shape = pipOutline(style)
+            val spots = PipSpots.getValue(f.value)
+            for ((sx, sy) in spots) {
+                val a = (sx - 50f) / 50f * 0.62f
+                val bb = -(sy - 50f) / 50f * 0.62f
+                val rp = 0.17f
+                fun shapePath(scale: Float): Path {
+                    val path = Path()
+                    shape.forEachIndexed { i, (dx, dy) ->
+                        val o = proj(place(add(def.n, def.u, a + dx * rp * scale, def.v, bb + dy * rp * scale)))
+                        if (i == 0) path.moveTo(o.x, o.y) else path.lineTo(o.x, o.y)
+                    }
+                    path.close()
+                    return path
+                }
+                if (style == 0 || style == 2) drawPath(shapePath(1.55f), PipColors[style].copy(alpha = 0.28f))
+                drawPath(shapePath(1f), PipColors[style])
+                drawPath(shapePath(0.45f), PipInner[style])
+            }
+        }
     }
 }
 

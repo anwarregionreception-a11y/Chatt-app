@@ -309,12 +309,17 @@ class LudoChatState {
 
 @Composable
 fun LudoChatButtons(state: LudoChatState) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Button(onClick = { state.chatOpen = true }, contentPadding = PaddingValues(horizontal = 18.dp, vertical = 4.dp)) { Text("Chat") }
-        Button(
-            onClick = { state.emojiOpen = true }, contentPadding = PaddingValues(horizontal = 12.dp, vertical = 2.dp),
-            colors = ButtonDefaults.buttonColors(containerColor = Galaxy.Gold, contentColor = Color(0xFF241A00))
-        ) { LudoReactionArt(0, 22.dp); Spacer(Modifier.width(6.dp)); Text("Emoji") }
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(
+            Modifier.clip(RoundedCornerShape(18.dp)).background(Color(0xFFFFC53D)).clickable { state.emojiOpen = true }
+                .padding(horizontal = 12.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) { LudoReactionArt(0, 20.dp); Text("EMOJI", color = Color(0xFF241A00), fontWeight = FontWeight.ExtraBold, fontSize = 12.sp) }
+        Text(
+            "CHAT", Modifier.clip(RoundedCornerShape(18.dp)).background(Color(0xFF7C3AED)).clickable { state.chatOpen = true }
+                .padding(horizontal = 16.dp, vertical = 8.dp),
+            color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 12.sp
+        )
     }
 }
 
