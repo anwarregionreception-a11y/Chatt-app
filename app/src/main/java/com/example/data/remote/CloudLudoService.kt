@@ -33,7 +33,7 @@ class LudoGame(
     fun driver(): String? = humans().firstOrNull()?.let { seats[it] }
 }
 
-class LudoChatMsg(val id: String, val uid: String, val name: String, val seat: Int, val text: String, val emoji: Int, val at: Long)
+class LudoChatMsg(val id: String, val uid: String, val name: String, val seat: Int, val text: String, val emoji: Int, val at: Long, val to: Int = -1)
 
 class LudoWeekRow(val uid: String, val name: String, val played: Int, val wins: Int)
 
@@ -552,7 +552,7 @@ val first = g.winnerUid == uid && !g.claimed
                         trySend(
                             LudoChatMsg(
                                 d.id, d.getString("uid").orEmpty(), d.getString("name").orEmpty(),
-                                (d.getLong("seat") ?: 0L).toInt(), d.getString("text").orEmpty(), (d.getLong("emoji") ?: -1L).toInt(), at
+                                (d.getLong("seat") ?: 0L).toInt(), d.getString("text").orEmpty(), (d.getLong("emoji") ?: -1L).toInt(), at, (d.getLong("to") ?: -1L).toInt()
                             )
                         )
                     }
@@ -563,12 +563,12 @@ val first = g.winnerUid == uid && !g.claimed
     }
 
     /** A chat line (emoji = -1) or one of the 10 reactions (text empty). */
-    suspend fun sendChat(gid: String, uid: String, name: String, seat: Int, text: String, emoji: Int): Result<Unit> = cloudCall {
+    suspend fun sendChat(gid: String, uid: String, name: String, seat: Int, text: String, emoji: Int, to: Int = -1): Result<Unit> = cloudCall {
         withTimeout(CLOUD_TIMEOUT_MS) {
             db.collection("ludoChat").add(
                 mapOf(
                     "gid" to gid, "uid" to uid, "name" to name.take(40), "seat" to seat.toLong(),
-                    "text" to text.take(250), "emoji" to emoji.toLong(), "at" to FieldValue.serverTimestamp()
+                    "text" to text.take(250), "emoji" to emoji.toLong(), "to" to to.toLong(), "at" to FieldValue.serverTimestamp()
                 )
             ).await()
             Unit

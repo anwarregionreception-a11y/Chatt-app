@@ -14,6 +14,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -294,7 +295,7 @@ private fun DrawScope.drawImpact(kind: Int, t: Float) {
     }
 }
 
-class ChatLine(val name: String, val text: String)
+class LudoChatLine(val name: String, val text: String)
 
 class LudoChatState {
     var chatOpen by mutableStateOf(false)
@@ -303,7 +304,7 @@ class LudoChatState {
     var giftTarget by mutableIntStateOf(-1)
     /** Where each seat's picture is on the screen (centre, in root coordinates). */
     val seatPos = mutableStateMapOf<Int, Offset>()
-    val history = mutableStateListOf<ChatLine>()
+    val history = mutableStateListOf<LudoChatLine>()
 }
 
 @Composable
@@ -361,7 +362,7 @@ fun LudoChatLayer(g: LudoGame, me: String, myName: String, state: LudoChatState,
                 val p = Pop(counter, m)
                 pops.removeAll { it.msg.uid == m.uid }
                 pops.add(p)
-                if (m.emoji < 0 && m.text.isNotBlank()) { state.history.add(ChatLine(m.name, m.text)); if (state.history.size > 40) state.history.removeAt(0) }
+                if (m.emoji < 0 && m.text.isNotBlank()) { state.history.add(LudoChatLine(m.name, m.text)); if (state.history.size > 40) state.history.removeAt(0) }
                 launch { delay(3000); pops.remove(p) }
             }
         }
