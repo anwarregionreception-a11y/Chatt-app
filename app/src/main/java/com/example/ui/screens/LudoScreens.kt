@@ -12,6 +12,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
@@ -87,6 +88,18 @@ private fun LudoLobby(onBack: () -> Unit, onOpen: (String) -> Unit) {
     var stake by rememberSaveable { mutableLongStateOf(0L) }
     var watch by rememberSaveable { mutableStateOf(true) }
     var prize by rememberSaveable { mutableStateOf(false) }
+    val pager = rememberPagerState { 4 }
+    var oneMode by rememberSaveable { mutableStateOf(Ludo.CLASSIC) }
+    var showRules by remember { mutableStateOf(false) }
+    var showLeague by remember { mutableStateOf(false) }
+    LaunchedEffect(pager.currentPage, oneMode) {
+        when (pager.currentPage) {
+            0 -> { mode = oneMode; max = 2 }
+            1 -> { mode = Ludo.TEAM; max = 4 }
+            2 -> { mode = Ludo.ARROW; max = 4 }
+            else -> { mode = Ludo.MASTER; max = 2 }
+        }
+    }
     var busy by remember { mutableStateOf(false) }
 
     fun quickPrize() {
@@ -126,8 +139,15 @@ private fun LudoLobby(onBack: () -> Unit, onOpen: (String) -> Unit) {
         }
     }
 
+    if (showRules) LudoRulesDialog { showRules = false }
+    if (showLeague) LudoLeagueDialog { showLeague = false }
     ListPage(title = "Ludo", onBack = onBack) {
-        item { WeeklyLudoBoard() }
+        item {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = { showLeague = true }, modifier = Modifier.weight(1f)) { Text("🏆 League") }
+                OutlinedButton(onClick = { showRules = true }, modifier = Modifier.weight(1f)) { Text("📖 Game rules") }
+            }
+        }
         if (mine != null) item {
             SectionCard {
                 Text("Your game is still on", style = MaterialTheme.typography.titleSmall)
@@ -146,41 +166,32 @@ private fun LudoLobby(onBack: () -> Unit, onOpen: (String) -> Unit) {
                 }
             }
         }
+        item { LudoModePager(pager) }
+        item { LudoPagerDots(pager) }
         item {
             SectionCard {
-                Text("New table", style = MaterialTheme.typography.titleMedium)
-                Text("Game type", style = MaterialTheme.typography.labelMedium)
-                listOf(listOf(Ludo.QUICK, Ludo.CLASSIC), listOf(Ludo.TEAM, Ludo.ARROW), listOf(Ludo.MASTER)).forEach { pair ->
+                Text(Ludo.modeRule(mode), style = MaterialTheme.typography.bodySmall)
+                if (pager.currentPage == 0) {
+                    Text("Game type", style = MaterialTheme.typography.labelMedium)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        pair.forEach { m ->
-                            FilterChip(mode == m, { mode = m; if (m == Ludo.TEAM) max = 4 },
-                                label = { Text(if (m == Ludo.TEAM) "Team Up" else Ludo.modeName(m), maxLines = 1, softWrap = false) })
+                        listOf(Ludo.CLASSIC, Ludo.QUICK).forEach { m ->
+                            FilterChip(oneMode == m, { oneMode = m }, label = { Text(Ludo.modeName(m), maxLines = 1, softWrap = false) })
                         }
                     }
                 }
-                Text(Ludo.modeRule(mode), style = MaterialTheme.typography.bodySmall)
-                Text("Players", style = MaterialTheme.typography.labelMedium)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf(2, 3, 4).forEach { n -> FilterChip(max == n, { max = n }, enabled = mode != Ludo.TEAM || n == 4, label = { Text("$n") }) }
+                if (pager.currentPage >= 2) {
+                    Text("Players", style = MaterialTheme.typography.labelMedium)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf(2, 3, 4).forEach { n -> FilterChip(max == n, { max = n }, label = { Text("$n") }) }
+                    }
                 }
-                // Coin stakes are switched off for now: every table is free. (stake stays 0.)
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("Watch my game (viewers can look, not play)", Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
                     Switch(watch, { watch = it })
                 }
-                if (stake == 0L) {
-                    Button(onClick = { create(true) }, enabled = !busy, modifier = Modifier.fillMaxWidth()) { Text("Play with robots") }
-                    OutlinedButton(onClick = { create(false) }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
-                        Text("Play with friends (open table)")
-                    }
-                } else {
-                    Button(onClick = { create(false) }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
-                        Text("Open table for $stake coins")
-                    }
-                    Text(
-                        "Everyone pays 1 coin. 1v1: the winner gets 2 coins. Team Up: 4 coins in the pot, each winner gets 2. A player who leaves gives his coin to the others.",
-                        style = MaterialTheme.typography.bodySmall
-                    )
+                Button(onClick = { create(true) }, enabled = !busy, modifier = Modifier.fillMaxWidth()) { Text("Play with robots") }
+                OutlinedButton(onClick = { create(false) }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
+                    Text("Play with friends (open table)")
                 }
             }
         }
@@ -210,13 +221,6 @@ private fun LudoLobby(onBack: () -> Unit, onOpen: (String) -> Unit) {
                 )
                 OutlinedButton(onClick = { onOpen(g.id) }) { Text("Watch") }
             }
-        }
-        item {
-            Text(
-                "Rules: 6 opens a token and gives another roll. Three 6s in a row cancel your turn. Sending an opponent " +
-                    "home or reaching home gives another roll. Start squares and stars are safe.",
-                style = MaterialTheme.typography.bodySmall
-            )
         }
     }
 }
@@ -288,6 +292,7 @@ private fun LudoGameView(gid: String, onClose: () -> Unit) {
                 g == null -> LoadingBar()
                 else -> GameBody(g, me, myName, onInfo = { u, n -> info = u to n }, onInvite = { invite = true }, onProxy = { pickProxy = true }, onClose = onClose)
             }
+            if (g != null && g.status == "play") LudoChatLayer(g, me, myName, canSpeak = g.seatOf(me) >= 0 && g.seatOf(me) !in g.left)
         }
     }
 
@@ -714,9 +719,10 @@ private fun weekStartMillis(): Long {
 
 /** This week's most active Ludo players (Monday to Sunday). The Owner sends the rewards by hand. */
 @Composable
-private fun WeeklyLudoBoard() {
+internal fun WeeklyLudoBoard() {
     val vm = LocalAppViewModel.current
     val scope = rememberCoroutineScope()
+    val me = vm.currentUserId.collectAsStateWithLifecycle().value.orEmpty()
     val start = remember { weekStartMillis() }
     var rows by remember { mutableStateOf<List<com.example.data.remote.LudoWeekRow>?>(null) }
     var loading by remember { mutableStateOf(false) }
@@ -748,9 +754,10 @@ private fun WeeklyLudoBoard() {
         else {
             val top = (if (byWins) list.sortedWith(compareByDescending<com.example.data.remote.LudoWeekRow> { it.wins }.thenByDescending { it.played })
                 else list.sortedWith(compareByDescending<com.example.data.remote.LudoWeekRow> { it.played }.thenByDescending { it.wins }))
-                .filter { if (byWins) it.wins > 0 else it.played > 0 }.take(10)
+                .filter { if (byWins) it.wins > 0 else it.played > 0 }
             if (top.isEmpty()) Text("No finished games this week yet.", style = MaterialTheme.typography.bodySmall)
-            top.forEachIndexed { i, r ->
+            val myRank = top.indexOfFirst { it.uid == me }
+            top.take(10).forEachIndexed { i, r ->
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("#${i + 1}", style = MaterialTheme.typography.labelLarge, modifier = Modifier.width(34.dp))
                     RingedPicture(r.uid, r.name, 36.dp)
@@ -760,6 +767,8 @@ private fun WeeklyLudoBoard() {
                     }
                 }
             }
+            if (myRank >= 0) Text("You are #${myRank + 1} with ${top[myRank].wins} wins, ${top[myRank].played} games", color = Galaxy.Gold, style = MaterialTheme.typography.bodyMedium)
+            else if (list.isNotEmpty()) Text("You have no ${if (byWins) "wins" else "games"} this week yet.", style = MaterialTheme.typography.bodySmall)
         }
     }
 }

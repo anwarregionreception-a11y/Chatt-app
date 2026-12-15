@@ -4,7 +4,9 @@ import com.example.domain.Ludo
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
+import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withTimeout
 
@@ -30,6 +32,8 @@ class LudoGame(
     /** The seat that moves the robots and idle players: the first human still in the game. */
     fun driver(): String? = humans().firstOrNull()?.let { seats[it] }
 }
+
+class LudoChatMsg(val id: String, val uid: String, val name: String, val seat: Int, val text: String, val emoji: Int, val at: Long)
 
 class LudoWeekRow(val uid: String, val name: String, val played: Int, val wins: Int)
 
@@ -514,6 +518,41 @@ val first = g.winnerUid == uid && !g.claimed
             boardRows = played.keys.map { LudoWeekRow(it, names[it].orEmpty(), played[it] ?: 0, wins[it] ?: 0) }
             boardSince = since; boardAt = System.currentTimeMillis()
             boardRows
+        }
+    }
+
+    /** New chat messages and reactions of a table (only those sent while this phone is in the game). */
+    fun observeChat(gid: String): Flow<LudoChatMsg> = callbackFlow {
+        val start = System.currentTimeMillis()
+        val reg = db.collection("ludoChat").whereEqualTo("gid", gid).addSnapshotListener { snap, _ ->
+            snap?.documentChanges?.forEach { ch ->
+                if (ch.type == com.google.firebase.firestore.DocumentChange.Type.ADDED) {
+                    val d = ch.document
+                    val at = d.getTimestamp("at", DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)?.toDate()?.time ?: System.currentTimeMillis()
+                    if (at >= start - 4000L) {
+                        trySend(
+                            LudoChatMsg(
+                                d.id, d.getString("uid").orEmpty(), d.getString("name").orEmpty(),
+                                (d.getLong("seat") ?: 0L).toInt(), d.getString("text").orEmpty(), (d.getLong("emoji") ?: -1L).toInt(), at
+                            )
+                        )
+                    }
+                }
+            }
+        }
+        awaitClose { reg.remove() }
+    }
+
+    /** A chat line (emoji = -1) or one of the 10 reactions (text empty). */
+    suspend fun sendChat(gid: String, uid: String, name: String, seat: Int, text: String, emoji: Int): Result<Unit> = cloudCall {
+        withTimeout(CLOUD_TIMEOUT_MS) {
+            db.collection("ludoChat").add(
+                mapOf(
+                    "gid" to gid, "uid" to uid, "name" to name.take(40), "seat" to seat.toLong(),
+                    "text" to text.take(250), "emoji" to emoji.toLong(), "at" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Unit
         }
     }
 }
