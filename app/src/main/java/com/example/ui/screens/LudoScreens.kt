@@ -3,6 +3,8 @@ package com.example.ui.screens
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -234,7 +236,8 @@ private fun LudoLobby(onBack: () -> Unit, onOpen: (String) -> Unit) {
 @Composable
 private fun SeatBadge(
     g: LudoGame, seat: Int, onInfo: (String, String) -> Unit, modifier: Modifier = Modifier,
-    timerFrac: Float? = null, autoOn: Boolean = false, onAuto: (() -> Unit)? = null
+    timerFrac: Float? = null, autoOn: Boolean = false, onAuto: (() -> Unit)? = null,
+    onPos: ((androidx.compose.ui.geometry.Offset) -> Unit)? = null, onGift: (() -> Unit)? = null
 ) {
     val uid = g.seats[seat]
     if (uid == "x" || uid == "") {
@@ -253,6 +256,9 @@ private fun SeatBadge(
             Modifier.clip(RoundedCornerShape(50)).background(if (mine) LudoColors[seat].copy(alpha = 0.35f) else Color.Transparent)
                 .padding(3.dp)
                 .clickable(enabled = uid != "bot") { onInfo(uid, g.names[seat]) }
+                .onGloballyPositioned { c ->
+                    onPos?.invoke(c.positionInRoot() + androidx.compose.ui.geometry.Offset(c.size.width / 2f, c.size.height / 2f))
+                }
         ) {
             if (uid == "bot") {
                 Box(Modifier.size(52.dp).clip(CircleShape).background(LudoColors[seat].copy(alpha = 0.5f)), contentAlignment = Alignment.Center) {
@@ -263,6 +269,7 @@ private fun SeatBadge(
             if (timerFrac != null) Canvas(Modifier.matchParentSize()) {
                 drawArc(Color(0xAA2ED573), -90f, 360f * timerFrac, true)
             }
+            if (onGift != null) LudoGiftBadge(onGift, Modifier.align(Alignment.TopStart))
         }
         if (autoOn) Text(
             "AUTO ✓", Modifier.clip(RoundedCornerShape(6.dp)).background(Color(0xFF7C3AED)).clickable { onAuto?.invoke() }
@@ -415,6 +422,8 @@ private fun GameBody(
     val turns = if (mySeat >= 0) (3 - mySeat + 4) % 4 else 0
     fun seatAt(pos: Int) = (pos - turns + 4) % 4
     val isPlayer = mySeat >= 0 && mySeat !in g.left
+    fun giftFor(s: Int): (() -> Unit)? =
+        if (isPlayer && g.status == "play" && s != mySeat && g.seats[s] != "" && g.seats[s] != "x") ({ chat.giftTarget = s }) else null
     val canWatch = !isPlayer && me !in g.watchers
 
     // A viewer is counted once
@@ -619,8 +628,8 @@ private fun GameBody(
         }
         if (g.mode == Ludo.TEAM) Text("Team A: Red + Yellow   -   Team B: Green + Blue", color = Galaxy.Muted, style = MaterialTheme.typography.labelSmall)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            SeatBadge(g, seatAt(0), onInfo, timerFrac = frac(seatAt(0)), autoOn = autoMe && seatAt(0) == mySeat, onAuto = { autoMe = false; vm.showMessage("AUTO is off. If you miss a turn, AUTO turns on again.") })
-            SeatBadge(g, seatAt(1), onInfo, timerFrac = frac(seatAt(1)), autoOn = autoMe && seatAt(1) == mySeat, onAuto = { autoMe = false; vm.showMessage("AUTO is off. If you miss a turn, AUTO turns on again.") })
+            SeatBadge(g, seatAt(0), onInfo, timerFrac = frac(seatAt(0)), autoOn = autoMe && seatAt(0) == mySeat, onAuto = { autoMe = false; vm.showMessage("AUTO is off. If you miss a turn, AUTO turns on again.") }, onPos = { chat.seatPos[seatAt(0)] = it }, onGift = giftFor(seatAt(0)))
+            SeatBadge(g, seatAt(1), onInfo, timerFrac = frac(seatAt(1)), autoOn = autoMe && seatAt(1) == mySeat, onAuto = { autoMe = false; vm.showMessage("AUTO is off. If you miss a turn, AUTO turns on again.") }, onPos = { chat.seatPos[seatAt(1)] = it }, onGift = giftFor(seatAt(1)))
         }
         LudoBoard(
             modifier = Modifier.graphicsLayer { rotationZ = turns * 90f },
@@ -630,9 +639,9 @@ private fun GameBody(
             onTap = { k -> scope.launch { vm.ludo.moveToken(g.id, g.turn, k).onFailure { vm.showMessage(it.message ?: "") } } }
         )
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            SeatBadge(g, seatAt(3), onInfo, timerFrac = frac(seatAt(3)), autoOn = autoMe && seatAt(3) == mySeat, onAuto = { autoMe = false; vm.showMessage("AUTO is off. If you miss a turn, AUTO turns on again.") })
+            SeatBadge(g, seatAt(3), onInfo, timerFrac = frac(seatAt(3)), autoOn = autoMe && seatAt(3) == mySeat, onAuto = { autoMe = false; vm.showMessage("AUTO is off. If you miss a turn, AUTO turns on again.") }, onPos = { chat.seatPos[seatAt(3)] = it }, onGift = giftFor(seatAt(3)))
             if (isPlayer && g.status == "play") LudoChatButtons(chat)
-            SeatBadge(g, seatAt(2), onInfo, timerFrac = frac(seatAt(2)), autoOn = autoMe && seatAt(2) == mySeat, onAuto = { autoMe = false; vm.showMessage("AUTO is off. If you miss a turn, AUTO turns on again.") })
+            SeatBadge(g, seatAt(2), onInfo, timerFrac = frac(seatAt(2)), autoOn = autoMe && seatAt(2) == mySeat, onAuto = { autoMe = false; vm.showMessage("AUTO is off. If you miss a turn, AUTO turns on again.") }, onPos = { chat.seatPos[seatAt(2)] = it }, onGift = giftFor(seatAt(2)))
         }
 
         if (g.status == "done") {

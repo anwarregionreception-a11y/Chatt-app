@@ -3584,12 +3584,13 @@ service cloud.firestore {
     match /ludoChat/{cid} {
       allow read: if signedIn();
       allow create: if signedIn()
-        && request.resource.data.keys().hasOnly(['gid', 'uid', 'name', 'seat', 'text', 'emoji', 'at'])
+        && request.resource.data.keys().hasOnly(['gid', 'uid', 'name', 'seat', 'text', 'emoji', 'to', 'at'])
         && request.resource.data.uid == request.auth.uid && request.resource.data.at == request.time
         && request.resource.data.gid is string && request.resource.data.name is string
         && request.resource.data.name.size() <= 40 && request.resource.data.text is string
         && request.resource.data.text.size() <= 250
-        && request.resource.data.seat in [0, 1, 2, 3] && request.resource.data.emoji in [-1, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9];
+        && request.resource.data.seat in [0, 1, 2, 3] && request.resource.data.emoji >= -1 && request.resource.data.emoji <= 15
+        && request.resource.data.to in [-1, 0, 1, 2, 3];
       allow delete: if isOwner();
     }
   }
