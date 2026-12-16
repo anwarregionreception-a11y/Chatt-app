@@ -43,17 +43,18 @@ fun ChatAvatar(uid: String, name: String, modifier: Modifier = Modifier) {
     }
     if (number == null) {
         LaunchedEffect(look) {
-            PictureCache.avatar(context, viewModel.store, look)?.let { spot = headOf(it) }
+            PictureCache.avatar(context, viewModel.store, look)?.let { spot = headWithFace(look, it) }
         }
     }
     val circle = 44f
     // The face is about a quarter of the figure's height; it fills the circle
-    val k = circle / (0.26f * spot.height)
+    val face = spot.face
+    val k = if (face != null) circle * 0.8f / face[2] else circle / (0.26f * spot.height)
     val boxSize = k * maxOf(spot.width, spot.height)
     val drawnW = spot.width * k
     val drawnH = spot.height * k
-    val headX = (boxSize - drawnW) / 2f + spot.centre * drawnW
-    val faceY = (boxSize - drawnH) + (spot.top + 0.14f * spot.height) * k
+    val headX = (boxSize - drawnW) / 2f + (if (face != null) face[0] / spot.width else spot.centre) * drawnW
+    val faceY = (boxSize - drawnH) + (if (face != null) face[1] else spot.top + 0.14f * spot.height) * k
     Box(modifier = modifier.size(44.dp)) {
         Box(modifier = Modifier.matchParentSize().clip(CircleShape).background(Color(0x33FFFFFF))) {
             AvatarImage(

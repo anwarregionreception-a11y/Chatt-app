@@ -9,6 +9,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -781,11 +782,22 @@ private fun GroupMessages(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     GalaxyIconButton({ pick(-1) }, 38.dp) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Previous person", tint = Galaxy.Text) }
-                    Text(
-                        chosen?.name ?: "Swipe the stage to choose a person",
-                        color = Galaxy.Text, fontSize = 15.sp, maxLines = 1,
-                        modifier = Modifier.padding(horizontal = 6.dp).glassBackground(Galaxy.Purple, 0.2f, 24.dp).padding(horizontal = 16.dp, vertical = 8.dp)
-                    )
+                    Row(
+                        Modifier.padding(horizontal = 6.dp).glassBackground(Galaxy.Purple, 0.2f, 24.dp)
+                            .padding(start = if (chosen != null && chosen.uid != ARENA_BOARD) 6.dp else 16.dp, end = 16.dp, top = 4.dp, bottom = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        if (chosen != null && chosen.uid != ARENA_BOARD) {
+                            Box(Modifier.size(34.dp), contentAlignment = Alignment.Center) {
+                                Box(Modifier.requiredSize(44.dp).graphicsLayer { scaleX = 0.77f; scaleY = 0.77f }) { ChatAvatar(chosen.uid, chosen.name) }
+                            }
+                            Spacer(Modifier.width(8.dp))
+                        }
+                        Text(
+                            chosen?.name ?: "Swipe the stage to choose a person",
+                            color = Galaxy.Text, fontSize = 15.sp, maxLines = 1
+                        )
+                    }
                     GalaxyIconButton({ pick(1) }, 38.dp) { Icon(Icons.AutoMirrored.Filled.ArrowForward, "Next person", tint = Galaxy.Text) }
                 }
                 Box(Modifier.align(Alignment.CenterEnd)) {

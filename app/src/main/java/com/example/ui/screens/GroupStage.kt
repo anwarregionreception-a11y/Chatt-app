@@ -159,6 +159,17 @@ class StageScene {
     /** Where each person was last drawn, 0 (left) to 1 (right). */
     val drawn = mutableMapOf<String, Float>()
 
+    /** When (on this phone) each person last got a new spot: the one who moved last stands in front. */
+    val moveStamp = mutableMapOf<String, Long>()
+    private val lastSpot = mutableMapOf<String, Float>()
+    private var stampCount = 0L
+
+    fun noteSpot(uid: String, spot: Float, since: Long) {
+        val before = lastSpot.put(uid, spot)
+        if (before == null) moveStamp[uid] = since
+        else if (abs(before - spot) > 1f) moveStamp[uid] = 1_000_000_000_000_000L + ++stampCount
+    }
+
     val departures: SnapshotStateList<Departure> = mutableStateListOf()
     private var last = emptyMap<String, StagePerson>()
     private var count = 0L
@@ -381,10 +392,11 @@ fun GroupStage(
         Box(modifier = (if (holders == null) Modifier.fillMaxSize() else Modifier.fillMaxSize()).then(walkTo).then(swipe)) {
             val ghosts = scene.departures.filter { it.person.uid !in places }
             // The later arrival is drawn on top; my avatar is on top while I move it
+            people.forEach { scene.noteSpot(it.uid, places[it.uid] ?: 0f, it.since) }
             val everyone = (people + ghosts.map { it.person })
                 .sortedWith(
                     compareBy<StagePerson> { if (moving && it.uid == myUid) 1 else 0 }
-                        .thenBy { it.since }
+                        .thenBy { scene.moveStamp[it.uid] ?: it.since }
                 )
             everyone.forEach { person ->
                 key(person.uid) {
@@ -396,10 +408,27 @@ fun GroupStage(
                         else -> places[person.uid] ?: 0f
                     }
                     if (ghost == null) SideEffect { scene.drawn[person.uid] = target / travel }
+                    // A far spot takes longer; the avatar hops along the way and lands flat
+                    val tracker = remember { floatArrayOf(target, 0f) }
+                    if (tracker[0] != target) { tracker[1] = abs(target - tracker[0]); tracker[0] = target }
+                    val moveMs = (380 + tracker[1] * 2.4f).toInt().coerceIn(380, 1500)
                     val left by animateFloatAsState(
                         targetValue = target,
-                        animationSpec = if (dragging) snap() else tween(300),
+                        animationSpec = if (dragging) tween(140, easing = LinearEasing) else tween(moveMs, easing = androidx.compose.animation.core.LinearOutSlowInEasing),
                         label = "walk"
+                    )
+                    val travelling by animateFloatAsState(
+                        if (abs(left - target) > 2f) 1f else 0f, tween(160), label = "travelling"
+                    )
+                    val hop = (travelling * 15f * abs(sin(PI * left / 38.0)).toFloat()).dp
+                    // Landing on someone's spot: stand a little above them, in front
+                    val myStamp = if (dragging) Long.MAX_VALUE else (scene.moveStamp[person.uid] ?: person.since)
+                    val standsOnTop = ghost == null && (person.x >= 0f || dragging) && people.any {
+                        it.uid != person.uid && abs((places[it.uid] ?: 0f) - target) < AVATAR_WIDTH.value * 0.7f &&
+                            (scene.moveStamp[it.uid] ?: it.since) < myStamp
+                    }
+                    val stack by androidx.compose.animation.core.animateDpAsState(
+                        if (standsOnTop) 24.dp else 0.dp, tween(260), label = "stack"
                     )
                     val badge = when {
                         supervisors.any { it.uid == person.uid } -> "\u2B50" // star
@@ -437,11 +466,11 @@ fun GroupStage(
                         modifier = Modifier
                             .zIndex(-1f)
                             .align(Alignment.BottomStart)
-                            .offset(x = left.dp - (AURA_WIDTH - AVATAR_WIDTH) / 2, y = -AURA_LIFT)
+                            .offset(x = left.dp - (AURA_WIDTH - AVATAR_WIDTH) / 2, y = -AURA_LIFT - hop - stack)
                             .size(AURA_WIDTH, AURA_HEIGHT)
                             .graphicsLayer { alpha = shownAt(progress.value) }
                     )
-                    var tapped = Modifier.align(Alignment.BottomStart).offset(x = left.dp)
+                    var tapped = Modifier.align(Alignment.BottomStart).offset(x = left.dp, y = -hop - stack)
                     if (ghost == null && !moving) {
                         tapped = tapped.clickable {
                             val here = people.filter {
@@ -451,7 +480,7 @@ fun GroupStage(
                             onAvatarClick(person, here)
                         }
                     }
-                    StageFigure(person.uid, person.name, badge, worn.data, progress.value, now, tapped)
+                    StageFigure(person.uid, person.name, badge, worn.data, progress.value, now, tapped, chosen = ghost == null && person.uid == focus && person.uid != myUid)
                 }
             }
         }
@@ -488,20 +517,30 @@ private fun StageFigure(
     avatar: AvatarState?,
     progress: Float,
     now: Long,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    chosen: Boolean = false
 ) {
     val teleport = avatar?.teleport(now) ?: Teleports.classic
     val look = avatar?.look(uid, now) ?: AvatarLooks.builtin(AvatarLooks.defaultNumber(uid))
     val shown = shownAt(progress)
 
     Box(modifier = modifier.width(AVATAR_WIDTH).padding(bottom = 3.dp)) {
+        if (chosen) Box(
+            Modifier.align(Alignment.BottomCenter).offset(y = 2.dp).size(AVATAR_WIDTH, 12.dp)
+                .clip(androidx.compose.foundation.shape.CircleShape).background(StageGold.copy(alpha = 0.55f))
+        )
         Column(
             modifier = Modifier.fillMaxWidth().graphicsLayer { alpha = shown },
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             // Room above the head: the badge on top, a crown below it
             Box(modifier = Modifier.height(26.dp), contentAlignment = Alignment.TopCenter) {
-                if (badge.isNotEmpty()) Text(badge, fontSize = 11.sp, lineHeight = 13.sp)
+                if (chosen) {
+                    val pulse by rememberInfiniteTransition(label = "chosen").animateFloat(
+                        0f, 5f, infiniteRepeatable(tween(520), RepeatMode.Reverse), label = "bob"
+                    )
+                    Text("\u25BC", color = StageGold, fontSize = 15.sp, modifier = Modifier.offset(y = pulse.dp))
+                } else if (badge.isNotEmpty()) Text(badge, fontSize = 11.sp, lineHeight = 13.sp)
             }
             CrownedAvatar(
                 look, uid, avatar?.let { Crowns.of(it.crown) }, name,

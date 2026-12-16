@@ -30,7 +30,42 @@ import com.example.ui.components.drawCrown
 private val CrownGold = Color(0xFFFFD76A)
 
 /** Where the head of a picture is: its size, the head's centre (0 to 1) and its top row. */
-internal class HeadSpot(val width: Int, val height: Int, val centre: Float, val top: Int = 0)
+internal class HeadSpot(
+    val width: Int, val height: Int, val centre: Float, val top: Int = 0,
+    /** The face found in the picture: centre x, centre y and width, in pixels (null: not found). */
+    val face: FloatArray? = null
+)
+
+private val headCache = java.util.concurrent.ConcurrentHashMap<String, HeadSpot>()
+
+/** [headOf] plus the face itself (found with the phone's face finder), so that costumes with a wide aura still show the face. */
+internal suspend fun headWithFace(key: String, picture: ImageBitmap): HeadSpot {
+    headCache[key]?.let { return it }
+    val spot = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+        val base = headOf(picture)
+        HeadSpot(base.width, base.height, base.centre, base.top, runCatching { findFace(picture) }.getOrNull())
+    }
+    headCache[key] = spot
+    return spot
+}
+
+private fun findFace(picture: ImageBitmap): FloatArray? {
+    val src = picture.asAndroidBitmap()
+    val scale = minOf(1f, 480f / maxOf(src.width, src.height))
+    val w = ((src.width * scale).toInt() and 1.inv()).coerceAtLeast(2)
+    val h = (src.height * scale).toInt().coerceAtLeast(2)
+    val flat = android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.RGB_565)
+    val canvas = android.graphics.Canvas(flat)
+    canvas.drawColor(android.graphics.Color.rgb(120, 120, 120))
+    canvas.drawBitmap(src, null, android.graphics.Rect(0, 0, w, h), null)
+    val found = arrayOfNulls<android.media.FaceDetector.Face>(3)
+    val n = android.media.FaceDetector(w, h, 3).findFaces(flat, found)
+    val best = (0 until n).mapNotNull { found[it] }.filter { it.confidence() > 0.3f }.maxByOrNull { it.confidence() } ?: return null
+    val mid = android.graphics.PointF()
+    best.getMidPoint(mid)
+    val eyes = best.eyesDistance()
+    return floatArrayOf(mid.x / scale, (mid.y + 0.4f * eyes) / scale, eyes * 2.7f / scale)
+}
 
 /** The built-in avatars, measured from their pictures. */
 internal val builtInHeads = listOf(
