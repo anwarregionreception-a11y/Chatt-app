@@ -331,7 +331,7 @@ fun LudoCube(
         }
         // the shadow on the floor
         drawOval(Color(0x44000000), Offset(cx - s * 0.30f, s * 0.84f - hopY * 0.2f), Size(s * 0.60f, s * 0.09f))
-        val tiltX = -0.5f + wob; val tiltY = 0.62f
+        val tiltX = -0.14f - 0.36f * rest + wob; val tiltY = 0.10f + 0.52f * rest
         fun place(p: V3): V3 {
             var q = faceUp(p, v)
             q = rotX(rotY(rotZ(q, spin[2] * rest), spin[1] * rest), spin[0] * rest)

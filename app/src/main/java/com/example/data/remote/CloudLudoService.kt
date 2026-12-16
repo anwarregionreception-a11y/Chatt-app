@@ -186,79 +186,77 @@ class CloudLudoService {
         }
     }
 
-    /** Rolls for whoever's turn it is (checked inside the transaction so nobody rolls twice). */
-    suspend fun roll(gid: String, expectTurn: Int): Result<Int> = cloudCall {
-        withTimeout(CLOUD_TIMEOUT_MS * 2) {
-            val ref = games().document(gid)
-            db.runTransaction { tx ->
-                val g = tx.get(ref).toGame() ?: error("Table not found")
-                check(g.status == "play" && g.turn == expectTurn && g.dice == 0) { "Not now" }
-                val d = (1..6).random()
-                val sixes = if (d == 6) g.sixes + 1 else 0
-                val legal = Ludo.legal(g.tokens, g.acting(), d, g.mode, g.killedBefore(g.acting()))
-                val upd = hashMapOf<String, Any>(
-                    "roll" to d.toLong(), "rollSeat" to g.turn.toLong(), "rolls" to (g.rolls + 1).toLong(), "turnAt" to FieldValue.serverTimestamp()
-                )
-                when {
-                    sixes >= 3 || legal.isEmpty() -> {
-                        upd["turn"] = nextActiveSeat(g, g.turn, g.left).toLong()
-                        upd["dice"] = 0L; upd["sixes"] = 0L
-                        upd["msg"] = if (sixes >= 3) "${g.names[g.turn]}: three 6s, turn lost" else "${g.names[g.turn]}: no move"
-                    }
-                    else -> { upd["dice"] = d.toLong(); upd["sixes"] = sixes.toLong(); upd["msg"] = "" }
-                }
-                tx.update(ref, upd)
-                d
-            }.await()
+    // One write at a time per table state: a tap and the auto player can both fire from the same
+    // snapshot, and a second write from stale state would be refused (or roll twice).
+    private val inFlight = java.util.Collections.synchronizedSet(HashSet<String>())
+
+    private suspend fun fastWrite(g: LudoGame, op: String, upd: Map<String, Any>): Result<Unit> {
+        val key = "${g.id}:${g.rolls}:${g.dice}:${g.turn}:${g.tokens.hashCode()}:$op"
+        if (!inFlight.add(key)) return Result.failure(Exception(""))
+        return try {
+            // update() shows in the local snapshot at once (no wait for the server), unlike a transaction
+            withTimeout(CLOUD_TIMEOUT_MS * 2) { games().document(g.id).update(upd).await() }
+            Result.success(Unit)
+        } catch (e: kotlinx.coroutines.TimeoutCancellationException) {
+            Result.failure(Exception("No answer from the server. Check your internet."))
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            val m = readableCloudError(e)
+            Result.failure(Exception(if (m.startsWith("Permission denied")) "Move refused ($op). Tap again." else m))
+        } finally { inFlight.remove(key) }
+    }
+
+    /** Rolls for whoever's turn it is, from the table state the player sees. */
+    suspend fun roll(g: LudoGame): Result<Int> {
+        if (g.status != "play" || g.dice != 0) return Result.failure(Exception(""))
+        val d = (1..6).random()
+        val sixes = if (d == 6) g.sixes + 1 else 0
+        val legal = Ludo.legal(g.tokens, g.acting(), d, g.mode, g.killedBefore(g.acting()))
+        val upd = hashMapOf<String, Any>(
+            "roll" to d.toLong(), "rollSeat" to g.turn.toLong(), "rolls" to (g.rolls + 1).toLong(), "turnAt" to FieldValue.serverTimestamp()
+        )
+        when {
+            sixes >= 3 || legal.isEmpty() -> {
+                upd["turn"] = nextActiveSeat(g, g.turn, g.left).toLong()
+                upd["dice"] = 0L; upd["sixes"] = 0L
+                upd["msg"] = if (sixes >= 3) "${g.names[g.turn]}: three 6s, turn lost" else "${g.names[g.turn]}: no move"
+            }
+            else -> { upd["dice"] = d.toLong(); upd["sixes"] = sixes.toLong(); upd["msg"] = "" }
         }
+        return fastWrite(g, "roll", upd).map { d }
     }
 
     /** Takes back the dice just rolled (it is then rolled again). Only before a token has moved. */
-    suspend fun undoRoll(gid: String, expectTurn: Int): Result<Unit> = cloudCall {
-        withTimeout(CLOUD_TIMEOUT_MS * 2) {
-            val ref = games().document(gid)
-            db.runTransaction { tx ->
-                val g = tx.get(ref).toGame() ?: error("Table not found")
-                check(g.status == "play" && g.turn == expectTurn && g.dice > 0) { "Too late to undo" }
-                tx.update(
-                    ref, mapOf(
-                        "dice" to 0L, "sixes" to (if (g.dice == 6) maxOf(0, g.sixes - 1) else g.sixes).toLong(),
-                        "msg" to "", "turnAt" to FieldValue.serverTimestamp()
-                    )
-                )
-                null
-            }.await()
-            Unit
-        }
+    suspend fun undoRoll(g: LudoGame): Result<Unit> {
+        if (g.status != "play" || g.dice <= 0) return Result.failure(Exception("Too late to undo"))
+        return fastWrite(
+            g, "undo", mapOf(
+                "dice" to 0L, "sixes" to (if (g.dice == 6) maxOf(0, g.sixes - 1) else g.sixes).toLong(),
+                "msg" to "", "turnAt" to FieldValue.serverTimestamp()
+            )
+        )
     }
 
     /** Moves token [k] of the seat whose turn it is. */
-    suspend fun moveToken(gid: String, expectTurn: Int, k: Int): Result<Unit> = cloudCall {
-        withTimeout(CLOUD_TIMEOUT_MS * 2) {
-            val ref = games().document(gid)
-            db.runTransaction { tx ->
-                val g = tx.get(ref).toGame() ?: error("Table not found")
-                check(g.status == "play" && g.turn == expectTurn && g.dice > 0) { "Not now" }
-                val mover = g.acting()
-                check(k in Ludo.legal(g.tokens, mover, g.dice, g.mode, g.killedBefore(mover))) { "That token cannot move" }
-                val m = Ludo.move(g.tokens, mover, k, g.dice, g.mode, g.killedBefore(mover))
-                val upd = hashMapOf<String, Any>(
-                    "tokens" to m.tokens.map { it.toLong() }, "dice" to 0L, "turnAt" to FieldValue.serverTimestamp(),
-                    "msg" to (if (m.killed) "${g.names[g.turn]} sent a token home!" else if (m.home) "${g.names[g.turn]} reached home!" else "")
-                )
-                if (g.mode == Ludo.MASTER && m.killed && !g.killedBefore(mover)) upd["kills"] = (g.kills or (1 shl mover)).toLong()
-                if (Ludo.won(m.tokens, g.turn, g.mode)) {
-                    upd["status"] = "done"; upd["winner"] = g.turn.toLong(); upd["winnerUid"] = g.seats[g.turn]
-                    upd["mate"] = if (g.mode == Ludo.TEAM) g.seats[Ludo.partner(g.turn)] else ""
-                    upd["msg"] = if (g.mode == Ludo.TEAM) "${g.names[g.turn]} & ${g.names[Ludo.partner(g.turn)]} win!" else "${g.names[g.turn]} wins!"
-                } else if (!(g.dice == 6 || m.killed || m.home)) {
-                    upd["turn"] = nextActiveSeat(g, g.turn, g.left).toLong(); upd["sixes"] = 0L
-                }
-                tx.update(ref, upd)
-                null
-            }.await()
-            Unit
+    suspend fun moveToken(g: LudoGame, k: Int): Result<Unit> {
+        if (g.status != "play" || g.dice <= 0) return Result.failure(Exception(""))
+        val mover = g.acting()
+        if (k !in Ludo.legal(g.tokens, mover, g.dice, g.mode, g.killedBefore(mover))) return Result.failure(Exception("That token cannot move"))
+        val m = Ludo.move(g.tokens, mover, k, g.dice, g.mode, g.killedBefore(mover))
+        val upd = hashMapOf<String, Any>(
+            "tokens" to m.tokens.map { it.toLong() }, "dice" to 0L, "turnAt" to FieldValue.serverTimestamp(),
+            "msg" to (if (m.killed) "${g.names[g.turn]} sent a token home!" else if (m.home) "${g.names[g.turn]} reached home!" else "")
+        )
+        if (g.mode == Ludo.MASTER && m.killed && !g.killedBefore(mover)) upd["kills"] = (g.kills or (1 shl mover)).toLong()
+        if (Ludo.won(m.tokens, g.turn, g.mode)) {
+            upd["status"] = "done"; upd["winner"] = g.turn.toLong(); upd["winnerUid"] = g.seats[g.turn]
+            upd["mate"] = if (g.mode == Ludo.TEAM) g.seats[Ludo.partner(g.turn)] else ""
+            upd["msg"] = if (g.mode == Ludo.TEAM) "${g.names[g.turn]} & ${g.names[Ludo.partner(g.turn)]} win!" else "${g.names[g.turn]} wins!"
+        } else if (!(g.dice == 6 || m.killed || m.home)) {
+            upd["turn"] = nextActiveSeat(g, g.turn, g.left).toLong(); upd["sixes"] = 0L
         }
+        return fastWrite(g, "move", upd)
     }
 
     /** Leaves a table. Waiting: the seat (and stake) is given back. Playing: the stake stays in the pot. */

@@ -236,7 +236,7 @@ private fun LudoLobby(onBack: () -> Unit, onOpen: (String) -> Unit) {
 @Composable
 private fun SeatBadge(
     g: LudoGame, seat: Int, onInfo: (String, String) -> Unit, modifier: Modifier = Modifier,
-    timerFrac: Float? = null, autoOn: Boolean = false, onAuto: (() -> Unit)? = null,
+    timerFrac: (() -> Float)? = null, autoOn: Boolean = false, onAuto: (() -> Unit)? = null,
     onPos: ((androidx.compose.ui.geometry.Offset) -> Unit)? = null, onGift: (() -> Unit)? = null
 ) {
     val uid = g.seats[seat]
@@ -266,8 +266,13 @@ private fun SeatBadge(
                 }
             } else RingedPicture(uid, g.names[seat], 52.dp)
             // the turn timer: a green pie that empties in 10 seconds
-            if (timerFrac != null) Canvas(Modifier.matchParentSize()) {
-                drawArc(Color(0xAA2ED573), -90f, 360f * timerFrac, true)
+            if (timerFrac != null) {
+                var frame by remember { mutableLongStateOf(0L) }
+                LaunchedEffect(Unit) { while (true) { androidx.compose.runtime.withFrameMillis { frame = it } } }
+                Canvas(Modifier.matchParentSize()) {
+                    frame.let { }
+                    drawArc(Color(0xAA2ED573), -90f, 360f * timerFrac(), true)
+                }
             }
             if (onGift != null) LudoGiftBadge(onGift, Modifier.align(Alignment.TopStart))
         }
@@ -481,56 +486,67 @@ private fun GameBody(
 
     // The robots and idle players are moved by the first human at the table
     val driver = g.driver() == me
+    val gNow by androidx.compose.runtime.rememberUpdatedState(g)
+    // plays the current position for [seat]: roll, or the best token. Tries again if a write fails.
+    suspend fun autoPlay(seat: Int, tries: Int = 4) {
+        repeat(tries) {
+            val c = gNow
+            if (c.status != "play" || c.turn != seat) return
+            val cm = c.acting()
+            val r = if (c.dice == 0) vm.ludo.roll(c)
+            else {
+                val lg = Ludo.legal(c.tokens, cm, c.dice, c.mode, c.killedBefore(cm))
+                if (lg.isEmpty()) return
+                vm.ludo.moveToken(c, Ludo.pick(c.tokens, cm, c.dice, lg, c.mode, c.killedBefore(cm)))
+            }
+            if (r.isSuccess) return
+            delay(1200)
+        }
+    }
     LaunchedEffect(g.id, g.turn, g.dice, g.status, g.turnAt, g.left.size) {
         if (g.status != "play") return@LaunchedEffect
         val seat = g.turn
         val bot = g.seats[seat] == "bot"
         val mineToPlay = iControl
         if (mineToPlay && g.dice > 0 && legal.size == 1) {
-            delay(if (LudoGems.count >= 2) 1700L else 600L)
-            vm.ludo.moveToken(g.id, seat, legal.first())
+            delay(if (LudoGems.count >= 2) 1700L else 500L)
+            repeat(3) {
+                val c = gNow
+                if (c.status != "play" || c.turn != seat || c.dice == 0) return@LaunchedEffect
+                if (vm.ludo.moveToken(c, legal.first()).isSuccess) return@LaunchedEffect
+                delay(1000)
+            }
             return@LaunchedEffect
         }
         if (bot && driver) {
-            delay(1100)
-            if (g.dice == 0) vm.ludo.roll(g.id, seat)
-            else vm.ludo.moveToken(g.id, seat, Ludo.pick(g.tokens, g.acting(), g.dice, legal, g.mode, g.killedBefore(g.acting())))
+            delay(if (g.dice == 0) 900L else 800L)
+            autoPlay(seat)
             return@LaunchedEffect
         }
         // A player whose phone did not play (left the app) is played by the driver after 16 seconds
-        // (tried again after 41 seconds in case the rules still wait that long)
         if (!bot && driver && g.seats[seat] != me) {
             for (after in listOf(16_000L, 41_000L)) {
                 val wait = g.turnAt + after - System.currentTimeMillis()
                 if (wait > 0) delay(wait)
-                val r = if (g.dice == 0) vm.ludo.roll(g.id, seat)
-                else vm.ludo.moveToken(g.id, seat, Ludo.pick(g.tokens, g.acting(), g.dice, legal, g.mode, g.killedBefore(g.acting())))
-                if (r.isSuccess) break
+                autoPlay(seat, 1)
+                if (gNow.turn != seat || gNow.turnAt != g.turnAt) break
             }
         }
     }
     // My own turn: 10 seconds to roll, and 10 seconds to move. Miss one and Auto plays for me
     // (on this phone) until I untick the robot box.
     var autoMe by rememberSaveable(g.id) { mutableStateOf(false) }
-    var secsLeft by remember { mutableIntStateOf(TURN_SECONDS) }
     val myOwnTurn = isPlayer && g.status == "play" && g.seats[g.turn] == me && g.turn !in g.left
     LaunchedEffect(g.id, g.turn, g.dice, g.status, g.turnAt, autoMe, myOwnTurn) {
         if (!myOwnTurn) return@LaunchedEffect
         if (autoMe) {
-            delay(900)
+            delay(700)
         } else {
-            val deadline = System.currentTimeMillis() + TURN_SECONDS * 1000L
-            while (true) {
-                val left = deadline - System.currentTimeMillis()
-                secsLeft = ((left + 999) / 1000).toInt().coerceIn(0, TURN_SECONDS)
-                if (left <= 0) break
-                delay(200)
-            }
+            delay(TURN_SECONDS * 1000L)
             autoMe = true
             return@LaunchedEffect
         }
-        if (g.dice == 0) vm.ludo.roll(g.id, g.turn)
-        else vm.ludo.moveToken(g.id, g.turn, Ludo.pick(g.tokens, g.acting(), g.dice, legal, g.mode, g.killedBefore(g.acting())))
+        autoPlay(g.turn)
     }
 
     // Sounds (a small speaker button turns them off)
@@ -540,12 +556,10 @@ private fun GameBody(
     val appContext = androidx.compose.ui.platform.LocalContext.current
     LaunchedEffect(Unit) { LudoGems.load(appContext) }
     val gemAd = rememberAdGate(strict = true)
-    var tick by remember { mutableLongStateOf(System.currentTimeMillis()) }
     var turnStart by remember(g.id) { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(g.id, g.turn, g.dice, g.turnAt, g.status) { turnStart = System.currentTimeMillis() }
-    LaunchedEffect(g.id, g.status) { while (g.status == "play") { tick = System.currentTimeMillis(); delay(100) } }
-    fun frac(seat: Int): Float? =
-        if (g.status == "play" && g.turn == seat) (1f - (tick - turnStart) / (TURN_SECONDS * 1000f)).coerceIn(0f, 1f) else null
+    fun frac(seat: Int): (() -> Float)? =
+        if (g.status == "play" && g.turn == seat) ({ (1f - (System.currentTimeMillis() - turnStart) / (TURN_SECONDS * 1000f)).coerceIn(0f, 1f) }) else null
     if (watchersDlg) LudoWatchersDialog(g.watchers) { watchersDlg = false }
     if (diceDlg) LudoDiceDialog { diceDlg = false }
     var seenRolls by remember(g.id) { mutableIntStateOf(g.rolls) }
@@ -597,14 +611,15 @@ private fun GameBody(
         if (g.rolls != firstRolls) { heldSeat = g.rollSeat; heldVal = g.roll; heldUntil = System.currentTimeMillis() + 1800L }
     }
     LaunchedEffect(Unit) { LudoDice.load(appContext) }
-    val holding = tick < heldUntil && heldSeat >= 0
+    var holding by remember { mutableStateOf(false) }
+    LaunchedEffect(heldUntil) { holding = heldSeat >= 0 && heldUntil > System.currentTimeMillis(); if (holding) { delay((heldUntil - System.currentTimeMillis()).coerceAtLeast(0)); holding = false } }
     val diceSeat = if (holding) heldSeat else g.turn
     val diceValue = if (holding) heldVal else if (g.dice > 0) g.dice else if (g.roll > 0) g.roll else 6
 
-    fun rollNow() { scope.launch { vm.ludo.roll(g.id, g.turn).onFailure { vm.showMessage(it.message ?: "") } } }
+    fun rollNow() { scope.launch { vm.ludo.roll(gNow).onFailure { if (!it.message.isNullOrEmpty()) vm.showMessage(it.message ?: "") } } }
     fun undoNow() {
         if (!LudoGems.spend(appContext, 2)) { vm.showMessage("You need 2 gems. Tap GET to watch a video for gems."); return }
-        scope.launch { vm.ludo.undoRoll(g.id, g.turn).onFailure { LudoGems.add(appContext, 2); vm.showMessage(it.message ?: "Could not undo") } }
+        scope.launch { vm.ludo.undoRoll(gNow).onFailure { LudoGems.add(appContext, 2); vm.showMessage(it.message ?: "Could not undo") } }
     }
     val autoOff = { autoMe = false; vm.showMessage("AUTO is off. If you miss a turn, AUTO turns on again.") }
 
@@ -620,13 +635,13 @@ private fun GameBody(
             )
         }
         val dice: @Composable () -> Unit = {
-            Box(Modifier.size(62.dp), contentAlignment = Alignment.Center) {
+            Box(Modifier.size(width = 62.dp, height = 62.dp), contentAlignment = Alignment.Center) {
                 if (g.status == "play" && seat == diceSeat && g.playing(seat) && seat !in g.left) {
                     val canRoll = iControl && g.dice == 0 && seat == g.turn && !holding
                     LudoCube(LudoDice.style, diceValue, g.rolls, 58.dp, hint = canRoll, onClick = if (canRoll) ({ rollNow() }) else null)
                     if (seat == mySeat && iControl && g.dice > 0 && !holding) {
                         Column(
-                            Modifier.align(Alignment.TopEnd).clip(RoundedCornerShape(12.dp)).background(Color(0xE61B1530)).clickable { undoNow() }
+                            Modifier.align(Alignment.CenterEnd).offset(x = 34.dp).clip(RoundedCornerShape(12.dp)).background(Color(0xE61B1530)).clickable { undoNow() }
                                 .padding(horizontal = 5.dp, vertical = 2.dp),
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
@@ -685,7 +700,7 @@ private fun GameBody(
             tokens = g.tokens, legal = legal.toSet(), tapSeat = if (iControl && g.dice > 0) mover else null,
             arrows = g.mode == Ludo.ARROW,
             locked = if (g.mode == Ludo.MASTER) (0 until 4).filter { g.active(it) && !g.killedBefore(it) }.toSet() else emptySet(),
-            onTap = { k -> scope.launch { vm.ludo.moveToken(g.id, g.turn, k).onFailure { vm.showMessage(it.message ?: "") } } }
+            onTap = { k -> scope.launch { vm.ludo.moveToken(gNow, k).onFailure { if (!it.message.isNullOrEmpty()) vm.showMessage(it.message ?: "") } } }
         )
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Strip(3); Strip(2) }
 
