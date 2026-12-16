@@ -706,6 +706,18 @@ service cloud.firestore {
       allow write: if isOwner();
     }
 
+    // Find a Match: a person who turns it on (18 or older) saves only city and country, never
+    // coordinates. Other people search by city; the Owner sees all. Turning it off deletes it.
+    match /matchPlaces/{userId} {
+      allow read: if signedIn();
+      allow create, update: if isSelf(userId)
+        && request.resource.data.keys().hasOnly(['name', 'city', 'ck', 'country', 'cc', 'adult', 'at'])
+        && request.resource.data.adult == true
+        && request.resource.data.city is string && request.resource.data.city.size() <= 60
+        && request.resource.data.at == request.time;
+      allow delete: if isSelf(userId) || isOwner();
+    }
+
     // The draw. A shot is a ticket (cannonRounds/{n}/tickets/{uid}); n is a 1.2-second slot of the
     // server clock. A ticket is accepted until 0.7 s after its slot has ended. Then one ticket is
     // drawn (a Green Light ticket first, the earliest press; otherwise a random one) and saved as
