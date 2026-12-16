@@ -15,7 +15,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.local.FriendRelationEntity
 import com.example.data.remote.MatchPlace
-import com.example.domain.AppConstants
+import com.example.data.local.AppConstants
 import com.example.domain.Countries
 import com.example.ui.PlaceFinder
 import kotlinx.coroutines.delay
