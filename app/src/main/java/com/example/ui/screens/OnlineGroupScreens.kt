@@ -794,7 +794,7 @@ private fun GroupMessages(
                             Spacer(Modifier.width(8.dp))
                         }
                         Text(
-                            chosen?.name ?: "Swipe the stage to choose a person",
+                            chosen?.name ?: "Swipe to choose someone",
                             color = Galaxy.Text, fontSize = 15.sp, maxLines = 1
                         )
                     }

@@ -275,7 +275,7 @@ fun CannonGameScreen(currentUser: UserEntity, onBack: () -> Unit) {
             "ticket" -> scope.launch {
                 val sent = viewModel.cannon.enterDraw(
                     uid, data.optLong("round"), data.optString("ball"), data.optBoolean("green"),
-                    data.optLong("pressAt")
+                    data.optLong("pressAt"), state
                 )
                 sent.getOrNull()?.let { used ->
                     show(used)

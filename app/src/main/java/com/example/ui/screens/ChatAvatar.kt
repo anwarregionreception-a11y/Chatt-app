@@ -4,7 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.offset
-import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
@@ -57,11 +57,13 @@ fun ChatAvatar(uid: String, name: String, modifier: Modifier = Modifier) {
     val faceY = (boxSize - drawnH) + (if (face != null) face[1] else spot.top + 0.14f * spot.height) * k
     Box(modifier = modifier.size(44.dp)) {
         Box(modifier = Modifier.matchParentSize().clip(CircleShape).background(Color(0x33FFFFFF))) {
-            AvatarImage(
-                look, uid, name,
-                Modifier.requiredSize(boxSize.dp).align(Alignment.TopStart)
-                    .offset(x = (circle / 2f - headX).dp, y = (circle / 2f - faceY).dp)
-            )
+            // unbounded: the picture is far bigger than the circle and must start at its top-left corner
+            Box(Modifier.fillMaxSize().wrapContentSize(Alignment.TopStart, unbounded = true)) {
+                AvatarImage(
+                    look, uid, name,
+                    Modifier.size(boxSize.dp).offset(x = (circle / 2f - headX).dp, y = (circle / 2f - faceY).dp)
+                )
+            }
         }
         if (top != null) {
             GemPicture(top, Modifier.align(Alignment.BottomEnd).offset(x = 3.dp, y = 3.dp).size(20.dp))

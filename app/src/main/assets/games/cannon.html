@@ -740,8 +740,9 @@ async function shoot(isGreen,round){
   busy=true;sticky='';mineUntil=Date.now()+GREEN_AFTER+200;render();
   call('busy',{on:true});
   const hadHole3=!board[2];
-  const fired=await call('shoot',{ball:type,green:isGreen,round:round||0});
-  if(!fired.ok){endShot();banner(fired.error,3000);say(fired.error);return}
+  /* the ball flies at once; the shot is written in the background (the gifts are saved after it) */
+  const firedP=call('shoot',{ball:type,green:isGreen,round:round||0});
+  firedP.then(f=>{if(!f.ok){banner(f.error||'The shot was not saved',3500);say(f.error||'The shot was not saved')}});
   const shotAt=performance.now();
   const hit=aimedSpot(board,aim,x),hitList=hitsFor(type,board,hit),route=hit===null?[]:type==='fire'?FIRE_PATH[hit]:[hit];
   const missed=hit===null;
@@ -762,7 +763,7 @@ async function shoot(isGreen,round){
     items.push({k:result==='crack'?'crack':silver?'silver':'claim',serial:silver?-1:b.id});
   }
   /* everything this shot won is saved in one go, while the ball flies */
-  const everything=(items.length?call('claims',{items}):Promise.resolve({ok:true,results:[]})).then(r=>{
+  const everything=firedP.then(f=>f.ok?(items.length?call('claims',{items}):{ok:true,results:[]}):{ok:false,error:f.error||'The shot was not saved',results:[]}).then(r=>{
     jobs.forEach(j=>{j.answer=(r.results&&r.results[j.idx])||{ok:false,error:r.error||'Could not save'}});
   });
   jobs.forEach(j=>{j.done=everything});

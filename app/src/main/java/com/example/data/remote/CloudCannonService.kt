@@ -311,13 +311,25 @@ class CloudCannonService {
      * pressed: among Green Light tickets the earliest wins.
      */
     suspend fun enterDraw(
-        uid: String, round: Long, ball: String, green: Boolean, pressAt: Long
+        uid: String, round: Long, ball: String, green: Boolean, pressAt: Long, known: CannonState? = null
     ): Result<CannonState?> {
         val ticket = roundDoc(round).collection("tickets").document(uid)
         val data = mapOf(
             "ball" to ball, "green" to green, "pressAt" to pressAt, "at" to FieldValue.serverTimestamp()
         )
         if (!green) return timed { ticket.set(data).await(); null }
+        // One trip to the server: the Green Light is spent together with the ticket (no read first)
+        if (known != null && known.count(CannonRules.GREEN) >= 1L) {
+            val left = known.count(CannonRules.GREEN) - 1L
+            val fast = timed {
+                val batch = db.batch()
+                batch.set(ticket, data)
+                batch.update(game(uid), mapOf(CannonRules.GREEN to left, "gRound" to round, "rev" to known.userRev + 1L))
+                batch.commit().await()
+                known.copy(stock = known.stock + (CannonRules.GREEN to left), userRev = known.userRev + 1L)
+            }
+            if (fast.isSuccess) return fast.map { it }
+        }
         return change(uid) { transaction, state ->
             if (state.count(CannonRules.GREEN) < 1L) {
                 fail("You don't have a Green Light.")
@@ -345,9 +357,15 @@ class CloudCannonService {
      */
     suspend fun draw(round: Long): Result<Draw> = timed {
         val doc = roundDoc(round)
-        var snapshot = doc.get(Source.SERVER).await()
+        // both reads at the same time
+        val (first, ticketList) = kotlinx.coroutines.coroutineScope {
+            val a = async { doc.get(Source.SERVER).await() }
+            val b = async { runCatching { doc.collection("tickets").get(Source.SERVER).await().documents }.getOrDefault(emptyList()) }
+            a.await() to b.await()
+        }
+        var snapshot = first
         if (!snapshot.exists()) {
-            val tickets = doc.collection("tickets").get(Source.SERVER).await().documents
+            val tickets = ticketList
             check(tickets.isNotEmpty()) { "Nobody shot in this round" }
             val green = tickets.filter { it.getBoolean("green") == true }
             // Green Light tickets come first, the earliest press wins; otherwise a random one
