@@ -11,18 +11,23 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import kotlinx.coroutines.launch
 
 /** Messages the Owner sent to everyone. */
 @Composable
 fun AnnouncementsScreen(onBack: () -> Unit, onNavigate: (String) -> Unit = {}) {
     val viewModel = LocalAppViewModel.current
+    val scope = rememberCoroutineScope()
     val live = rememberLive(Unit) { viewModel.community.observeAnnouncements(50) }
     val unseen by viewModel.unseenDeals.collectAsStateWithLifecycle()
     val news by viewModel.news.collectAsStateWithLifecycle()
     var shownNews by remember { mutableStateOf<List<com.example.ui.RaabtaViewModel.NewsItem>?>(null) }
-    LaunchedEffect(news.isNotEmpty()) {
-        if (shownNews == null || news.isNotEmpty()) shownNews = news
-        if (news.any { it.kind != "friend" }) viewModel.markNewsSeen()
+    LaunchedEffect(news) {
+        // new items stay on this page after they count as read; a friend request goes when it is answered
+        val fresh = news.filter { it.kind != "friend" }
+        val old = shownNews.orEmpty().filter { o -> o.kind != "friend" && fresh.none { it.key == o.key } }
+        shownNews = fresh + old + news.filter { it.kind == "friend" }
+        viewModel.markNewsSeen()
     }
     val dealsNow = rememberLive("ann_deals") { viewModel.deals.observe() }.data
     var showDeals by remember { mutableStateOf(false) }
@@ -47,6 +52,24 @@ fun AnnouncementsScreen(onBack: () -> Unit, onNavigate: (String) -> Unit = {}) {
             }
         }
         items(shownNews.orEmpty(), key = { it.key }) { n ->
+            if (n.kind == "friend" && n.relation.isNotEmpty()) {
+                SectionCard {
+                    Text(n.title, style = MaterialTheme.typography.titleMedium)
+                    Text(n.text)
+                    Row(Modifier.fillMaxWidth().padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        GalaxyButton("Decline", false, {
+                            scope.launch { viewModel.respondFriendRequest(n.relation, false).onFailure { viewModel.showMessage(it.message ?: "Could not decline") } }
+                        })
+                        GalaxyButton("Accept", true, {
+                            scope.launch {
+                                viewModel.respondFriendRequest(n.relation, true)
+                                    .onSuccess { viewModel.showMessage("You are friends now") }
+                                    .onFailure { viewModel.showMessage(it.message ?: "Could not accept") }
+                            }
+                        })
+                    }
+                }
+            } else
             SectionCard(modifier = Modifier.clickable(enabled = n.target.isNotEmpty()) { onNavigate(n.target) }) {
                 Text(n.title, style = MaterialTheme.typography.titleMedium)
                 Text(n.text)

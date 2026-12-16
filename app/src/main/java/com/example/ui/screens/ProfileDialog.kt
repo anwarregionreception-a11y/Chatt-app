@@ -98,6 +98,9 @@ fun ProfileDialog(
 
     val isSelf = uid == myUid
     val amOwner = myUid == AppConstants.OWNER_UID
+    // A blocked ID shows only that it is blocked (the Owner still sees everything and the tools)
+    val block = if (uid.isBlank()) null else rememberLive(uid) { viewModel.blocks.observe(uid) }.data
+    val hideBlocked = block != null && !isSelf && !amOwner
     val targetRoles = staff.filter { it.uid == uid }.map { it.role }
     val targetRole = targetRoles.firstOrNull()
     var showReport by remember { mutableStateOf(false) }
@@ -146,6 +149,8 @@ fun ProfileDialog(
                                 } }
                             } else null
                         )
+                    } else if (hideBlocked && block != null) {
+                        BlockedProfile(uid, block, Modifier.weight(1f))
                     } else {
                         Column(
                             modifier = Modifier.weight(1f).verticalScroll(scroll).padding(bottom = 24.dp),
@@ -769,6 +774,30 @@ private fun OwnerBlockTools(uid: String, name: String) {
             colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
             modifier = Modifier.fillMaxWidth()
         ) { Text("Block") }
+    }
+}
+
+/** What everybody except the Owner sees of a blocked ID: no name, country, gifts or details. */
+@Composable
+private fun BlockedProfile(blockedUid: String, block: com.example.data.remote.AccountBlock, modifier: Modifier = Modifier) {
+    val viewModel = LocalAppViewModel.current
+    Column(
+        modifier.fillMaxWidth().padding(24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(14.dp, Alignment.CenterVertically)
+    ) {
+        Text("\uD83D\uDEAB", fontSize = 56.sp)
+        Text("This user is blocked", fontSize = 24.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.error, textAlign = TextAlign.Center)
+        if (block.reason.isNotBlank()) {
+            Text("Reason: ${block.reason}", textAlign = TextAlign.Center, fontSize = 16.sp)
+        }
+        if (block.permanent) {
+            Text("This ID is blocked for good.", textAlign = TextAlign.Center, color = Color(0xFFBBBBDD))
+        } else {
+            Button(onClick = { viewModel.runAction("ID unblocked") { payer -> viewModel.blocks.payFine(payer, blockedUid) } }) {
+                Text("Unlock in ${block.fine} coins")
+            }
+        }
     }
 }
 

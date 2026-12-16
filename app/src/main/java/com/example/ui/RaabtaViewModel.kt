@@ -148,18 +148,19 @@ class RaabtaViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     /** Something new in the app (costume, gift, game, update) that the user has not looked at yet. */
-    data class NewsItem(val key: String, val kind: String, val title: String, val text: String, val target: String = "")
+    data class NewsItem(val key: String, val kind: String, val title: String, val text: String, val target: String = "", val relation: String = "")
 
     private val newsFresh = MutableStateFlow<Map<String, List<NewsItem>>>(emptyMap())
     private val newsAll = HashMap<String, Set<String>>()
-    private val _friendRequests = MutableStateFlow<List<String>>(emptyList())
+    private val _friendRequests = MutableStateFlow<List<Pair<String, String>>>(emptyList())
+    private val friendSeen = MutableStateFlow<Set<String>>(emptySet())
     /** Names of the people who asked to be my friend and wait for an answer. */
-    val friendRequests: StateFlow<List<String>> = _friendRequests.asStateFlow()
+    val friendRequests: StateFlow<List<Pair<String, String>>> = _friendRequests.asStateFlow()
     val news: StateFlow<List<NewsItem>> = kotlinx.coroutines.flow.combine(newsFresh, _friendRequests) { n, f ->
-        n.values.flatten() + f.map { NewsItem("fr_$it", "friend", "Friend request", "$it wants to be your friend. Tap to answer.", "people") }
+        n.values.flatten() + f.map { (id, name) -> NewsItem("fr_$id", "friend", "Friend request", "$name wants to be your friend.", "people", relation = id) }
     }.stateIn(viewModelScope, kotlinx.coroutines.flow.SharingStarted.Eagerly, emptyList())
     /** Everything behind the red number on the bell. */
-    val bellCount: StateFlow<Int> = kotlinx.coroutines.flow.combine(news, _unseenDeals) { n, d -> n.size + d }
+    val bellCount: StateFlow<Int> = kotlinx.coroutines.flow.combine(news, _unseenDeals, friendSeen) { n, d, seen -> n.count { !(it.kind == "friend" && it.key in seen) } + d }
         .stateIn(viewModelScope, kotlinx.coroutines.flow.SharingStarted.Eagerly, 0)
 
     private fun trackNews(uid: String, cat: String, current: Map<String, NewsItem>) {
@@ -191,6 +192,8 @@ class RaabtaViewModel(application: Application) : AndroidViewModel(application) 
         }
         edit.apply()
         newsFresh.value = newsFresh.value.mapValues { emptyList() }
+        // a friend request that was looked at stops counting on the bell (it stays until answered)
+        friendSeen.value = friendSeen.value + _friendRequests.value.map { "fr_${it.first}" }
     }
 
     private val _invites = MutableStateFlow<List<com.example.data.remote.GroupInvite>>(emptyList())
@@ -376,7 +379,7 @@ class RaabtaViewModel(application: Application) : AndroidViewModel(application) 
                     .collect { online ->
                         repository.syncFriendships(uid, online)
                         _friendRequests.value = online.items.filter { it.status == "PENDING" && it.requestedBy != uid }
-                            .map { f -> f.names[f.requestedBy] ?: "Someone" }
+                            .map { f -> f.id to (f.names[f.requestedBy] ?: "Someone") }
                         if (online.fromServer) {
                             val ids = online.items.filter { it.status == "ACCEPTED" }
                                 .flatMap { it.members }.filter { it != uid }.distinct().sorted()
