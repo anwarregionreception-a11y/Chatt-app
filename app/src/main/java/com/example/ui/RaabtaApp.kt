@@ -49,6 +49,7 @@ object Routes {
     const val PROFILE = "profile"
     const val SETTINGS = "settings"
     const val PEOPLE = "people"
+    const val MATCH = "match"
     const val SPIN = "spin"
     const val GAMES = "games"
     const val GAME_KNIFE = "game_knife"
@@ -386,6 +387,7 @@ private fun AuthenticatedNavHost(
         navController.navigate(route) { launchSingleTop = true }
     }
     CompositionLocalProvider(LocalOpenRoute provides openRoute) {
+    com.example.ui.screens.MatchPlaceKeeper(user.id, user.name)
     com.example.ui.screens.GroupInvitePopup { gid -> navController.navigate(Routes.groupChat(gid)) }
     NavHost(navController = navController, startDestination = Routes.HOME) {
         composable(Routes.HOME) {
@@ -452,6 +454,7 @@ private fun AuthenticatedNavHost(
                             userId = myUserId.orEmpty(),
                             onOpenProfile = { navController.navigate(Routes.PROFILE) },
                             onOpenPeople = { navController.navigate(Routes.PEOPLE) },
+                            onOpenMatch = { navController.navigate(Routes.MATCH) },
                             onOpenGames = { navController.navigate(Routes.GAMES) },
                             onOpenShop = { navController.navigate(Routes.AVATAR) },
                             onOpenSupport = { navController.navigate(Routes.SUPPORT) },
@@ -612,6 +615,14 @@ private fun AuthenticatedNavHost(
 
         composable(Routes.SETTINGS) {
             SettingsScreen(onBack = { navController.popBackStack() }, onOpenProfile = { navController.navigate(Routes.PROFILE) })
+        }
+
+        composable(Routes.MATCH) {
+            MatchScreen(
+                friendRelations = friendRelations,
+                onBack = { navController.popBackStack() },
+                onOpenChat = { peerId -> navController.navigate(Routes.directChat(peerId)) }
+            )
         }
 
         composable(Routes.PEOPLE) {

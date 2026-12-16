@@ -40,6 +40,7 @@ fun MenuTab(
     userId: String,
     onOpenProfile: () -> Unit,
     onOpenPeople: () -> Unit,
+    onOpenMatch: () -> Unit,
     onOpenGames: () -> Unit,
     onOpenShop: () -> Unit,
     onOpenSupport: () -> Unit,
@@ -120,6 +121,7 @@ fun MenuTab(
             val blocks = listOfNotNull(
                 MenuBlock(ShopBlock("My Profile", "gx_menu_profile", null, Color(0xFF3AA8FF), "ID, country, privacy", "menu_profile"), onOpenProfile),
                 MenuBlock(ShopBlock("App Users", "gx_menu_users", null, Color(0xFF22C9A8), "By country", "menu_people"), onOpenPeople),
+                MenuBlock(ShopBlock("Find a Match", "gx_menu_users", null, Color(0xFFFF4F9A), "By city, 18+", "menu_match"), onOpenMatch),
                 MenuBlock(ShopBlock("Shop", "gx_menu_shop", null, Color(0xFFA24BFF), "Costumes and crowns", "menu_shop"), onOpenShop),
                 MenuBlock(ShopBlock("Games", "gx_menu_games", null, Color(0xFF278CFF), "Spin and Knife", "menu_games"), onOpenGames),
                 MenuBlock(ShopBlock("Donation", "gx_menu_donation", null, Color(0xFFFFC857), "Help and become VIP", "menu_donation"), onOpenDonation),
