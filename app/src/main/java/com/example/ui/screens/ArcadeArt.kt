@@ -91,15 +91,15 @@ internal fun InfoPills(winChance: Int, coinsText: String?) {
             Modifier.weight(1f).height(40.dp).clip(RoundedCornerShape(20.dp)).background(Color(0x66000000)).border(1.dp, PanelEdge, RoundedCornerShape(20.dp)),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center
         ) {
-            Text("\uD83C\uDFC6 Win chance ", color = Color.White, fontSize = 14.sp)
-            Text("$winChance%", color = Color(0xFF7CFF5B), fontSize = 16.sp, fontWeight = FontWeight.ExtraBold)
+            Text("\uD83C\uDFC6 Win ", color = Color.White, fontSize = 13.sp, maxLines = 1, softWrap = false)
+            Text("$winChance%", color = Color(0xFF7CFF5B), fontSize = 15.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1, softWrap = false)
         }
         if (coinsText != null) Row(
             Modifier.weight(1.25f).height(40.dp).clip(RoundedCornerShape(20.dp)).background(Color(0x66000000)).border(1.dp, PanelEdge, RoundedCornerShape(20.dp)),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center
         ) {
-            Text("\uD83E\uDE99 Your coins: ", color = Color.White, fontSize = 14.sp)
-            Text(coinsText, color = Color(0xFFFFD76A), fontSize = 15.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1)
+            Text("\uD83E\uDE99 ", color = Color.White, fontSize = 14.sp, maxLines = 1, softWrap = false)
+            Text(coinsText, color = Color(0xFFFFD76A), fontSize = 15.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1, softWrap = false)
         }
     }
 }

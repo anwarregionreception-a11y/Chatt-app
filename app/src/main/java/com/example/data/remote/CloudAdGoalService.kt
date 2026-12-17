@@ -53,7 +53,7 @@ class CloudAdGoalService {
     suspend fun addAd(uid: String, key: String): Result<Long> = cloudCall {
         withTimeout(CLOUD_TIMEOUT_MS * 2) {
             val ref = progressRef(uid, key)
-            db.runTransaction { tx ->
+            try { db.runTransaction { tx ->
                 val doc = tx.get(ref)
                 if (doc.exists()) {
                     val n = (doc.getLong("count") ?: 0L) + 1L
@@ -63,7 +63,12 @@ class CloudAdGoalService {
                     tx.set(ref, mapOf("uid" to uid, "count" to 1L, "at" to FieldValue.serverTimestamp()))
                     1L
                 }
-            }.await()
+            }.await() } catch (e: com.google.firebase.firestore.FirebaseFirestoreException) {
+                // Older rules refuse to read a progress record that does not exist yet: create the first one directly
+                if (e.code != com.google.firebase.firestore.FirebaseFirestoreException.Code.PERMISSION_DENIED) throw e
+                ref.set(mapOf("uid" to uid, "count" to 1L, "at" to FieldValue.serverTimestamp())).await()
+                1L
+            }
         }
     }
 }

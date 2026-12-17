@@ -396,27 +396,28 @@ private fun ClawDeck(
         return
     }
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Row(
+        Column(
             Modifier.fillMaxWidth().clip(RoundedCornerShape(26.dp))
                 .background(Brush.verticalGradient(listOf(Color(0xFF3B1FA8), Color(0xFF1B0F5E))))
                 .border(2.dp, Color(0x886C4DFF), RoundedCornerShape(26.dp)).padding(12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Joystick(enabled = ready && !busy, onStick = onStick)
-            GameButton(
-                "GRAB", GoldButton, Modifier.weight(1f).height(96.dp), enabled = ready && !busy, height = 96.dp,
-                fontSize = 24, textColor = Color(0xFF5A2D00), onClick = onAction
-            )
-            Column(Modifier.width(128.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                Joystick(enabled = ready && !busy, onStick = onStick)
                 GameButton(
-                    freeLabel.ifBlank { "Free play" }, PurpleButton, Modifier.fillMaxWidth(),
-                    enabled = !ready && !busy && onPlayFree != null, height = 44.dp, fontSize = 12,
+                    "GRAB", GoldButton, Modifier.weight(1f), enabled = ready && !busy, height = 84.dp,
+                    fontSize = 28, textColor = Color(0xFF5A2D00), onClick = onAction
+                )
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                GameButton(
+                    freeLabel.ifBlank { "Free play" }, PurpleButton, Modifier.weight(1f),
+                    enabled = !ready && !busy && onPlayFree != null, height = 48.dp, fontSize = 13,
                     onClick = { onPlayFree?.invoke() }
                 )
                 GameButton(
-                    "Play - ${priceText(machine.priceCents)} Coin", GreenButton, Modifier.fillMaxWidth(),
-                    enabled = !ready && !busy, height = 44.dp, fontSize = 13, onClick = onPlay
+                    "Play - ${priceText(machine.priceCents)} Coin", GreenButton, Modifier.weight(1f),
+                    enabled = !ready && !busy, height = 48.dp, fontSize = 14, onClick = onPlay
                 )
             }
         }
@@ -453,8 +454,12 @@ fun ClawScreen(id: String, onBack: () -> Unit) {
     var carried by remember { mutableIntStateOf(-1) }
     var released by remember { mutableIntStateOf(-1) }
     var gone by remember { mutableIntStateOf(-1) }
+    var swapA by remember { mutableIntStateOf(-1) }
+    var swapB by remember { mutableIntStateOf(-1) }
+    val swapT = remember { Animatable(0f) }
     var releasedCx by remember { mutableFloatStateOf(0f) }
     var releasedTop by remember { mutableFloatStateOf(0f) }
+    var releasedSlot by remember { mutableIntStateOf(0) }
     var widthDp by remember { mutableFloatStateOf(340f) }
     val confetti = remember { Animatable(0f) }
     var stick by remember { mutableFloatStateOf(0f) }
@@ -506,8 +511,15 @@ fun ClawScreen(id: String, onBack: () -> Unit) {
             if (shown == null || shown.kind != won.kind || shown.itemId != won.itemId) {
                 idx = m.prizes.indexOfFirst { it.kind == won.kind && it.itemId == won.itemId }.takeIf { it >= 0 } ?: idx.coerceIn(0, n - 1)
             }
-            clawX.animateTo(((itemCx(idx, n, widthDp)) / widthDp).coerceIn(0.1f, 0.98f), tween(700))
-            clawY.animateTo(itemCenterY(idx, n) - PRONG, tween(650))
+            // The claw stays where the player put it: the prize it gets moves under the claw
+            var near = 0
+            for (k in 0 until n) if (abs(itemCx(k, n, widthDp) - clawX.value * widthDp) < abs(itemCx(near, n, widthDp) - clawX.value * widthDp)) near = k
+            if (near != idx) {
+                swapA = idx; swapB = near
+                swapT.snapTo(0f)
+                launch { swapT.animateTo(1f, tween(450)) }
+            }
+            clawY.animateTo(itemCenterY(near, n) - PRONG, tween(650))
             grab.animateTo(1f, tween(350))
             Sfx.grab()
             carried = idx
@@ -521,6 +533,7 @@ fun ClawScreen(id: String, onBack: () -> Unit) {
                 clawY.animateTo(clawY.value - 70f, tween(500))
                 releasedCx = clawX.value * widthDp
                 releasedTop = clawY.value + PRONG - ITEM / 2
+                releasedSlot = near
                 grab.animateTo(0f, tween(250))
                 carried = -1
                 released = idx
@@ -580,9 +593,14 @@ fun ClawScreen(id: String, onBack: () -> Unit) {
                                 carried == i -> { cx = clawX.value * w; top = clawY.value + PRONG - ITEM / 2 }
                                 released == i -> {
                                     cx = releasedCx
-                                    top = mix(releasedTop, itemCenterY(i, n) - ITEM / 2, dropFall.value)
+                                    top = mix(releasedTop, itemCenterY(releasedSlot, n) - ITEM / 2, dropFall.value)
                                 }
-                                else -> { cx = itemCx(i, n, w); top = itemCenterY(i, n) - ITEM / 2 + 2.5f * sin(bob + i) }
+                                else -> {
+                                    val other = if (i == swapA) swapB else if (i == swapB) swapA else i
+                                    val t = if (other == i) 0f else swapT.value
+                                    cx = mix(itemCx(i, n, w), itemCx(other, n, w), t)
+                                    top = mix(itemCenterY(i, n), itemCenterY(other, n), t) - ITEM / 2 + 2.5f * sin(bob + i)
+                                }
                             }
                             IntOffset((cx - ITEM / 2).dp.roundToPx(), top.dp.roundToPx())
                         }
@@ -651,6 +669,7 @@ fun ClawScreen(id: String, onBack: () -> Unit) {
         DelayedResult(won, gifts) {
             result = null
             gone = -1
+            swapA = -1; swapB = -1
             busy = false
             scope.launch { clawX.animateTo(0.5f, tween(400)) }
         }

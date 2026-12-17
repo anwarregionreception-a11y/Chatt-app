@@ -498,7 +498,7 @@ service cloud.firestore {
     }
 
     match /adProgress/{docId} {
-      allow read: if signedIn() && isSelf(resource.data.uid);
+      allow read: if signedIn() && isSelf(docId.split('_')[0]);
       allow create: if signedIn()
         && isSelf(request.resource.data.uid)
         && docId.split('_')[0] == request.resource.data.uid
