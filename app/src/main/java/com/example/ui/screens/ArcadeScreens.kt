@@ -431,8 +431,8 @@ private const val PRONG = 36f
 private const val ITEM = 40f
 private const val CLAW_HOME = 36f
 
-private fun itemCx(i: Int, n: Int, w: Float) = w * (0.2f + 0.77f * (i + 0.5f) / n)
-private fun itemCenterY(i: Int, n: Int) = CAB_H - 14f - ITEM / 2 - (if (n > 6 && i % 2 == 1) 34f else 0f)
+private fun itemCx(i: Int, n: Int, w: Float) = w * (0.1f + 0.85f * (i + 0.5f) / n)
+private fun itemCenterY(i: Int, n: Int) = CAB_H - 14f - ITEM / 2 - (if (n > 5) (i % 3) * 30f else 0f)
 
 @Composable
 fun ClawScreen(id: String, onBack: () -> Unit) {
@@ -486,7 +486,7 @@ fun ClawScreen(id: String, onBack: () -> Unit) {
             val now = withFrameMillis { it }
             val dt = if (last == 0L) 16L else now - last
             last = now
-            if (abs(stick) > 0.05f) clawX.snapTo((clawX.value + stick * dt * 0.00065f).coerceIn(0.2f, 0.97f))
+            if (abs(stick) > 0.05f) clawX.snapTo((clawX.value + stick * dt * 0.00065f).coerceIn(0.1f, 0.97f))
         }
     }
 
@@ -559,13 +559,13 @@ fun ClawScreen(id: String, onBack: () -> Unit) {
                     .border(4.dp, Brush.verticalGradient(listOf(Color(0xFFB388FF), Color(0xFF4FC3F7), Color(0xFF7B3CFF))), RoundedCornerShape(20.dp))
                     .pointerInput(steer) {
                         if (steer) detectTapGestures { pos ->
-                            val x = (pos.x / size.width).coerceIn(0.2f, 0.97f)
+                            val x = (pos.x / size.width).coerceIn(0.1f, 0.97f)
                             scope.launch { clawX.snapTo(x) }
                         }
                     }
                     .pointerInput(steer) {
                         if (steer) detectHorizontalDragGestures { change, _ ->
-                            val x = (change.position.x / size.width).coerceIn(0.2f, 0.97f)
+                            val x = (change.position.x / size.width).coerceIn(0.1f, 0.97f)
                             scope.launch { clawX.snapTo(x) }
                         }
                     }
