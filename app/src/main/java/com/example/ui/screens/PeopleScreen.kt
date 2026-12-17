@@ -108,6 +108,7 @@ fun UserProfileFor(
 ) {
     val viewModel = LocalAppViewModel.current
     val relation = friendRelations.firstOrNull { it.userA == uid || it.userB == uid }
+    val incoming = relation != null && relation.status == "PENDING" && relation.requestedBy == uid
     ProfileDialog(
         uid = uid,
         fallbackName = name,
@@ -122,6 +123,12 @@ fun UserProfileFor(
         },
         // A pending request has neither button.
         onStartChat = if (relation?.status == "ACCEPTED") onChat else null,
-        group = group
+        group = group,
+        onAccept = if (incoming) ({
+            viewModel.runAction("You are friends now") { _ -> viewModel.respondFriendRequest(relation!!.id, true) }
+        }) else null,
+        onDecline = if (incoming) ({
+            viewModel.runAction("Request declined") { _ -> viewModel.respondFriendRequest(relation!!.id, false) }
+        }) else null
     )
 }

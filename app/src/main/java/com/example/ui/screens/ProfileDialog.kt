@@ -77,6 +77,9 @@ fun ProfileDialog(
     onAddFriend: (() -> Unit)? = null,
     onStartChat: (() -> Unit)? = null,
     group: GroupContext? = null,
+    /** A friend request from this person that waits for an answer. */
+    onAccept: (() -> Unit)? = null,
+    onDecline: (() -> Unit)? = null,
     /** When given, the "online in a group" line opens that group. */
     onOpenGroup: ((String) -> Unit)? = null
 ) {
@@ -189,6 +192,12 @@ fun ProfileDialog(
                                 if (isSelf) {
                                     GlowButton("\u270F\uFE0F  Edit", BlockAccent, true, "profile_edit") {
                                         goTo(Routes.PROFILE)
+                                    }
+                                } else if (onAccept != null && onDecline != null && !isFriend) {
+                                    Text("${card?.name ?: fallbackName} sent you a friend request", fontSize = 14.sp, color = Color(0xFFBBBBDD))
+                                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                        Box(Modifier.weight(1f)) { GlowButton("\u2716  Decline", BlockAccent, false, "profile_decline", onDecline) }
+                                        Box(Modifier.weight(1f)) { GlowButton("\u2714  Accept", BlockAccent, true, "profile_accept", onAccept) }
                                     }
                                 } else if (onStartChat != null && (isFriend || onAddFriend == null)) {
                                     GlowButton("\uD83D\uDCAC  Chat", BlockAccent, true, "profile_chat", onStartChat)

@@ -18,6 +18,9 @@ import kotlinx.coroutines.launch
 fun AnnouncementsScreen(onBack: () -> Unit, onNavigate: (String) -> Unit = {}) {
     val viewModel = LocalAppViewModel.current
     val scope = rememberCoroutineScope()
+    val friendRelations by viewModel.friendRelations.collectAsStateWithLifecycle()
+    val myUid by viewModel.currentUserId.collectAsStateWithLifecycle()
+    var profileOf by remember { mutableStateOf<Pair<String, String>?>(null) }
     val live = rememberLive(Unit) { viewModel.community.observeAnnouncements(50) }
     val unseen by viewModel.unseenDeals.collectAsStateWithLifecycle()
     val news by viewModel.news.collectAsStateWithLifecycle()
@@ -53,9 +56,19 @@ fun AnnouncementsScreen(onBack: () -> Unit, onNavigate: (String) -> Unit = {}) {
         }
         items(shownNews.orEmpty(), key = { it.key }) { n ->
             if (n.kind == "friend" && n.relation.isNotEmpty()) {
+                val asker = n.text.removeSuffix(" wants to be your friend.")
                 SectionCard {
                     Text(n.title, style = MaterialTheme.typography.titleMedium)
-                    Text(n.text)
+                    Row(Modifier.clickable {
+                        friendRelations.firstOrNull { it.id == n.relation }?.let { r ->
+                            val other = if (r.userA == myUid) r.userB else r.userA
+                            profileOf = other to asker
+                        }
+                    }) {
+                        Text(asker, color = MaterialTheme.colorScheme.primary, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+                            textDecoration = androidx.compose.ui.text.style.TextDecoration.Underline)
+                        Text(" wants to be your friend.  (tap the name)")
+                    }
                     Row(Modifier.fillMaxWidth().padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         GalaxyButton("Decline", false, {
                             scope.launch { viewModel.respondFriendRequest(n.relation, false).onFailure { viewModel.showMessage(it.message ?: "Could not decline") } }
@@ -90,5 +103,8 @@ fun AnnouncementsScreen(onBack: () -> Unit, onNavigate: (String) -> Unit = {}) {
                 Text(formatDateTime(message.createdAt), style = MaterialTheme.typography.labelSmall)
             }
         }
+    }
+    profileOf?.let { (id, nm) ->
+        UserProfileFor(id, nm, friendRelations, onDismiss = { profileOf = null }) { profileOf = null }
     }
 }

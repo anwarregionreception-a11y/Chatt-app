@@ -16,6 +16,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
@@ -326,40 +328,101 @@ private fun PlayBar(
     onPlay: () -> Unit,
     onAction: () -> Unit,
     onPlayFree: (() -> Unit)? = null,
-    freeLabel: String = "\u25B6 Watch a video - play free (once an hour)",
+    freeLabel: String = "Watch a video - play free (once an hour)",
     onCollectOther: () -> Unit
 ) {
     if (otherPending) {
         SectionCard {
             Text("A prize from another game is still waiting for you.")
-            Button(onClick = onCollectOther, enabled = !busy, modifier = Modifier.fillMaxWidth()) { Text("Collect that prize first") }
+            GameButton("Collect that prize first", GoldButton, Modifier.fillMaxWidth(), enabled = !busy, height = 50.dp, fontSize = 16, textColor = Color(0xFF4A2A00), onClick = onCollectOther)
         }
         return
     }
     if (!ready) {
-        Button(
-            onClick = onPlay, enabled = !busy, modifier = Modifier.fillMaxWidth().height(54.dp),
-            shape = RoundedCornerShape(16.dp)
-        ) { Text("Play - ${priceText(machine.priceCents)} coin", style = MaterialTheme.typography.titleMedium) }
+        GameButton(
+            "\u25B6  Play - ${priceText(machine.priceCents)} coin", GreenButton,
+            Modifier.fillMaxWidth(), enabled = !busy, height = 62.dp, fontSize = 24, onClick = onPlay
+        )
         if (onPlayFree != null && !otherPending) {
-            OutlinedButton(
-                onClick = onPlayFree, enabled = !busy, modifier = Modifier.fillMaxWidth().height(48.dp),
-                shape = RoundedCornerShape(16.dp)
-            ) { Text(freeLabel) }
+            GameButton(
+                "\uD83C\uDFAC  $freeLabel", PurpleButton, Modifier.fillMaxWidth(),
+                enabled = !busy, height = 50.dp, fontSize = 15, onClick = onPlayFree
+            )
         }
     } else {
-        Button(
-            onClick = onAction, enabled = !busy, modifier = Modifier.fillMaxWidth().height(54.dp),
-            shape = RoundedCornerShape(16.dp)
-        ) { Text(actionLabel, style = MaterialTheme.typography.titleMedium) }
+        GameButton(actionLabel, GoldButton, Modifier.fillMaxWidth(), enabled = !busy, height = 62.dp, fontSize = 24, textColor = Color(0xFF4A2A00), onClick = onAction)
     }
-    Text(
-        "Win chance ${winPercent(machine)}%" + (coinsText?.let { "   Your coins: $it" } ?: ""),
-        style = MaterialTheme.typography.bodySmall
-    )
+    InfoPills(winPercent(machine), coinsText)
 }
 
 // ------------------------------------------------------------------------------------ Claw
+
+// ------------------------------------------------------------------------------------ Claw controls
+
+@Composable
+private fun ClawPrizeStrip(prizes: List<VaultPrize>, gifts: List<Gift>) {
+    val distinct = prizes.filter { it.kind != VaultRules.NONE }
+        .distinctBy { Triple(it.kind, it.itemId, if (it.kind == VaultRules.COINS) it.amount else 0L) }
+    if (distinct.isEmpty()) return
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp))
+            .background(Brush.verticalGradient(listOf(Color(0xFF2B1B7A), Color(0xFF1A1050))))
+            .border(2.dp, Color(0x886C4DFF), RoundedCornerShape(22.dp))
+            .horizontalScroll(rememberScrollState()).padding(10.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) { distinct.forEach { PrizeChip(it, gifts, 54.dp) } }
+}
+
+/** Joystick, the big Grab button and Play / Free play, like a real machine's panel. */
+@Composable
+private fun ClawDeck(
+    machine: VaultInfo,
+    coinsText: String?,
+    ready: Boolean,
+    busy: Boolean,
+    otherPending: Boolean,
+    onStick: (Float) -> Unit,
+    freeLabel: String,
+    onPlayFree: (() -> Unit)?,
+    onPlay: () -> Unit,
+    onAction: () -> Unit,
+    onCollectOther: () -> Unit
+) {
+    if (otherPending) {
+        SectionCard {
+            Text("A prize from another game is still waiting for you.")
+            GameButton("Collect that prize first", GoldButton, Modifier.fillMaxWidth(), enabled = !busy, height = 50.dp, fontSize = 16, textColor = Color(0xFF4A2A00), onClick = onCollectOther)
+        }
+        return
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(26.dp))
+                .background(Brush.verticalGradient(listOf(Color(0xFF3B1FA8), Color(0xFF1B0F5E))))
+                .border(2.dp, Color(0x886C4DFF), RoundedCornerShape(26.dp)).padding(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Joystick(enabled = ready && !busy, onStick = onStick)
+            GameButton(
+                "GRAB", GoldButton, Modifier.weight(1f).height(96.dp), enabled = ready && !busy, height = 96.dp,
+                fontSize = 24, textColor = Color(0xFF5A2D00), onClick = onAction
+            )
+            Column(Modifier.width(128.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                GameButton(
+                    freeLabel.ifBlank { "Free play" }, PurpleButton, Modifier.fillMaxWidth(),
+                    enabled = !ready && !busy && onPlayFree != null, height = 44.dp, fontSize = 12,
+                    onClick = { onPlayFree?.invoke() }
+                )
+                GameButton(
+                    "Play - ${priceText(machine.priceCents)} Coin", GreenButton, Modifier.fillMaxWidth(),
+                    enabled = !ready && !busy, height = 44.dp, fontSize = 13, onClick = onPlay
+                )
+            }
+        }
+        InfoPills(winPercent(machine), coinsText)
+    }
+}
 
 private const val CAB_H = 330f
 private const val RAIL_Y = 22f
@@ -394,6 +457,7 @@ fun ClawScreen(id: String, onBack: () -> Unit) {
     var releasedTop by remember { mutableFloatStateOf(0f) }
     var widthDp by remember { mutableFloatStateOf(340f) }
     val confetti = remember { Animatable(0f) }
+    var stick by remember { mutableFloatStateOf(0f) }
     val bob by rememberInfiniteTransition(label = "bob").animateFloat(
         0f, (2 * PI).toFloat(), infiniteRepeatable(tween(2600, easing = LinearEasing)), label = "b"
     )
@@ -408,6 +472,18 @@ fun ClawScreen(id: String, onBack: () -> Unit) {
 
     val ready = play != null && !play.claimed && play.vaultId == id
     val otherPending = play != null && !play.claimed && play.vaultId != id
+
+    // the joystick moves the claw while it is held to one side
+    LaunchedEffect(ready, busy) {
+        if (!ready || busy) return@LaunchedEffect
+        var last = 0L
+        while (true) {
+            val now = withFrameMillis { it }
+            val dt = if (last == 0L) 16L else now - last
+            last = now
+            if (abs(stick) > 0.05f) clawX.snapTo((clawX.value + stick * dt * 0.00065f).coerceIn(0.2f, 0.97f))
+        }
+    }
 
     fun drop() {
         val m = machine ?: return
@@ -467,8 +543,7 @@ fun ClawScreen(id: String, onBack: () -> Unit) {
                 Modifier
                     .fillMaxWidth().height(CAB_H.dp)
                     .clip(RoundedCornerShape(20.dp))
-                    .background(Brush.verticalGradient(listOf(Color(0xFFFF6FD8), Color(0xFF7B2FF7), Color(0xFF2B1B8F), Color(0xFF0FA3B1))))
-                    .border(3.dp, Brush.horizontalGradient(listOf(Color(0xFFFFD76A), Color(0xFFEC407A), Color(0xFF4FC3F7), Color(0xFF66BB6A))), RoundedCornerShape(20.dp))
+                    .border(4.dp, Brush.verticalGradient(listOf(Color(0xFFB388FF), Color(0xFF4FC3F7), Color(0xFF7B3CFF))), RoundedCornerShape(20.dp))
                     .pointerInput(steer) {
                         if (steer) detectTapGestures { pos ->
                             val x = (pos.x / size.width).coerceIn(0.2f, 0.97f)
@@ -484,11 +559,8 @@ fun ClawScreen(id: String, onBack: () -> Unit) {
             ) {
                 val w = maxWidth.value
                 LaunchedEffect(w) { widthDp = w }
-                Twinkles(Modifier.fillMaxSize())
-                Box(
-                    Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(12.dp)
-                        .background(Brush.horizontalGradient(listOf(Color(0xFFEC407A), Color(0xFFFFD76A), Color(0xFFEC407A))))
-                )
+                ClawBackdrop(Modifier.fillMaxSize(), bob)
+                Twinkles(Modifier.fillMaxSize(), 18)
                 Box(
                     Modifier
                         .offset(x = 6.dp, y = (CAB_H - 64f).dp)
@@ -517,46 +589,41 @@ fun ClawScreen(id: String, onBack: () -> Unit) {
                     ) { PrizeChip(prize, gifts, ITEM.dp) }
                 }
 
-                Canvas(Modifier.fillMaxSize()) {
-                    val railY = RAIL_Y.dp.toPx()
-                    drawLine(Color(0xFF9E9E9E), Offset(8.dp.toPx(), railY), Offset(size.width - 8.dp.toPx(), railY), 5.dp.toPx(), StrokeCap.Round)
-                    val cx = clawX.value * size.width
-                    val by = clawY.value.dp.toPx()
-                    drawLine(Color(0xFFBDBDBD), Offset(cx, railY), Offset(cx, by), 3.dp.toPx())
-                    drawCircle(Color(0xFFFFC107), 11.dp.toPx(), Offset(cx, by))
-                    val spread = (10f + 24f * (1f - grab.value)).dp.toPx()
-                    for (s in listOf(-1f, 1f)) {
-                        val top = Offset(cx + s * 6.dp.toPx(), by + 6.dp.toPx())
-                        val mid = Offset(cx + s * spread, by + 24.dp.toPx())
-                        val tip = Offset(cx + s * spread * 0.35f, by + PRONG.dp.toPx())
-                        drawLine(Color(0xFFE0E0E0), top, mid, 4.dp.toPx(), StrokeCap.Round)
-                        drawLine(Color(0xFFE0E0E0), mid, tip, 4.dp.toPx(), StrokeCap.Round)
-                    }
-                }
+                ClawGear(Modifier.fillMaxSize(), RAIL_Y, PRONG, { clawX.value }, { clawY.value }, { grab.value })
                 Box(
                     Modifier.fillMaxSize().background(
                         Brush.linearGradient(listOf(Color(0x22FFFFFF), Color.Transparent, Color.Transparent, Color(0x11FFFFFF)))
                     )
                 )
-                CabinetLights(Modifier.fillMaxSize(), Color(0xFFFFD76A), Color(0xFFEC407A))
+                CabinetLights(Modifier.fillMaxSize(), Color(0xFFFFD76A), Color(0xFF7B3CFF))
                 Confetti(confetti.value, Modifier.fillMaxSize())
                 Audience(confetti.value, Modifier.fillMaxSize())
             }
         }
         item {
-            Text(
-                if (ready) "Drag or tap to move the claw, then press Drop." else "Press Play, then guide the claw over a prize.",
-                style = MaterialTheme.typography.bodySmall
-            )
+            Row(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(Color(0x99200F66))
+                    .border(1.dp, Color(0x886C4DFF), RoundedCornerShape(22.dp)).padding(horizontal = 14.dp, vertical = 9.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("\u2139\uFE0F ", fontSize = 14.sp)
+                Text(
+                    if (ready) "Move the claw and grab your prize!" else "Press Play, then guide the claw over a prize.",
+                    color = Color.White, fontSize = 14.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold
+                )
+            }
         }
+        item { ClawPrizeStrip(machine.prizes, gifts) }
         item {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 val adPlay = rememberVaultAdPlay(machine, me) { busy = it }
-                PlayBar(
+                ClawDeck(
                     machine = machine,
                     coinsText = wallet?.let { "${it.coins}.${"%02d".format(it.cents)}" },
                     ready = ready, busy = busy, otherPending = otherPending,
-                    actionLabel = "DROP the claw",
+                    onStick = { stick = it },
+                    freeLabel = adPlay?.label ?: "",
+                    onPlayFree = adPlay?.run,
                     onPlay = {
                         busy = true
                         scope.launch {
@@ -566,8 +633,6 @@ fun ClawScreen(id: String, onBack: () -> Unit) {
                         }
                     },
                     onAction = { drop() },
-                    freeLabel = adPlay?.label ?: "",
-                    onPlayFree = adPlay?.run,
                     onCollectOther = {
                         busy = true
                         scope.launch {
@@ -620,13 +685,15 @@ fun HoopScreen(id: String, onBack: () -> Unit) {
     var ballRot by remember { mutableFloatStateOf(0f) }
     var widthDp by remember { mutableFloatStateOf(340f) }
     val confetti = remember { Animatable(0f) }
+    val cheer = remember { Animatable(0f) }
+    val netSway = remember { Animatable(0f) }
     val idle by rememberInfiniteTransition(label = "idle").animateFloat(
         0f, (2 * PI).toFloat(), infiniteRepeatable(tween(1500, easing = LinearEasing)), label = "i"
     )
     LaunchedEffect(result) {
         val r = result
         if (r != null && r.kind != VaultRules.NONE) {
-            Sfx.swish(); Sfx.clap()
+            Sfx.clap()
             confetti.snapTo(0f)
             confetti.animateTo(1f, tween(2400, easing = LinearEasing))
         } else if (r != null) { Sfx.thud(); Sfx.lose() }
@@ -669,6 +736,9 @@ fun HoopScreen(id: String, onBack: () -> Unit) {
                     ballCx = mix(ax, hx, p); ballCy = mix(ay, HOOP_Y, p * p)
                     ballScale = 0.65f - 0.05f * p; ballRot = 200f + 120f * p
                 }
+                Sfx.swish()
+                launch { cheer.snapTo(0f); cheer.animateTo(1f, tween(3600, easing = LinearEasing)) }
+                launch { netSway.snapTo(0f); netSway.animateTo(1f, tween(1100, easing = LinearEasing)) }
                 animate(0f, 1f, animationSpec = tween(520, easing = LinearEasing)) { p, _ ->
                     ballCx = hx; ballCy = mix(HOOP_Y, HOOP_H + 20f, p * p)
                 }
@@ -705,8 +775,7 @@ fun HoopScreen(id: String, onBack: () -> Unit) {
                 Modifier
                     .fillMaxWidth().height(HOOP_H.dp)
                     .clip(RoundedCornerShape(20.dp))
-                    .background(Brush.verticalGradient(listOf(Color(0xFF4FC3F7), Color(0xFF7E57C2), Color(0xFFEC407A), Color(0xFF3B1C5A))))
-                    .border(3.dp, Brush.horizontalGradient(listOf(Color(0xFFFFD76A), Color(0xFFFF7043), Color(0xFFEC407A), Color(0xFF4FC3F7))), RoundedCornerShape(20.dp))
+                    .border(3.dp, Brush.horizontalGradient(listOf(Color(0xFFFFD76A), Color(0xFFFF7043), Color(0xFFB388FF), Color(0xFF4FC3F7))), RoundedCornerShape(20.dp))
                     .pointerInput(steer) {
                         if (steer) {
                             var total = Offset.Zero
@@ -721,36 +790,9 @@ fun HoopScreen(id: String, onBack: () -> Unit) {
                 val w = maxWidth.value
                 LaunchedEffect(w) { widthDp = w }
                 val hx = w / 2f
-                Twinkles(Modifier.fillMaxSize(), 34)
-                Canvas(Modifier.fillMaxSize()) {
-                    val cx = hx.dp.toPx()
-                    val floorTop = size.height - 44.dp.toPx()
-                    drawRect(
-                        Brush.verticalGradient(listOf(Color(0xFFFFB74D), Color(0xFFE65100)), floorTop, size.height),
-                        Offset(0f, floorTop), Size(size.width, 44.dp.toPx())
-                    )
-                    drawLine(Color(0x88FFFFFF), Offset(0f, floorTop), Offset(size.width, floorTop), 2.dp.toPx())
-                    drawOval(Color(0x55000000), Offset(cx - 22.dp.toPx(), size.height - 26.dp.toPx()), Size(44.dp.toPx() * (1f - 0.2f * abs(sin(idle))), 8.dp.toPx()))
-                    val pulse = 0.65f + 0.35f * sin(idle)
-                    drawCircle(
-                        Brush.radialGradient(listOf(Color(0x66FF7043).copy(alpha = 0.4f * pulse), Color.Transparent), Offset(cx, HOOP_Y.dp.toPx()), 100.dp.toPx()),
-                        100.dp.toPx(), Offset(cx, HOOP_Y.dp.toPx())
-                    )
-                    val board = Color(0xFFECEFF1)
-                    drawRect(board, Offset(cx - 62.dp.toPx(), 34.dp.toPx()), Size(124.dp.toPx(), 78.dp.toPx()))
-                    drawRect(Color(0xFFFF7043), Offset(cx - 22.dp.toPx(), 72.dp.toPx()), Size(44.dp.toPx(), 34.dp.toPx()), style = androidx.compose.ui.graphics.drawscope.Stroke(3.dp.toPx()))
-                    drawArc(
-                        Color(0xFFFF7043), 180f, 180f, false,
-                        Offset(cx - RIM.dp.toPx(), (HOOP_Y - 9f).dp.toPx()), Size(RIM.dp.toPx() * 2, 18.dp.toPx()),
-                        style = androidx.compose.ui.graphics.drawscope.Stroke(4.dp.toPx())
-                    )
-                    for (k in 0..4) {
-                        val x0 = cx - RIM.dp.toPx() + k * (RIM.dp.toPx() * 2 / 4f)
-                        val x1 = cx - 28.dp.toPx() + k * (56.dp.toPx() / 4f)
-                        drawLine(Color(0x99FFFFFF), Offset(x0, HOOP_Y.dp.toPx()), Offset(x1, (HOOP_Y + 66f).dp.toPx()), 1.5.dp.toPx())
-                    }
-                    drawLine(Color(0x99FFFFFF), Offset(cx - 38.dp.toPx(), (HOOP_Y + 30f).dp.toPx()), Offset(cx + 38.dp.toPx(), (HOOP_Y + 30f).dp.toPx()), 1.5.dp.toPx())
-                }
+                val swayNow = run { val p = netSway.value; if (p <= 0f || p >= 1f) 0f else sin(p * 38f) * (1f - p) }
+                HoopArena(Modifier.fillMaxSize(), idle, cheer.value, hx, HOOP_Y, 84f)
+                HoopLayer(Modifier.fillMaxSize(), hx, HOOP_Y, RIM, 0f, front = false)
                 Box(
                     Modifier
                         .offset {
@@ -760,22 +802,22 @@ fun HoopScreen(id: String, onBack: () -> Unit) {
                         }
                         .size(BALL.dp)
                         .graphicsLayer {
-                            val s = if (flying) ballScale else 1f
-                            scaleX = s; scaleY = s; rotationZ = if (flying) ballRot else 0f
+                            val sc = if (flying) ballScale else 1f
+                            scaleX = sc; scaleY = sc
                         },
                     contentAlignment = Alignment.Center
-                ) { Text("🏀", fontSize = 44.sp) }
-                Canvas(Modifier.fillMaxSize()) {
-                    val cx = hx.dp.toPx()
-                    drawArc(
-                        Color(0xFFFF7043), 0f, 180f, false,
-                        Offset(cx - RIM.dp.toPx(), (HOOP_Y - 9f).dp.toPx()), Size(RIM.dp.toPx() * 2, 18.dp.toPx()),
-                        style = androidx.compose.ui.graphics.drawscope.Stroke(4.dp.toPx())
+                ) { Ball3D(BALL.dp, if (flying) ballRot else 0f) }
+                HoopLayer(Modifier.fillMaxSize(), hx, HOOP_Y, RIM, swayNow, front = true)
+                val c = cheer.value
+                if (c > 0f && c < 0.85f) {
+                    val pop = 1f + 0.12f * sin(c * 30f)
+                    Text(
+                        "\uD83C\uDF89 SCORE! \uD83C\uDF89", color = Color(0xFFFFD76A), fontSize = 30.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.ExtraBold,
+                        style = androidx.compose.ui.text.TextStyle(shadow = androidx.compose.ui.graphics.Shadow(Color(0xFF7B1FA2), Offset(0f, 4f), 8f)),
+                        modifier = Modifier.align(Alignment.TopCenter).padding(top = 150.dp).graphicsLayer { scaleX = pop; scaleY = pop }
                     )
                 }
-                CabinetLights(Modifier.fillMaxSize(), Color(0xFFFFD76A), Color(0xFFFF7043))
                 Confetti(confetti.value, Modifier.fillMaxSize())
-                Audience(confetti.value, Modifier.fillMaxSize())
                 if (!flying) {
                     Text(
                         if (ready) "\u2B06 Swipe up to shoot" else "Press Play first",
