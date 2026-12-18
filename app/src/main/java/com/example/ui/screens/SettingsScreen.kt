@@ -26,6 +26,7 @@ import com.example.domain.UserNames
 @Composable
 fun SettingsScreen(onBack: () -> Unit, onOpenProfile: () -> Unit) {
     val viewModel = LocalAppViewModel.current
+    val gcontext = androidx.compose.ui.platform.LocalContext.current
     val settings by viewModel.mySettings.collectAsStateWithLifecycle()
     val privacy by viewModel.myPrivacy.collectAsStateWithLifecycle()
     val myUid by viewModel.currentUserId.collectAsStateWithLifecycle()
@@ -59,6 +60,9 @@ fun SettingsScreen(onBack: () -> Unit, onOpenProfile: () -> Unit) {
                 SettingRow("📞", "Phone number", current.mobile.ifBlank { "Not set" }) { dialog = "phone" }
                 SettingRow("✉️", "Email", current.contactEmail.ifBlank { "Not set" }) { dialog = "email" }
                 SettingRow("🔑", "Password", "Change password") { dialog = "password" }
+                SettingRow("🔗", "Google", if (viewModel.googleLinked()) "Linked" else "Link your Google account") {
+                    if (!viewModel.googleLinked()) viewModel.linkGoogle(gcontext)
+                }
                 SettingRow("📱", "Login devices", "Phones used with this account") { dialog = "devices" }
             }
         }

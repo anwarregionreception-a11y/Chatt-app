@@ -99,6 +99,13 @@ class CloudAuthService {
         user.toCloudUser()
     }
 
+    /** Adds Google to the account that is signed in now (same account, same Username and coins). */
+    suspend fun linkGoogle(idToken: String): Result<Unit> = cloudCall {
+        val user = auth.currentUser ?: error("Please log in again")
+        user.linkWithCredential(com.google.firebase.auth.GoogleAuthProvider.getCredential(idToken, null)).await()
+        Unit
+    }
+
     /** Sets the name shown for the account (after the person edits it). */
     suspend fun setDisplayName(name: String) {
         runCatching {

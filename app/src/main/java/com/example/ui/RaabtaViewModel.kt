@@ -285,6 +285,21 @@ class RaabtaViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    /** Links Google to the account that is open now, so both the password and Google open the same account. */
+    fun linkGoogle(context: android.content.Context) {
+        viewModelScope.launch {
+            val token = cloud.googleIdToken(context).getOrElse {
+                _toastMessage.value = it.message?.takeIf { m -> m.isNotBlank() } ?: "Google link was cancelled"
+                return@launch
+            }
+            cloud.linkGoogle(token)
+                .onSuccess { _toastMessage.value = "Google is linked. You can now use Continue with Google for this account." }
+                .onFailure { _toastMessage.value = it.message ?: "Could not link Google" }
+        }
+    }
+
+    fun googleLinked(): Boolean = cloud.currentIsGoogle()
+
     fun cancelGoogleSetup() {
         _pendingGoogle.value = null
         cloud.signOut()
