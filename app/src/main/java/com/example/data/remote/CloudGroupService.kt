@@ -134,7 +134,7 @@ class CloudGroupService(private val db: FirebaseFirestore = FirebaseFirestore.ge
         val charge = if (isOwnerFree) 0L else GroupNames.price(cleanName)
         withTimeout(CLOUD_TIMEOUT_MS) {
             val key = cleanName.lowercase()
-            run {
+            if (!isOwnerFree) {
                 check(!db.collection("groupNames").document(key).get().await().exists()) { "A group with this name already exists. Try $cleanName- or ${cleanName}_" }
                 val clash = groups.get().await().documents.any { it.getString("name").orEmpty().lowercase() == key }
                 check(!clash) { "A group with this name already exists. Try $cleanName- or ${cleanName}_" }
@@ -173,7 +173,7 @@ class CloudGroupService(private val db: FirebaseFirestore = FirebaseFirestore.ge
                     )
                 )
                 batch.set(member(target.id, ownerUid), memberData(myName))
-                batch.set(db.collection("groupNames").document(key), mapOf("groupId" to target.id))
+                if (!isOwnerFree) batch.set(db.collection("groupNames").document(key), mapOf("groupId" to target.id))
                 if (charge > 0) {
                     batch.update(
                         wallet,
