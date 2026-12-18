@@ -126,7 +126,7 @@ fun OnlineGroupsTab(onOpenGroup: (String) -> Unit, modifier: Modifier = Modifier
         ExtendedFloatingActionButton(
             onClick = { showCreate = true },
             icon = { Icon(Icons.Filled.AddCircle, contentDescription = null) },
-            text = { Text(if (isOwner) "New Group" else "New Group (200 Coins)") },
+            text = { Text(if (isOwner) "New Group" else "New Group (5 Coins)") },
             modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp).testTag("buy_group_fab")
         )
     }
@@ -143,8 +143,14 @@ fun OnlineGroupsTab(onOpenGroup: (String) -> Unit, modifier: Modifier = Modifier
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(
                         value = name,
-                        onValueChange = { name = it.take(40) },
+                        onValueChange = { t -> name = t.filter { !it.isWhitespace() }.let { f -> if (f.codePointCount(0, f.length) > 15) f.substring(0, f.offsetByCodePoints(0, 15)) else f } },
                         label = { Text("Group name") },
+                        supportingText = {
+                            Text(
+                                if (name.isNotEmpty() && !com.example.data.remote.GroupNames.isPlain(name)) "With emoji: 10 coins"
+                                else "Max 15 characters, no spaces. - _ = allowed. 5 coins (10 with an emoji)"
+                            )
+                        },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )

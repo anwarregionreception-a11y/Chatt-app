@@ -26,7 +26,7 @@ private val questions = listOf(
     "How do I use more than one ID?" to
         "Menu → ID Switch → Add another ID. Then tap any saved ID.",
     "How do I create a group?" to
-        "Tap New Group on the Group page. It costs 200 coins. Anyone can join a public group; a private group approves requests (Authority Level 14 and above can enter directly).",
+        "Tap New Group on the Group page. It costs 5 coins (10 with an emoji in the name; names are max 15 characters, no spaces, and must be unique). Anyone can join a public group; a private group approves requests (Authority Level 14 and above can enter directly).",
     "How does the Spin game work?" to
         "One spin every 24 hours. Prizes: 1 coin, 3 coins, 1 outline star, 3 outline stars, a free Crazy Knife token or try again later. One outline star adds 1 authority.",
     "How does Crazy Knife work?" to

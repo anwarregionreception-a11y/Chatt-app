@@ -328,8 +328,20 @@ fun LoginScreen(
                         }
                     }
                 }
+
+                val googleVm = LocalAppViewModel.current
+                val googleContext = androidx.compose.ui.platform.LocalContext.current
+                OutlinedButton(
+                    onClick = { googleVm.googleSignIn(googleContext) },
+                    enabled = !authState.isLoading,
+                    modifier = Modifier.fillMaxWidth().height(52.dp).testTag("google_sign_in_button"),
+                    shape = RoundedCornerShape(50)
+                ) { Text("G  Continue with Google", color = Galaxy.Text, fontWeight = FontWeight.Bold) }
             }
         }
+
+        val pendingGoogle = LocalAppViewModel.current.pendingGoogle.collectAsStateWithLifecycle().value
+        if (pendingGoogle != null) GoogleSetupDialog(pendingGoogle)
 
         if (savedAccounts.isNotEmpty()) {
             Spacer(Modifier.height(14.dp))
@@ -563,4 +575,76 @@ fun LoginScreen(
             }
         )
     }
+}
+
+
+/** First Google sign-in: the person picks the name, Username, gender and free costume. */
+@Composable
+private fun GoogleSetupDialog(user: com.example.data.remote.CloudUser) {
+    val viewModel = LocalAppViewModel.current
+    var name by remember { mutableStateOf(user.name.filter { UserNames.isAllowed(it) }.take(UserNames.MAX_LENGTH)) }
+    var userId by remember { mutableStateOf("") }
+    var userIdFree by remember { mutableStateOf(false) }
+    var gender by remember { mutableStateOf("") }
+    var costume by remember { mutableIntStateOf(0) }
+    var referral by remember { mutableStateOf("") }
+    LaunchedEffect(Unit) {
+        val base = UserIds.suggestionBase(user.email, user.name).ifEmpty { "user" }
+        for (attempt in 1..6) {
+            val candidate = base + (100..9999).random()
+            userId = candidate
+            val found = viewModel.account.findUserId(candidate)
+            if (found.isFailure || found.getOrNull() == null) break
+        }
+    }
+    AlertDialog(
+        onDismissRequest = {},
+        title = { Text("Welcome! Set up your account") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { t -> name = t.filter { UserNames.isAllowed(it) }.take(UserNames.MAX_LENGTH) },
+                    label = { Text("Name") },
+                    isError = name.isNotEmpty() && UserNames.problem(name) != null,
+                    supportingText = { Text("Your Google name is filled in. You can change it.") },
+                    singleLine = true, modifier = Modifier.fillMaxWidth()
+                )
+                UserIdField(value = userId, onValueChange = { userId = it }) { userIdFree = it }
+                Text("No spaces. Letters of both cases, digits and - _ = . allowed. Anwar and anwar count as the same name.", style = MaterialTheme.typography.bodySmall)
+                OutlinedTextField(
+                    value = referral,
+                    onValueChange = { referral = it.filter { c -> c.code < 128 && !c.isWhitespace() }.take(20) },
+                    label = { Text("Referral User ID (optional)") },
+                    singleLine = true, modifier = Modifier.fillMaxWidth()
+                )
+                Text("Gender", style = MaterialTheme.typography.titleSmall)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf("male" to "Male", "female" to "Female").forEach { (key, label) ->
+                        FilterChip(selected = gender == key, onClick = { gender = key; costume = 0 }, label = { Text(label) })
+                    }
+                }
+                Text("Choose your free costume", style = MaterialTheme.typography.titleSmall)
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    for (number in com.example.domain.AvatarLooks.forGender(gender)) {
+                        val picked = costume == number
+                        Card(
+                            modifier = Modifier.width(78.dp).clickable { costume = if (picked) 0 else number },
+                            shape = RoundedCornerShape(14.dp),
+                            border = BorderStroke(if (picked) 3.dp else 1.dp, if (picked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline)
+                        ) {
+                            AvatarImage(com.example.domain.AvatarLooks.builtin(number), "", "Costume $number", Modifier.padding(4.dp).fillMaxWidth().height(110.dp))
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { viewModel.finishGoogleSetup(name, userId, gender, costume, referral) },
+                enabled = userIdFree && UserNames.problem(name) == null && gender.isNotEmpty()
+            ) { Text("Continue") }
+        },
+        dismissButton = { TextButton(onClick = { viewModel.cancelGoogleSetup() }) { Text("Cancel") } }
+    )
 }

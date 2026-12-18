@@ -187,7 +187,7 @@ fun UserIdField(
         free = false
         checking = false
         onAvailability(false)
-        message = if (value.isEmpty()) null else UserIds.problem(value)
+        message = if (value.isEmpty()) null else UserIds.changeProblem(value)
         if (value.isNotEmpty() && message == null) {
             checking = true
             delay(600) // wait until typing pauses
@@ -204,7 +204,7 @@ fun UserIdField(
 
     OutlinedTextField(
         value = value,
-        onValueChange = { text -> onValueChange(text.lowercase().filter { !it.isWhitespace() }.take(20)) },
+        onValueChange = { text -> onValueChange(text.filter { it.isLetterOrDigit() && it.code < 128 || it in "`{}[]=_.-" }.take(20)) },
         label = { Text("User ID (your choice)") },
         singleLine = true,
         isError = value.isNotEmpty() && !free && !checking,

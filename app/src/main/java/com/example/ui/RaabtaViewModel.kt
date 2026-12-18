@@ -25,6 +25,7 @@ import com.example.data.remote.CloudVaultService
 import com.example.room.StageRoom
 import com.example.data.remote.CloudPresenceService
 import com.example.data.remote.CloudUser
+import com.example.domain.UserNames
 import com.example.data.remote.PresenceUser
 import com.example.data.remote.PrivateSettings
 import com.example.data.remote.PublicProfile
@@ -251,7 +252,70 @@ class RaabtaViewModel(application: Application) : AndroidViewModel(application) 
     init {
         // Stay signed in between app launches.
         cloud.currentUser()?.let { user ->
-            viewModelScope.launch { openSession(user) }
+            viewModelScope.launch {
+                // A Google account that never finished choosing its Username goes back to that step
+                if (cloud.currentIsGoogle() && account.hasUserId(user.uid).getOrDefault(true) == false) {
+                    _pendingGoogle.value = user
+                } else openSession(user)
+            }
+        }
+    }
+
+    private val _pendingGoogle = MutableStateFlow<CloudUser?>(null)
+    /** A person who signed in with Google and still has to choose Username, costume and gender. */
+    val pendingGoogle: StateFlow<CloudUser?> = _pendingGoogle.asStateFlow()
+
+    fun googleSignIn(context: android.content.Context) {
+        viewModelScope.launch {
+            _authState.value = AuthUiState(isLoading = true)
+            val token = cloud.googleIdToken(context).getOrElse {
+                showAuthError(it.message?.takeIf { m -> m.isNotBlank() } ?: "Google sign-in was cancelled")
+                return@launch
+            }
+            cloud.signInWithGoogle(token)
+                .onSuccess { user ->
+                    if (account.hasUserId(user.uid).getOrDefault(true)) {
+                        openSession(user)
+                    } else {
+                        _authState.value = AuthUiState()
+                        _pendingGoogle.value = user
+                    }
+                }
+                .onFailure { showAuthError(it.message) }
+        }
+    }
+
+    fun cancelGoogleSetup() {
+        _pendingGoogle.value = null
+        cloud.signOut()
+    }
+
+    fun finishGoogleSetup(name: String, userId: String, gender: String, avatar: Int, referral: String) {
+        val user = _pendingGoogle.value ?: return
+        val cleanName = name.trim().take(50)
+        val display = userId.trim()
+        val problem = when {
+            UserNames.problem(cleanName) != null -> UserNames.problem(cleanName)
+            UserIds.changeProblem(display) != null -> UserIds.changeProblem(display)
+            else -> null
+        }
+        if (problem != null) { _toastMessage.value = problem; return }
+        viewModelScope.launch {
+            _authState.value = AuthUiState(isLoading = true)
+            val claim = account.claimUserId(user.uid, display, null)
+            if (claim.isFailure) {
+                _authState.value = AuthUiState()
+                _toastMessage.value = claim.exceptionOrNull()?.message ?: "Could not save the User ID"
+                return@launch
+            }
+            cloud.setDisplayName(cleanName)
+            val named = user.copy(name = cleanName)
+            _pendingGoogle.value = null
+            openSession(named)
+            if (gender == "male" || gender == "female") account.setGender(user.uid, gender)
+            if (referral.isNotBlank()) account.claimReferral(user.uid, referral)
+            if (avatar in 1..com.example.domain.AvatarLooks.COUNT) store.chooseFreeAvatar(user.uid, avatar)
+            _toastMessage.value = "Welcome $cleanName!"
         }
     }
 
@@ -746,11 +810,14 @@ class RaabtaViewModel(application: Application) : AndroidViewModel(application) 
 
     fun register(name: String, userId: String, email: String, password: String, idLogin: Boolean, avatar: Int = 0, gender: String = "", referral: String = "") {
         val cleanName = name.trim().take(50)
+        val display = userId.trim()
         val id = UserIds.normalise(userId)
         val mail = email.trim()
         val problem = when {
             cleanName.isBlank() -> "Enter your name"
-            UserIds.problem(id) != null -> UserIds.problem(id)
+            UserIds.changeProblem(display) != null -> UserIds.changeProblem(display)
+            mail.isBlank() && !Regex("^[a-z0-9._=-]+$").matches(id) -> "Without an email use only letters, digits and . _ - ="
+
             else -> PasswordHasher.validateNewPassword(password)
         }
         if (problem != null) {
@@ -771,7 +838,7 @@ class RaabtaViewModel(application: Application) : AndroidViewModel(application) 
             cloud.signUp(cleanName, authEmail, password)
                 .onSuccess { user ->
                     val loginEmail = if (mail.isNotBlank() && idLogin) user.email else null
-                    val claim = account.claimUserId(user.uid, id, loginEmail)
+                    val claim = account.claimUserId(user.uid, display, loginEmail)
                     rememberAccount(user, password, if (claim.isSuccess) id else null)
                     openSession(user)
                     if (gender == "male" || gender == "female") account.setGender(user.uid, gender)

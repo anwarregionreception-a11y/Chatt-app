@@ -72,6 +72,40 @@ class CloudAuthService {
 
     fun signOut() = auth.signOut()
 
+    /** True when the signed-in account came from "Continue with Google". */
+    fun currentIsGoogle(): Boolean =
+        auth.currentUser?.providerData?.any { it.providerId == "google.com" } == true
+
+    /** Opens the Google account chooser and returns the ID token. */
+    suspend fun googleIdToken(context: android.content.Context): Result<String> = cloudCall {
+        val resId = context.resources.getIdentifier("default_web_client_id", "string", context.packageName)
+        if (resId == 0) error("Google sign-in is not set up yet: add the app's SHA-1 in Firebase, turn on the Google provider and put the new google-services.json in the app.")
+        val option = com.google.android.libraries.identity.googleid.GetGoogleIdOption.Builder()
+            .setFilterByAuthorizedAccounts(false)
+            .setServerClientId(context.getString(resId))
+            .build()
+        val request = androidx.credentials.GetCredentialRequest.Builder().addCredentialOption(option).build()
+        val credential = androidx.credentials.CredentialManager.create(context).getCredential(context, request).credential
+        if (credential is androidx.credentials.CustomCredential &&
+            credential.type == com.google.android.libraries.identity.googleid.GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL
+        ) {
+            com.google.android.libraries.identity.googleid.GoogleIdTokenCredential.createFrom(credential.data).idToken
+        } else error("Google sign-in did not return an account")
+    }
+
+    suspend fun signInWithGoogle(idToken: String): Result<CloudUser> = cloudCall {
+        val credential = com.google.firebase.auth.GoogleAuthProvider.getCredential(idToken, null)
+        val user = auth.signInWithCredential(credential).await().user ?: error("Could not log in with Google")
+        user.toCloudUser()
+    }
+
+    /** Sets the name shown for the account (after the person edits it). */
+    suspend fun setDisplayName(name: String) {
+        runCatching {
+            auth.currentUser?.updateProfile(UserProfileChangeRequest.Builder().setDisplayName(name).build())?.await()
+        }
+    }
+
     suspend fun fetchProfile(uid: String): Result<PublicProfile?> = cloudCall {
         withTimeout(CLOUD_TIMEOUT_MS) {
             db.collection("users").document(uid).get().await().toProfile()

@@ -1302,8 +1302,12 @@ service cloud.firestore {
         && request.resource.data.lastMember == request.auth.uid
         && request.resource.data.createdAt == request.time
         && existsAfter(/databases/$(database)/documents/groups/$(groupId)/members/$(request.auth.uid))
-        // Costs 200 coins (free for the app Owner).
-        && (isOwner() || paidForGroup(groupId));
+        // Costs 5 coins (10 with an emoji in the name); free for the app Owner. One group per name.
+        && (isOwner() || (paidForGroup(groupId, request.resource.data.name)
+            && request.resource.data.name.size() <= 15
+            && !request.resource.data.name.matches('.*[ ].*')
+            && existsAfter(/databases/$(database)/documents/groupNames/$(request.resource.data.name.lower()))
+            && getAfter(/databases/$(database)/documents/groupNames/$(request.resource.data.name.lower())).data.groupId == groupId));
       // Only the member counter changes, together with one member record.
       allow update: if signedIn()
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['memberCount', 'lastMember'])
@@ -1683,10 +1687,20 @@ service cloud.firestore {
       }
     }
 
-    function paidForGroup(groupId) {
+    // The claimed group name (lowercase). A name that exists cannot be created again.
+    match /groupNames/{key} {
+      allow read: if signedIn();
+      allow create: if signedIn()
+        && request.resource.data.keys().hasOnly(['groupId'])
+        && getAfter(/databases/$(database)/documents/groups/$(request.resource.data.groupId)).data.name.lower() == key
+        && getAfter(/databases/$(database)/documents/groups/$(request.resource.data.groupId)).data.ownerUid == request.auth.uid;
+      allow delete: if isOwner();
+    }
+
+    function paidForGroup(groupId, name) {
       let before = get(/databases/$(database)/documents/wallets/$(request.auth.uid)).data;
       let after = getAfter(/databases/$(database)/documents/wallets/$(request.auth.uid)).data;
-      return after.coins <= before.coins - 200 && after.lastGroupId == groupId
+      return after.coins <= before.coins - (name.matches('^[A-Za-z0-9_=-]+$') ? 5 : 10) && after.lastGroupId == groupId
         && after.get('cents', 0) == before.get('cents', 0)
         && after.get('lastPurchase', '') == before.get('lastPurchase', '')
         && after.authority == before.authority;

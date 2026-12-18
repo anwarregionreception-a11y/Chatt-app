@@ -127,14 +127,23 @@ class CloudGroupService(private val db: FirebaseFirestore = FirebaseFirestore.ge
         price: Long,
         crownId: String = ""
     ): Result<String> = cloudCall {
-        val cleanName = name.trim().take(40)
+        val cleanName = name.trim()
+        val isOwnerFree = price == 0L
+        if (!isOwnerFree) GroupNames.problem(cleanName)?.let { error(it) }
         require(cleanName.isNotBlank()) { "Enter the group name" }
+        val charge = if (isOwnerFree) 0L else GroupNames.price(cleanName)
         withTimeout(CLOUD_TIMEOUT_MS) {
+            val key = cleanName.lowercase()
+            if (!isOwnerFree) {
+                check(!db.collection("groupNames").document(key).get().await().exists()) { "A group with this name already exists. Try $cleanName- or ${cleanName}_" }
+                val clash = groups.get().await().documents.any { it.getString("name").orEmpty().lowercase() == key }
+                check(!clash) { "A group with this name already exists. Try $cleanName- or ${cleanName}_" }
+            }
             val myName = userName(ownerUid)
             val wallet = db.collection("wallets").document(ownerUid)
-            if (price > 0) {
+            if (charge > 0) {
                 val coins = wallet.get().await().getLong("coins") ?: 0L
-                check(coins >= price) { "A group needs $price coins" }
+                check(coins >= charge) { "A group needs $charge coins" }
             }
             val target = groups.document()
             // The group's free crown: kept for life. Skipped when the person has no avatar record yet
@@ -164,10 +173,11 @@ class CloudGroupService(private val db: FirebaseFirestore = FirebaseFirestore.ge
                     )
                 )
                 batch.set(member(target.id, ownerUid), memberData(myName))
-                if (price > 0) {
+                if (!isOwnerFree) batch.set(db.collection("groupNames").document(key), mapOf("groupId" to target.id))
+                if (charge > 0) {
                     batch.update(
                         wallet,
-                        mapOf("coins" to FieldValue.increment(-price), "lastGroupId" to target.id)
+                        mapOf("coins" to FieldValue.increment(-charge), "lastGroupId" to target.id)
                     )
                 }
             }.await()
@@ -360,5 +370,24 @@ class CloudGroupService(private val db: FirebaseFirestore = FirebaseFirestore.ge
         const val PENALTY_MS = 2L * 60L * 60L * 1000L
         private const val LIST_LIMIT = 200L
         private const val MESSAGE_LIMIT = 100L
+    }
+}
+
+
+/** Group name rules: up to 15 characters, no spaces. Letters, digits, - _ = ; an emoji costs more. */
+object GroupNames {
+    const val MAX = 15
+    const val PLAIN_PRICE = 5L
+    const val EMOJI_PRICE = 10L
+    private val plain = Regex("^[A-Za-z0-9_=-]+$")
+
+    fun isPlain(name: String) = plain.matches(name)
+    fun price(name: String) = if (isPlain(name)) PLAIN_PRICE else EMOJI_PRICE
+
+    fun problem(name: String): String? = when {
+        name.isBlank() -> "Enter the group name"
+        name.any { it.isWhitespace() } -> "No spaces. You can use - _ ="
+        name.codePointCount(0, name.length) > MAX -> "At most $MAX characters"
+        else -> null
     }
 }

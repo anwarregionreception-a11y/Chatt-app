@@ -83,15 +83,20 @@ class CloudAccountService {
 
     suspend fun findUserId(id: String): Result<UserIdRecord?> = cloudCall {
         withTimeout(CLOUD_TIMEOUT_MS) {
-            val doc = db.collection("userids").document(id).get().await()
+            val doc = db.collection("userids").document(id.lowercase()).get().await()
             val uid = doc.getString("uid")
             if (uid == null) null else UserIdRecord(uid, doc.getString("loginEmail"))
         }
     }
 
+    /** Whether this account already has a Username (Google accounts get theirs right after the first sign-in). */
+    suspend fun hasUserId(uid: String): Result<Boolean> = cloudCall {
+        withTimeout(CLOUD_TIMEOUT_MS) { db.collection("owned").document(uid).get().await().exists() }
+    }
+
     suspend fun claimUserId(uid: String, id: String, loginEmail: String?): Result<Unit> = cloudCall {
         withTimeout(CLOUD_TIMEOUT_MS) {
-            val target = db.collection("userids").document(id)
+            val target = db.collection("userids").document(id.lowercase())
             if (target.get().await().exists()) error("User ID already taken")
             val record = mutableMapOf<String, Any>("uid" to uid)
             if (loginEmail != null) record["loginEmail"] = loginEmail
