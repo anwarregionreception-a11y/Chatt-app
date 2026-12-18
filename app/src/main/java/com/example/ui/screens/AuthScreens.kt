@@ -340,7 +340,7 @@ fun LoginScreen(
             }
         }
 
-        val pendingGoogle = LocalAppViewModel.current.pendingGoogle.collectAsStateWithLifecycle().value
+        val pendingGoogle = LocalAppViewModel.current.pendingGoogle.collectAsState().value
         if (pendingGoogle != null) GoogleSetupDialog(pendingGoogle)
 
         if (savedAccounts.isNotEmpty()) {
