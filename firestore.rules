@@ -2122,9 +2122,9 @@ service cloud.firestore {
 
     // The phones an account was used on. Only the person reads and writes it.
     match /loginDevices/{userId}/items/{deviceId} {
-      allow read, write: if isSelf(userId)
-        && (request.method == 'delete'
-            || request.resource.data.keys().hasOnly(['model', 'os', 'firstAt', 'lastAt']));
+      allow read, delete: if isSelf(userId);
+      allow create, update: if isSelf(userId)
+        && request.resource.data.keys().hasOnly(['model', 'os', 'firstAt', 'lastAt']);
     }
 
     // Today's Deal: the Owner adds the items, everybody reads them.
