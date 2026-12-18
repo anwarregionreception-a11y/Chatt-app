@@ -1,0 +1,41 @@
+name: Create release key
+
+# One time only. Makes the release signing key on GitHub, locks it with the password you saved in the
+# secret KEYSTORE_PASSWORD, and stores only the LOCKED copy (release.keystore.enc) in the repo.
+# It refuses to run if a key already exists, so it can never overwrite one.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  make:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Make the key
+        env:
+          PASS: ${{ secrets.KEYSTORE_PASSWORD }}
+        run: |
+          if [ -f release.keystore.enc ]; then echo "A release key already exists. Not touching it."; exit 1; fi
+          if [ -z "$PASS" ] || [ ${#PASS} -lt 12 ]; then echo "Secret KEYSTORE_PASSWORD is missing or shorter than 12 characters."; exit 1; fi
+          keytool -genkeypair -v -keystore release.keystore -alias galaxyora -keyalg RSA -keysize 2048 \
+            -validity 10000 -storepass "$PASS" -keypass "$PASS" \
+            -dname "CN=GalaxyOra, O=GalaxyOra, C=PK" >/dev/null
+          openssl enc -aes-256-cbc -pbkdf2 -iter 600000 -salt -pass env:PASS -in release.keystore -out release.keystore.enc
+          echo "## Release key fingerprints (safe to share, add the SHA-1 to Firebase)" >> "$GITHUB_STEP_SUMMARY"
+          keytool -list -v -keystore release.keystore -storepass "$PASS" | grep -E "SHA1|SHA256" >> "$GITHUB_STEP_SUMMARY"
+          rm release.keystore
+      - name: Keep the locked copy
+        run: |
+          git config user.name "github-actions"
+          git config user.email "actions@users.noreply.github.com"
+          git add release.keystore.enc
+          git commit -m "Add locked release key (release.keystore.enc)"
+          git push
+      - name: Locked copy for your backup
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-keystore-locked
+          path: release.keystore.enc
