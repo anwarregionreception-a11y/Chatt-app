@@ -52,6 +52,14 @@
       },
       "oauth_client": [
         {
+          "client_id": "618384595941-7r5orul048g491dk4auor5r8voq8ei2f.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.rabbta.chatapp.v1",
+            "certificate_hash": "c9dbc454d21b829bcbb8814c13c5087739636d3e"
+          }
+        },
+        {
           "client_id": "618384595941-pbjtnuigmsefvvoi3vlidk7uocvuv3aq.apps.googleusercontent.com",
           "client_type": 1,
           "android_info": {
