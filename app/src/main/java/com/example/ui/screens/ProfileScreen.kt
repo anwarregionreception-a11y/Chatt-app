@@ -189,7 +189,7 @@ private fun UserIdSection(userId: String) {
                                 "English capital/small letters, digits aur ` { } [ ] = - _ . (3 se 20). Example: =-Fighter-=",
                                 style = MaterialTheme.typography.bodySmall
                             )
-                            Text("Username badalne ki qeemat: 1 coin.", style = MaterialTheme.typography.bodySmall)
+                            Text("Changing your Username costs 1 coin.", style = MaterialTheme.typography.bodySmall)
                         }
                     },
                     confirmButton = {
@@ -197,7 +197,7 @@ private fun UserIdSection(userId: String) {
                             onClick = {
                                 val chosen = newId
                                 changingId = false
-                                viewModel.runAction("Username badal gaya") { me -> viewModel.account.changeUserId(me, chosen) }
+                                viewModel.runAction("Username changed") { me -> viewModel.account.changeUserId(me, chosen) }
                             },
                             enabled = idProblem == null && newId != userId
                         ) { Text("1 coin se badlein") }
@@ -332,13 +332,13 @@ private fun SettingsSection(settings: PrivateSettings, onSave: (PrivateSettings)
                         onValueChange = { text ->
                             newName = text.filter { UserNames.isAllowed(it) }.take(UserNames.MAX_LENGTH)
                         },
-                        label = { Text("Naam") },
+                        label = { Text("Name") },
                         isError = newName.isNotEmpty() && problem != null,
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
                     Text(UserNames.HELP, style = MaterialTheme.typography.bodySmall)
-                    Text("Info name free hai, jitni baar marzi badlein.", style = MaterialTheme.typography.bodySmall)
+                    Text("Changing your Info name is free, as often as you like.", style = MaterialTheme.typography.bodySmall)
                 }
             },
             confirmButton = {
@@ -346,7 +346,7 @@ private fun SettingsSection(settings: PrivateSettings, onSave: (PrivateSettings)
                     onClick = {
                         val chosen = newName
                         renaming = false
-                        viewModel.runAction("Naam badal gaya") { me -> viewModel.account.changeName(me, chosen) }
+                        viewModel.runAction("Name changed") { me -> viewModel.account.changeName(me, chosen) }
                     },
                     enabled = problem == null && newName != settings.name
                 ) { Text("Badlein") }

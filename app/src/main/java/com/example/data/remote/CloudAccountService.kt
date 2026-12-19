@@ -299,15 +299,15 @@ class CloudAccountService {
         withTimeout(CLOUD_TIMEOUT_MS * 2) {
             val ownedDoc = db.collection("owned").document(uid).get().await()
             val oldDisplay = ownedDoc.getString("userId").orEmpty()
-            check(oldDisplay.isNotEmpty()) { "Pehle User ID chunein" }
+            check(oldDisplay.isNotEmpty()) { "Choose a User ID first" }
             val oldKey = oldDisplay.lowercase()
-            check(oldDisplay != display) { "Yeh aap ka mojooda Username hai" }
-            check(oldKey != key) { "Sirf capital/small badalna allowed nahi, naya Username chunein" }
+            check(oldDisplay != display) { "This is already your Username" }
+            check(oldKey != key) { "Changing only capital/small letters is not allowed. Choose a new Username" }
             val target = db.collection("userids").document(key)
-            check(!target.get().await().exists()) { "Yeh Username pehle se liya hua hai" }
+            check(!target.get().await().exists()) { "This Username is already taken" }
             val walletRef = wallet(uid)
             val coins = walletRef.get().await().getLong("coins") ?: 0L
-            check(coins >= 1L) { "Username badalne ke liye 1 coin chahiye" }
+            check(coins >= 1L) { "Changing your Username needs 1 coin" }
             val oldRef = db.collection("userids").document(oldKey)
             val old = oldRef.get().await()
             val authEmail = com.google.firebase.auth.FirebaseAuth.getInstance().currentUser?.email

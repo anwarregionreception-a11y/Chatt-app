@@ -8,7 +8,7 @@ object UserNames {
     const val MIN_LENGTH = 2
     const val MAX_LENGTH = 20
     const val SYMBOLS = "`=-_{}[]^"
-    const val HELP = "Sirf English ya Russian huroof, digits aur ` = - _ { } [ ] ^ (2 se 20 huroof, space nahi)"
+    const val HELP = "English or Russian letters, digits and ` = - _ { } [ ] ^ only (2 to 20 characters, no spaces)"
 
     fun isAllowed(c: Char): Boolean =
         c in 'A'..'Z' || c in 'a'..'z' || c in '0'..'9' ||
@@ -17,8 +17,8 @@ object UserNames {
 
     /** Why a name cannot be used, or null when it is fine. */
     fun problem(name: String): String? = when {
-        name.length < MIN_LENGTH -> "Naam kam az kam $MIN_LENGTH huroof ka ho"
-        name.length > MAX_LENGTH -> "Naam zyada se zyada $MAX_LENGTH huroof ka ho"
+        name.length < MIN_LENGTH -> "The name must be at least $MIN_LENGTH characters"
+        name.length > MAX_LENGTH -> "The name can be at most $MAX_LENGTH characters"
         name.any { !isAllowed(it) } -> HELP
         else -> null
     }
