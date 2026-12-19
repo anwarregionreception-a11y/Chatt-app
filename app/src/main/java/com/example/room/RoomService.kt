@@ -51,6 +51,15 @@ class RoomService : Service() {
         super.onTaskRemoved(rootIntent)
     }
 
+    /**
+     * Android 15+ limits a dataSync foreground service to about 6 hours a day. When the system
+     * says time is up the service must stop right away (otherwise the app is stopped with an error).
+     */
+    override fun onTimeout(startId: Int, fgsType: Int) {
+        StageRoom.leave(this)
+        stopSelf()
+    }
+
     override fun onDestroy() {
         wakeLock?.let { if (it.isHeld) it.release() }
         wakeLock = null
