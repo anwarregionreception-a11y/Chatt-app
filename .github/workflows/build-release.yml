@@ -3,6 +3,14 @@ name: Build Release APK
 # The store version. Signed with the locked release key (release.keystore.enc + secret KEYSTORE_PASSWORD).
 on:
   workflow_dispatch:
+    inputs:
+      publish:
+        description: "Also publish this build as the download for everybody (GitHub Release)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
 
 jobs:
   build:
@@ -37,3 +45,13 @@ jobs:
         with:
           name: app-release
           path: app/build/outputs/apk/release/app-release.apk
+      - name: Publish the download (only when you ticked publish)
+        if: ${{ inputs.publish }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp app/build/outputs/apk/release/app-release.apk GalaxyOra.apk
+          gh release create "build-${{ github.run_number }}" GalaxyOra.apk \
+            --title "GalaxyOra build ${{ github.run_number }}" \
+            --notes "A new version of GalaxyOra is ready. Download it and install it over the old one." \
+            --latest

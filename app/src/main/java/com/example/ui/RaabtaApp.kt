@@ -117,6 +117,30 @@ fun RaabtaAppRoot(viewModel: RaabtaViewModel) {
     }
     val savedAccounts by viewModel.savedAccounts.collectAsStateWithLifecycle()
 
+    // A newer build for people who installed the APK by hand (stores update their own installs)
+    var update by remember { mutableStateOf<com.example.AppUpdate?>(null) }
+    var updateShown by remember { mutableStateOf(false) }
+    LaunchedEffect(currentUser != null) {
+        if (currentUser != null && !updateShown) {
+            updateShown = true
+            update = com.example.UpdateCheck.find(context)
+        }
+    }
+    update?.let { u ->
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { update = null },
+            title = { Text("New version available") },
+            text = { Text(if (u.notes.isNotBlank()) u.notes else "A newer version of GalaxyOra is ready to download.") },
+            confirmButton = {
+                androidx.compose.material3.TextButton(onClick = {
+                    runCatching { context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(u.url))) }
+                    update = null
+                }) { Text("Download") }
+            },
+            dismissButton = { androidx.compose.material3.TextButton(onClick = { update = null }) { Text("Later") } }
+        )
+    }
+
     // Report "online" only while the app is visible
     val lifecycleOwner = LocalLifecycleOwner.current
     LaunchedEffect(currentUser?.id, lifecycleOwner) {
