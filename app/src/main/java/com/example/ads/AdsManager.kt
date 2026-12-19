@@ -43,10 +43,43 @@ object AdsManager {
     private var admobStarted = false
     private var unityStarted = false
 
+    // Consent (Google's UMP): people in Europe and the UK get a question first. Ads load only when allowed.
+    private var consentAsked = false
+
+    /** True when Google's consent rules allow ads for this person. */
+    fun adsAllowed(context: Context): Boolean = runCatching {
+        com.google.android.ump.UserMessagingPlatform.getConsentInformation(context.applicationContext).canRequestAds()
+    }.getOrDefault(false)
+
+    /** Asks for consent once per run (a form shows only where the law needs it), then starts the ads. */
+    private fun withConsent(activity: Activity, then: () -> Unit) {
+        val info = com.google.android.ump.UserMessagingPlatform.getConsentInformation(activity)
+        if (consentAsked) return then()
+        consentAsked = true
+        val params = com.google.android.ump.ConsentRequestParameters.Builder().build()
+        info.requestConsentInfoUpdate(activity, params, {
+            com.google.android.ump.UserMessagingPlatform.loadAndShowConsentFormIfRequired(activity) { then() }
+        }, { then() })
+    }
+
+    /** True where the person must be able to change the ad choice again (shown as a Settings row). */
+    fun privacyOptionsRequired(context: Context): Boolean = runCatching {
+        com.google.android.ump.UserMessagingPlatform.getConsentInformation(context.applicationContext)
+            .privacyOptionsRequirementStatus == com.google.android.ump.ConsentInformation.PrivacyOptionsRequirementStatus.REQUIRED
+    }.getOrDefault(false)
+
+    fun showPrivacyOptions(activity: Activity) {
+        com.google.android.ump.UserMessagingPlatform.showPrivacyOptionsForm(activity) {}
+    }
+
     fun start(context: Context, config: AdsConfig) {
         if (!config.enabled) return
         val app = context.applicationContext
-        if (config.useAdmob && !admobStarted) {
+        if (context is Activity && !consentAsked) {
+            withConsent(context) { start(context, config) }
+            return
+        }
+        if (config.useAdmob && !admobStarted && adsAllowed(app)) {
             admobStarted = true
             runCatching { MobileAds.initialize(app) {} }
         }
@@ -83,7 +116,7 @@ object AdsManager {
             if (!config.useUnity || config.unityInterstitial.isBlank()) return finish()
             showUnity(activity, config.unityInterstitial, { finish() }, finish)
         }
-        if (!config.useAdmob) return unity()
+        if (!config.useAdmob || !adsAllowed(activity)) return unity()
         runCatching {
             InterstitialAd.load(
                 activity, admobUnit(config, config.admobInterstitial, TEST_INTERSTITIAL),
@@ -120,7 +153,7 @@ object AdsManager {
             if (!config.useUnity || unityId.isBlank()) return finish(false)
             showUnity(activity, unityId, { finish(true) }, { finish(false) })
         }
-        if (!config.useAdmob) return unity()
+        if (!config.useAdmob || !adsAllowed(activity)) return unity()
         runCatching {
             RewardedAd.load(
                 activity, admobUnit(config, admobId, TEST_REWARDED),
@@ -169,7 +202,8 @@ object AdsManager {
     /** The banner. It is used on the Ads screen only. */
     @Composable
     fun Banner(config: AdsConfig, modifier: Modifier = Modifier) {
-        if (!config.enabled || !config.useAdmob) return
+        val bannerContext = androidx.compose.ui.platform.LocalContext.current
+        if (!config.enabled || !config.useAdmob || !adsAllowed(bannerContext)) return
         AndroidView(
             modifier = modifier.fillMaxWidth(),
             factory = { context ->

@@ -64,7 +64,11 @@ fun SettingsScreen(onBack: () -> Unit, onOpenProfile: () -> Unit) {
                     if (!viewModel.googleLinked()) viewModel.linkGoogle(gcontext)
                 }
                 SettingRow("📱", "Login devices", "Phones used with this account") { dialog = "devices" }
-            }
+                if (com.example.ads.AdsManager.privacyOptionsRequired(gcontext)) {
+                    (gcontext as? android.app.Activity)?.let { act ->
+                        SettingRow("🛡️", "Ad privacy", "Change your ad choices") { com.example.ads.AdsManager.showPrivacyOptions(act) }
+                    }
+                }            }
         }
         item {
             SettingsGroup("About", Galaxy.Purple) {
