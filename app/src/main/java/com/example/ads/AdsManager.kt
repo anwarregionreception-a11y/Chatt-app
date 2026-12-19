@@ -63,8 +63,16 @@ object AdsManager {
         }
     }
 
-    private fun admobUnit(config: AdsConfig, own: String, test: String): String =
-        if (config.testMode || own.isBlank()) test else own
+    /**
+     * The Owner's own account always gets Google's test ads, even when real ads are live for everybody
+     * else: clicking or tapping your own real ads can get the AdMob account banned.
+     */
+    private fun admobUnit(config: AdsConfig, own: String, test: String): String {
+        val isOwner = runCatching {
+            com.google.firebase.auth.FirebaseAuth.getInstance().currentUser?.uid == com.example.data.local.AppConstants.OWNER_UID
+        }.getOrDefault(false)
+        return if (config.testMode || own.isBlank() || isOwner) test else own
+    }
 
     /** Shows a full screen ad. [done] is called when it is closed, or when there was none. */
     fun interstitial(activity: Activity, config: AdsConfig, done: () -> Unit) {
