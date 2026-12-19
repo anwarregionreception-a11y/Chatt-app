@@ -27,7 +27,7 @@ object UpdateCheck {
 
     private fun installedByStore(context: Context): Boolean = runCatching {
         val pm = context.packageManager
-        val installer = if (Build.VERSION.SDK_INT >= 30) pm.getInstallSourceInfo(context.packageName).installingPackage
+        val installer = if (Build.VERSION.SDK_INT >= 30) pm.getInstallSourceInfo(context.packageName).installingPackageName
         else @Suppress("DEPRECATION") pm.getInstallerPackageName(context.packageName)
         installer in storeInstallers
     }.getOrDefault(false)
