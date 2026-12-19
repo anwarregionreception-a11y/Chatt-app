@@ -13,7 +13,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.Alignment
 
 private val questions = listOf(
-    "What is the Millionaire app?" to
+    "What is the GalaxyOra app?" to
         "A community chat app where you make friends and chat. It also has groups, coins and authority levels.",
     "How do I create an account?" to
         "Tap Create Account and enter your name, a User ID of your choice and a password. Email is optional. The password needs at least 8 characters, 1 capital and 1 number.",

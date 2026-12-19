@@ -67,7 +67,7 @@ fun RatingTab(
         item {
             Box(modifier = Modifier.fillMaxWidth().glow(Color(0xFFFF4F9A))) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("Rate Millionaire", style = MaterialTheme.typography.titleMedium)
+                    Text("Rate GalaxyOra", style = MaterialTheme.typography.titleMedium)
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         for (star in 1..5) {
                             IconButton(

@@ -477,7 +477,7 @@ private fun AuthenticatedNavHost(
                                 RatingTab(
                                     ratings = allRatings,
                                     onSubmitRating = { stars, comment ->
-                                        viewModel.runAction("Thanks for rating Millionaire!") { uid ->
+                                        viewModel.runAction("Thanks for rating GalaxyOra!") { uid ->
                                             viewModel.repository.submitAppRating(uid, stars, comment)
                                         }
                                     }

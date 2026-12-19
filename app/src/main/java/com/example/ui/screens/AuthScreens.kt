@@ -93,7 +93,7 @@ fun LoginScreen(
         ) {
             Image(
                 painter = painterResource(id = R.drawable.img_login_hero),
-                contentDescription = "Millionaire Community Hero",
+                contentDescription = "GalaxyOra",
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize()
             )
@@ -122,7 +122,7 @@ fun LoginScreen(
                         modifier = Modifier.size(26.dp)
                     )
                     Text(
-                        text = "Millionaire",
+                        text = "GalaxyOra",
                         style = MaterialTheme.typography.displaySmall,
                         color = Color.White
                     )
